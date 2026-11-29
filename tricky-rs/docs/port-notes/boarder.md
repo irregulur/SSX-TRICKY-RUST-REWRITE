@@ -2076,3 +2076,26 @@ Proven (`SLUS_203.26` disassembly + runner):
   `0x3ef`), `0x366250`/`0x3661f0` vtables (and stack copies at `sp - 0x220` / `sp - 0x210` / `sp - 0x2c0`),
   `b + 0x5ae0 = o`, `b + 0x784 = o + 0x82c`, and broadphase box setup (`0x123098`, `0x14fa70`).
 - Checked bit-for-bit across 5,850 cases in `tests/boarder_tail.rs`, bringing `boarder` to **0 `not started`**.
+
+## App fixes 2026-11-28: the rider drawn after a landing, the start gate (irregulur/lynx)
+
+Bugs seen in the app: after a jump the board stood up off the snow, and a rider landing switch kept looking back
+along the board (toward the camera).
+
+- Proven (`ChangeFakieControl_Enter` 0x103eb8, 0x103ef8..0x103f90): a stance change turns every clip layer by π
+  (`AnimCtl_TurnAllLayers` 0x15eef8 on rider+0x46c0) and sets the facing new clips take (rider+0x46e0 = ctl+0x20)
+  to π or 0, wrapped `a − floor(a/2π + ½)·2π`. The port's `Rider::set_switch` only set the stance word; it now
+  does both (`Rider::anim_switch`), also when the ground tick's own fakie change (state 4) flips `g.switch`
+  (`rider/ground_tick.rs`). The alpine half turn of `Landing_ChooseState` 0x109308 goes through the same call.
+- Proven (`Boarder_UpdatePose` 0x129628): the bone matrices are world matrices built from the attitude
+  rider+0x170 (`board_frame_raw`, f0), with the slope, the lean, the spin and the flip in them. The app drew
+  f0⁻¹·world in its own frame (the port heading stood on the snow normal, with the flip again on top), so the slope
+  and flips were counted twice. `animate_visuals` now draws them in f0 (exactly the game's world matrices).
+- Proven: on the snow the game's attitude is the ground tick's (`GroundMotion_Update` 0x10a0d8, kept in
+  `Rider::gm`); `Rider::pose_update_in` now uses it when `att` is unset, where it used an upright placed attitude.
+- Inferred: the remaining difference between the port's heading frame and f0 on halfpipe walls is the port's
+  own STANDIN heading (`vis.base`), still used by the fallback paths with no live pose.
+- Start gate (commit 64690d7): riders placed by `aiglue::gate_place` as `cBoarder::vf8` 0x116ab8 does.
+  `Boarder_PlaceAtStart` 0x11a840 (gate clips, gate timer) is still not ported.
+- Elise looks big: by the game's data (gRider_Table 0x331ea8 row+0x24 scale: Elise 0.95, Luther 1.00, Brodi 0.98,
+  Kaori 0.70, Mac 0.75), not a bug.

@@ -2053,7 +2053,7 @@ fn ride(
         let n = opponents.0.len() + 1;
         let mine = (0..n).find(|g| !opponents.0.iter().any(|o| o.gate == *g)).unwrap_or(0);
         let (paths, starts) = (&race.0.ai_paths, &race.0.ai_start_paths);
-        let mut put = |rr: &mut Rider, gate: usize| {
+        let put = |rr: &mut Rider, gate: usize| {
             if let Some(at) = tricky_game::aiglue::gate_place(paths, starts, gate, n, rr.stats.scale) {
                 if rr.spawn.0.distance(at.0) > 0.01 || (rr.spawn.1 - at.1).abs() > 1e-4 {
                     rr.spawn = at;
@@ -3034,6 +3034,18 @@ fn animate_visuals(
         } else {
             None
         };
+        // posed by the game's `Boarder_UpdatePose` 0x129628 the bones are relative to its own frame (the attitude
+        // rider+0x170 it starts from, `board_frame_raw`), and already hold the slope, the lean, the spin and the
+        // flip: the body is drawn in that frame alone. (Drawing them in the port's heading-on-the-snow frame and
+        // flip on top tilted the board by the slope twice and turned flips twice.)
+        if let Some(snap) = pose_snap.as_ref() {
+            let g = tricky_game::rider::ground_tick::port_dir;
+            let (ff, fu) = (g(snap.board_frame_raw[1]), g(snap.board_frame_raw[2]));
+            if ff.length_squared() > 1e-6 && fu.length_squared() > 1e-6 {
+                tf.rotation = Transform::IDENTITY.looking_to(ff, fu).rotation;
+                tf.translation = drawn + tricky_game::rider::ground_tick::port_dir(r.up) * (r.body_height * 0.01);
+            }
+        }
         let blended = if scene_sample.is_none() && pose_snap.is_none() {
             r.anim.as_ref().and_then(|a| Some((a.read_pose(0)?, a.read_pose(1)?)))
         } else {

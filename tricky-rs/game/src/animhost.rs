@@ -1363,6 +1363,9 @@ impl RiderAnim {
     pub fn set_all_layers_stance(&self, stance: u32) {
         self.lock().set_all_layers_stance(self.slot, stance);
     }
+    pub fn set_facing(&self, facing: f32) {
+        self.lock().set_facing(self.slot, facing);
+    }
     pub fn set_bone_mask(&self, mask: u32) {
         self.lock().set_bone_mask(self.slot, mask);
     }

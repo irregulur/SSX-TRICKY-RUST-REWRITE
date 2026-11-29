@@ -789,6 +789,11 @@ impl Rider {
         self.height = g.p.height * 0.01;
         self.surface = g.p.surface.min(19) as u8;
         self.hit_kind = g.p.kind;
+        // a fakie change in the tick (`ChangeFakieControl_Enter` 0x103eb8 through `set_state`) turns the animation
+        // too; steer and lean were already negated by the routine
+        if (g.switch != 0) != self.switch {
+            self.anim_switch(g.switch != 0);
+        }
         self.switch = g.switch != 0;
         self.steer = -g.steer;
         self.lean[0] = g.p.x244;

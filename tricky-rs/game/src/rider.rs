@@ -698,9 +698,12 @@ impl Rider {
 
     /// Build [`crate::animhost::PoseUpdateIn`] from the rider's current physics & orientation state.
     pub(crate) fn pose_update_in(&self) -> crate::animhost::PoseUpdateIn {
-        let o = match &self.att {
-            Some((o, _)) => *o,
-            None => orient::placed_attitude(placed_heading(self.yaw), None),
+        // the attitude rider+0x170 the pose starts from: on the snow the game's own ground tick keeps it on the
+        // slope (`GroundMotion_Update` 0x10a0d8, the game-side rider in `gm`), the port's `att` otherwise
+        let o = match (&self.att, &self.gm) {
+            (Some((o, _)), _) => *o,
+            (None, Some(c)) if self.grounded && c.is_at(self.pos, self.yaw) => c.attitude(),
+            _ => orient::placed_attitude(placed_heading(self.yaw), None),
         };
         let motion = if self.reset.is_some() || self.ctl == control_tick::SCRIPTED {
             4
@@ -873,6 +876,7 @@ impl Rider {
             a.reset();
             a.reset_trick_clips();
             a.set_stance(0);
+            a.set_facing(0.0);
             a.play_clip(0x1ff, 0, 5, &mut crate::rand::rand_game);
         }
         self.set_motion(1);
@@ -1220,16 +1224,41 @@ impl Rider {
     /// A change of stance as the game's own routines make it (`ChangeFakieControl_Enter` 0x103eb8,
     /// `RailSlideControl_SwitchStance` 0x107fc8; `states.rs`): with the switch flag, the steer (+0x214) and the lean
     /// value (+0x244) change sign. The turn of the board itself stays the caller's (board row G20b2).
+    ///
+    /// The animation turns with the board as in `ChangeFakieControl_Enter` (0x103f00..0x103f90): every clip layer
+    /// turned by π (`AnimCtl_TurnAllLayers` 0x15eef8) and the facing new clips take (rider+0x46e0, ctl+0x20) set to
+    /// the stance's angle, π or 0 wrapped to −π..π (`Landing_ChooseState` 0x109308 sets the same on its alpine
+    /// half turn). Without it a rider riding switch kept looking back along the board.
     pub(crate) fn set_switch(&mut self, switch: bool) {
         if switch != self.switch {
             self.switch = switch;
             self.steer = -self.steer;
             self.lean[0] = -self.lean[0];
-            if let Some(a) = &self.anim {
-                a.set_stance(switch as u32);
-                a.set_all_layers_stance(switch as u32);
-            }
+            self.anim_switch(switch);
         }
+    }
+
+    /// The animation's part of a change of stance (see [`Self::set_switch`]): the stance word (+0x46d4) on the
+    /// controller and on every layer, the layers turned by π, the facing set to the stance's.
+    pub(crate) fn anim_switch(&self, switch: bool) {
+        if let Some(a) = &self.anim {
+            a.set_stance(switch as u32);
+            a.set_all_layers_stance(switch as u32);
+            a.turn_all_layers(f32::from_bits(0x4049_0fdb));
+            a.set_facing(Self::stance_facing(switch));
+        }
+    }
+
+    /// The facing for a stance, as `ChangeFakieControl_Enter` 0x103f0c..0x103f8c works it out: π for switch else 0,
+    /// wrapped by `a − floor(a / 2π + ½) × 2π` (so π becomes −π)
+    fn stance_facing(switch: bool) -> f32 {
+        let a = if switch { f32::from_bits(0x4049_0fdb) } else { 0.0 };
+        let t = a * f32::from_bits(0x3e22_f983) + 0.5;
+        let mut n = t as i32 as f32;
+        if t < n {
+            n -= 1.0;
+        }
+        a - n * f32::from_bits(0x40c9_0fdb)
     }
 
     /// The board meets the snow (`Landing_ChooseState` 0x109308). The original only scales the speed for a crooked or tilted
@@ -1347,10 +1376,9 @@ impl Rider {
             orient::update_orientation(&mut o2);
             self.yaw = wrap(self.yaw + PI);
             self.att = Some((o2, self.yaw));
+            // `set_switch` turns the clip layers by π and sets the facing (rider+0x46e0) to `turn_rad`'s rule
+            let _ = turn_rad;
             self.set_switch((new_sw != 0) != self.data.goofy);
-            if let Some(a) = &self.anim {
-                a.turn_all_layers(turn_rad);
-            }
         } else if FRAC_PI_2 < l.pitch.abs() {
             self.set_switch(!self.switch);
             self.yaw = wrap(self.yaw + PI);
