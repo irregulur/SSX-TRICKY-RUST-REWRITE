@@ -10,7 +10,8 @@ pub struct Rider {
     pub lean: f32,
     pub lean_rate: f32,
     pub lean_target: f32,
-    /// rider+0x1c0: the gate's start timer (`Boarder_GetGateStartTimer` 0x11e9d8, copied every tick)
+    /// rider+0x1c0: the body offset in the gate (`Boarder_GetGateBodyOffset` 0x11e9d8, copied every tick; the field is
+    /// called `timer` from before its meaning was known)
     pub timer: f32,
     /// rider+0x1c8: the launch speed (cm/s)
     pub launch: f32,
@@ -51,7 +52,7 @@ pub fn anticipate_enter(rock: &mut Rock) {
 
 /// `GateAnticipateControl_Update` 0x105f58 with the pad word `pad`: the stick's low field (bits 0..5, /31) leans
 /// forward (to the gate clip's marker `marker`, `FUN_0015fde0`(layer 1)), back (to 0) or centred (to half of it), at a
-/// rate set by the start stat and the distance; `timer` is `Boarder_GetGateStartTimer`.
+/// rate set by the start stat and the distance; `timer` is `Boarder_GetGateBodyOffset`.
 pub fn anticipate_update(pad: u32, marker: f32, timer: f32, rock: &mut Rock, r: &mut Rider) {
     let old = r.lean;
     let s = (((pad << 26) as i32) >> 26) as f32 / 31.0;
@@ -124,4 +125,55 @@ pub fn launch_update(marker: f32, timer: f32, r: &mut Rider) -> LaunchCalls {
     }
     r.timer = timer;
     c
+}
+
+/// The facing (rider+0x46e0, the animation controller's +0x20) for a stance, as `Boarder_PlaceAtStart` 0x11a840
+/// (0x11ae68..0x11aedc) and `ChangeFakieControl_Enter` 0x103eb8 work it out: π for a nonzero stance else 0, wrapped by
+/// `a − floor(a/2π + ½)·2π` (so π becomes −π)
+pub fn stance_facing(stance: u32) -> f32 {
+    let a = if stance != 0 { f32::from_bits(0x4049_0fdb) } else { 0.0 };
+    let t = a * f32::from_bits(0x3e22_f983) + 0.5;
+    let mut n = t as i32 as f32;
+    if t < n {
+        n -= 1.0;
+    }
+    a - n * f32::from_bits(0x40c9_0fdb)
+}
+
+/// `Boarder_GetGateBodyOffset` 0x11e9d8: the body's offset along the rider's up in the gate (rider+0x1c0, cm;
+/// `Boarder_UpdatePose` 0x129628 moves the body by it × the size in motions 2 and 4): 75 − 100 × the size
+/// (stats+0x60)
+pub fn gate_body_offset(scale: f32) -> f32 {
+    scale * -100.0 + 75.0
+}
+
+/// What `Boarder_PlaceAtStart` 0x11a840(rider, gate) leaves, besides the placement it starts with (the rider's
+/// virtual +0x4c, `cBoarder::vf8` 0x116ab8) and the feet's bindings it takes again (clip 0x1ff posed at the
+/// identity, 0x11a898..0x11ae5c, as `cBoarder::Init`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Start {
+    /// the stance (rider+0x1b4 and the controller's +0x14): the natural stance, stats+0x40
+    pub stance: u32,
+    /// the facing (controller +0x20): [`stance_facing`]
+    pub facing: f32,
+    /// the clips played after `AnimCtl_Reset` 0x15ee30, in order (each `AnimCtl_PlayClip`(clip, 0, 5)): the gate's
+    /// 0x1fc or none (0), then the idle 0x2f4 (characters 2 and 11) or 0x2f0
+    pub clips: [u32; 2],
+    /// in the gate the lean, its rate and its target (rider+0x238, +0x23c, +0x240) are zeroed
+    pub lean_cleared: bool,
+    /// rider+0x1c0: [`gate_body_offset`] in the gate, else 0
+    pub body: f32,
+}
+
+/// `Boarder_PlaceAtStart` 0x11a840 (0x11ae60..0x11af70): `natural` stats+0x40, `character` stats+0x3c, `scale`
+/// stats+0x60
+pub fn place_at_start(natural: u32, character: i32, scale: f32, gate: bool) -> Start {
+    let idle = if character == 2 || character == 0xb { 0x2f4 } else { 0x2f0 };
+    Start {
+        stance: natural,
+        facing: stance_facing(natural),
+        clips: [if gate { 0x1fc } else { 0 }, idle],
+        lean_cleared: gate,
+        body: if gate { gate_body_offset(scale) } else { 0.0 },
+    }
 }

@@ -733,3 +733,4 @@
 20fce0 Sfx_StartAirLoop Sfx_StartScrapeLoop
 21b440 Sfx_UpdateAirLoop Sfx_UpdateScrapeLoop
 20e730 cBXAudio::vf8 cBXAudio::ListenerLocate
+11e9d8 Boarder_GetGateStartTimer Boarder_GetGateBodyOffset

@@ -269,7 +269,7 @@ address,size,name,system,status
 0x11a7a8,8,Boarder_ResetRender,boarder,ported
 0x11a7b0,32,Boarder_LaunchFromGate,boarder,checked
 0x11a7d0,108,Boarder_SetStartState,boarder,checked
-0x11a840,1892,Boarder_PlaceAtStart,boarder,ported
+0x11a840,1892,Boarder_PlaceAtStart,boarder,checked
 0x11afa8,60,Boarder_Freeze,boarder,ported
 0x11afe8,48,Boarder_StartLessonWait,boarder,ported
 0x11b018,476,Boarder_AddMeter,boarder,checked
@@ -306,7 +306,7 @@ address,size,name,system,status
 0x11e958,44,Pickup_Meter,boarder,checked
 0x11e988,20,Boarder_ScoreCrash,boarder,ported
 0x11e9a0,52,Boarder_ScoreKnockdown,boarder,ported
-0x11e9d8,40,Boarder_GetGateStartTimer,boarder,ported
+0x11e9d8,40,Boarder_GetGateBodyOffset,boarder,checked
 0x11ea00,28,Boarder_StartLineOffset,boarder,checked
 0x11ea20,8,Boarder_GetCourseLength,boarder,checked
 0x11ea28,68,Boarder_GetRaceTime,boarder,checked

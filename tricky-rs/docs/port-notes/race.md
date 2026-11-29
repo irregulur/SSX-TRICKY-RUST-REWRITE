@@ -73,7 +73,7 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
 - `GateAnticipateControl_Update` 0x105f58: the stick is the pad word's low 6 bits, sign-extended, /31. Target m0
   (`FUN_0015fde0` on layer 1), m0·0.5 or 0; rider+0x240 target, +0x23c rate k·4.437673·max(|target − p|, 0.2146618),
   p (+0x238) steps by rate·0.016666668 and snaps to the target when within a step. If p did not move, still
-  (state+8) += 0.016666668 s; else still = 0 and hi (+0x10) or lo (+0xc) = p. rider+0x1c0 = `Boarder_GetGateStartTimer`.
+  (state+8) += 0.016666668 s; else still = 0 and hi (+0x10) or lo (+0xc) = p. rider+0x1c0 = `Boarder_GetGateBodyOffset` 0x11e9d8 (the body offset in the gate, 75 − 100 × size cm; was misnamed `..StartTimer`, row G1p).
 - `GateAnticipateControl_Exit` 0x106140: rider+0x1c8 = 0x440ae38e (555.5555 cm/s); when target < 0.5 and still <
   0.006666667 (so: p moved on the last tick), v = (hi − lo)·2024.8037·(1 − p)/(still + 1) (still in seconds, not
   ×60 as above), kept when ≥ 555.55554.

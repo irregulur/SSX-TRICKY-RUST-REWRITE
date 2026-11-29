@@ -2099,3 +2099,29 @@ along the board (toward the camera).
   `Boarder_PlaceAtStart` 0x11a840 (gate clips, gate timer) is still not ported.
 - Elise looks big: by the game's data (gRider_Table 0x331ea8 row+0x24 scale: Elise 0.95, Luther 1.00, Brodi 0.98,
   Kaori 0.70, Mac 0.75), not a bug.
+
+## G1p: the start gate (irregulur/lynx, 2026-11-29)
+
+Proven (disassembly of `Boarder_PlaceAtStart` 0x11a840(rider, gate), runner-checked in `tests/place_at_start.rs`):
+
+- It first calls the rider's virtual +0x4c (`cBoarder::vf8` 0x116ab8: the placement on the start path, motion 4,
+  state 1), then takes the feet's bindings again as `cBoarder::Init` does (clip 0x1ff at frame 0, layers updated by
+  1.0, the skin posed at the identity 0x346440, foot rotations against the board into rider+0x3d0 / +0x3f4), then
+  `AnimCtl_Reset` 0x15ee30.
+- The stance rider+0x1b4 and the controller's +0x14 = the natural stance stats+0x40; the facing (controller +0x20)
+  = π for a nonzero stance else 0, wrapped by `a − floor(a/2π + ½)·2π` (π becomes −π).
+- In the gate (a1 ≠ 0): `AnimCtl_PlayClip`(0x1fc, 0, 5), the lean, its rate and its target (+0x238, +0x23c,
+  +0x240) = 0, rider+0x1c0 = `Boarder_GetGateBodyOffset` 0x11e9d8 = 75 − 100 × size (stats+0x60, cm). Else
+  `AnimCtl_PlayClip`(0, 0, 5) and +0x1c0 = 0.
+- Then the idle clip: 0x2f4 for characters (stats+0x3c) 2 and 0xb, else 0x2f0.
+- 0x11e9d8 was named `Boarder_GetGateStartTimer`; it is the body's offset along the rider's up in the gate, which
+  `Boarder_UpdatePose` 0x129628 adds (× the size) in motions 2 and 4. Renamed (ghidra/renamed.txt).
+- `GateLaunchControl_Update` 0x1062b0 (0x106440): at a full lean plays clip 0x1fd, then state 7.
+
+Port: `tricky_game::gate::{place_at_start, stance_facing, gate_body_offset}`; `Rider::place_at_start` applies it
+(the app calls it once a rider placed in its gate stands on the snow, after the pre-race scene) and holds the rider
+in state 1 (`SCRIPTED`, `Rider::at_start`) until the launch, which plays 0x1fd and hands back to cruising.
+
+Stand-ins left: the port's stance words are relative to the natural stance, so the rider gets stance 0 and facing 0
+where the game writes stats+0x40 (row G1r); the gate's states 8/9/7 are the port's `gate_*` fields (G1r); out of
+the gate rider+0x1c0 is 0 instead of the ground tick's bob (G1q).

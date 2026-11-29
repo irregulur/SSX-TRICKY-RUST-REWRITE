@@ -684,17 +684,26 @@ impl AnimHost {
         // `cBoarder::Init` 0x11a898..0x11ae64: capture bind-pose foot-to-board 3×3 rotations at `rider+0x3d0`/`0x3f4`
         // from clip `0x1ff` at identity, then reset `AnimCtl` so the rider starts clean.
         if self.mem.r32(base + 0x4494) != 0 && self.mem.r32(base + 0x4498) != 0 {
-            let saved_events = std::mem::take(&mut self.alloc.events);
-            {
-                let mut env = RuntimeEnv { alloc: &mut self.alloc, rand_game: &mut rng };
-                ctl::play_clip(&mut self.mem, &mut env, ctl_ptr, 0x1ff, 0, 5);
-                ctl::update_layers(&mut self.mem, &mut env, ctl_ptr, F(1.0));
-                crate::pose::init_foot_bindings(&mut self.mem, base, MATRIX);
-                ctl::reset(&mut self.mem, &mut env, ctl_ptr);
-            }
-            self.alloc.events = saved_events;
+            self.bind_feet(slot);
         }
         slot
+    }
+
+    /// The feet's bindings taken again, as `cBoarder::Init` and `Boarder_PlaceAtStart` 0x11a840 (0x11a898..0x11ae64)
+    /// do: clip 0x1ff (`AnimCtl_PlayClip`(0x1ff, 0, 5)), `AnimCtl_UpdateLayers`(1.0), the posed feet's rotations
+    /// against the board's at the identity into rider+0x3d0 / +0x3f4, then `AnimCtl_Reset` 0x15ee30.
+    pub fn bind_feet(&mut self, slot: usize) {
+        let (base, ctl_ptr) = (Self::rider_addr(slot), Self::ctl_addr(slot));
+        let mut rng = || crate::rand::rand_game();
+        let saved_events = std::mem::take(&mut self.alloc.events);
+        {
+            let mut env = RuntimeEnv { alloc: &mut self.alloc, rand_game: &mut rng };
+            ctl::play_clip(&mut self.mem, &mut env, ctl_ptr, 0x1ff, 0, 5);
+            ctl::update_layers(&mut self.mem, &mut env, ctl_ptr, F(1.0));
+            crate::pose::init_foot_bindings(&mut self.mem, base, MATRIX);
+            ctl::reset(&mut self.mem, &mut env, ctl_ptr);
+        }
+        self.alloc.events = saved_events;
     }
 
     /// Install the board part's `.mpf` IK binding points (`SkinPart+0x1c`, count `header+0x46`, scaled by `scale`
@@ -1320,6 +1329,9 @@ impl RiderAnim {
     }
     pub fn reset(&self) {
         self.lock().reset_rider(self.slot);
+    }
+    pub fn bind_feet(&self) {
+        self.lock().bind_feet(self.slot);
     }
     pub fn reset_trick_clips(&self) {
         self.lock().reset_trick_clips(self.slot);

@@ -2053,6 +2053,7 @@ fn ride(
         let n = opponents.0.len() + 1;
         let mine = (0..n).find(|g| !opponents.0.iter().any(|o| o.gate == *g)).unwrap_or(0);
         let (paths, starts) = (&race.0.ai_paths, &race.0.ai_start_paths);
+        let in_scene = race.0.scene.is_some();
         let put = |rr: &mut Rider, gate: usize| {
             if let Some(at) = tricky_game::aiglue::gate_place(paths, starts, gate, n, rr.stats.scale) {
                 if rr.spawn.0.distance(at.0) > 0.01 || (rr.spawn.1 - at.1).abs() > 1e-4 {
@@ -2061,6 +2062,11 @@ fn ride(
                     // standing in the gate, not moving off as a reset's respawn does (`cBoarder::vf8` sets no speed)
                     rr.vel = Vec3::ZERO;
                 }
+            }
+            // `Boarder_PlaceAtStart` 0x11a840(rider, 1): the gate's clips, lean and state (row G1p), once the rider
+            // stands on the snow (the port's placement drops it from a metre up; the game's stands it there)
+            if !in_scene && !rr.at_start && rr.grounded && rr.anim.is_some() && rr.gate_state == 8 {
+                rr.place_at_start(true);
             }
         };
         put(r, mine);

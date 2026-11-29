@@ -3205,7 +3205,7 @@ G 178320 Camera_GetScriptsCmlName
 G 1783e8 Camera_LoadCmlFiles
 G 16e4c0 Cml_LoadIfExists
 G 11a840 Boarder_PlaceAtStart
-G 11e9d8 Boarder_GetGateStartTimer
+G 11e9d8 Boarder_GetGateBodyOffset
 G 11d998 Boarder_IsFinishedAndStopped
 G 1065c8 FinishLineControl_IsDone
 G 105b90 Vec4_ScaleCopy1
