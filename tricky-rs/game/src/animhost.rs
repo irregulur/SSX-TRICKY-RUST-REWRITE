@@ -1360,6 +1360,10 @@ impl RiderAnim {
     pub fn layer_phase(&self, layer: u32) -> f32 {
         self.lock().layer_phase(self.slot, layer)
     }
+    /// `AnimCtl_GetMarkerPhase` 0x15fde0(n, layer)
+    pub fn marker_phase(&self, n: u32, layer: u32, rand_game: &mut dyn FnMut() -> u32) -> f32 {
+        self.lock().marker_phase(self.slot, n, layer, rand_game)
+    }
     pub fn clip_duration(&self, layer: u32) -> f32 {
         self.lock().clip_duration(self.slot, layer)
     }

@@ -2065,8 +2065,10 @@ fn ride(
             }
             // `Boarder_PlaceAtStart` 0x11a840(rider, 1): the gate's clips, lean and state (row G1p), once the rider
             // stands on the snow (the port's placement drops it from a metre up; the game's stands it there)
-            if !in_scene && !rr.at_start && rr.grounded && rr.anim.is_some() && rr.gate_state == 8 {
+            // then `Boarder_SetStartState` 0x11a7d0(rider, 1): the gate's state 8 (row G1r)
+            if !in_scene && rr.ctl != tricky_game::rider::control_tick::GATE_ANTICIPATE && rr.grounded && rr.anim.is_some() {
                 rr.place_at_start(true);
+                rr.set_start_state(true);
             }
         };
         put(r, mine);
@@ -2095,7 +2097,11 @@ fn ride(
     // paused: nothing moves
     if game.screen == ui::Screen::Paused { return; }
     let waiting = race.0.state == RaceState::Countdown;
-    if waiting { input = Input::default(); }
+    // (in the start gate the stick leans the rider: up forward, down back)
+    if waiting {
+        let lean = r.in_gate() && !race.0.intro && playing;
+        input = if lean { Input { tuck: input.tuck, brake: input.brake, ..Input::default() } } else { Input::default() };
+    }
     if game.screen == ui::Screen::Results { input = Input { brake: true, ..Input::default() }; }
     // the original's catch-up (Race_UpdatePlacingsAndRubberBand / AI_RubberBandSpeedScale): each
     // rival's physics runs between 0.7x and 1.5x speed depending on how far it is from the player,
@@ -2320,13 +2326,10 @@ fn ride(
             let d = auto.get_or_insert_with(|| rider::AiDriver::new(0.0, 1.0));
             d.drive(r, &world.0, &race.0.line, &race.0.course, dt)
         } else { input };
-        // the start gate: lean during the countdown (up forward, down back), push out after GO
-        let counting = race.0.state == RaceState::Countdown && !race.0.intro && game.screen == ui::Screen::Playing;
-        if race.0.state == RaceState::Countdown && r.gate_state != 8 { r.gate_reset(); }
-        if counting { r.gate_anticipate(if up { 1 } else if down { -1 } else { 0 }, dt); }
-        if race.0.state == RaceState::Running { r.gate_go(); }
-        let held = r.gate_launch(dt);
-        let input = if held || r.gate_state == 9 { Input::default() } else { input };
+        // the start gate: GO launches the riders in it (`Boarder_LaunchFromGate` 0x11a7b0); its states 8, 9 and 7
+        // run in the rider's own control tick (row G1r)
+        if race.0.state == RaceState::Running { r.launch_from_gate(); }
+        let held = r.in_gate();
         let input = r.finish_input(input);
         // (pressed for the frame's first tick only; none in the app's own start gate, and none once finished:
         // `Boarder_RequestReset` asks none past the finish, +0x418)
@@ -2337,7 +2340,7 @@ fn ride(
         if let Some(rec_dev) = tutorial.preview_pad() {
             r.pad_tables = tutorial.active_pad_tables();
             r.set_host_pad(rec_dev, pad_host.active_config());
-        } else if !autoplay && !waiting && !held && r.gate_state != 9 && r.fin.is_none() {
+        } else if !autoplay && !waiting && !held && r.fin.is_none() {
             let rec = padhost::bevy_to_record(&keys, first_pad.map(|(_, p)| p), allow_reset);
             pad_host.step_tick(rec);
             r.set_host_pad(pad_host.pad_dev(), pad_host.active_config());
@@ -2482,18 +2485,19 @@ fn ride(
                     o.rider.taunt = 0.0;
                 }
             }
-            // computer riders in the gate (AIComputer_GateAnticipateInput): forward in the last half
-            // second, back the half second before, rocking before that
-            if race.0.state == RaceState::Countdown && o.rider.gate_state != 8 { o.rider.gate_reset(); }
-            if race.0.state == RaceState::Countdown && !race.0.intro {
-                let left = race.0.countdown * 60.0;
-                let sc = if o.driver.skill >= 1.0 { 1.0 } else { o.driver.skill / 3.2585914 };
-                let y = if left < 30.0 * sc { 1 } else if left < 60.0 * sc { -1 } else { o.rider.gate_rock() };
-                o.rider.gate_anticipate(y, dt);
+            // computer riders in the gate: the stick the computer's countdown word leans them by
+            let mut ai = ai;
+            if race.0.state == RaceState::Countdown && !race.0.intro && o.rider.in_gate() {
+                // `AIComputer_ControlsCountdown` 0x138628 (`cComputer::GetControls` 0x1384b8 in state 8) on the race's
+                // clock in ticks (+0x14, negative while counting down), its stick as the app's lean keys
+                let mut pad = 0u32;
+                let (lean, target) = (o.rider.gate_p, o.rider.gate_target);
+                tricky_game::aictl::controls_countdown(&mut pad, o.driver.skill, -race.0.countdown * 60.0, lean, target, &mut o.rider.gate_side);
+                let y = ((pad << 26) as i32) >> 26;
+                ai = Input { tuck: y > 0, brake: y < 0, ..Input::default() };
             }
-            if race.0.state == RaceState::Running { o.rider.gate_go(); }
-            let held = o.rider.gate_launch(dt);
-            let ai = if held || o.rider.gate_state == 9 { Input::default() } else { ai };
+            if race.0.state == RaceState::Running { o.rider.launch_from_gate(); }
+            let held = o.rider.in_gate();
             let ai = o.rider.finish_input(ai);
             let o_reset_adv = o.rider.reset.map(|s| s.advance);
             o.rider.step(&world.0, &rails.0, ai, dt * o.driver.time_scale);
@@ -3015,7 +3019,7 @@ fn animate_visuals(
         // the gate clip follows the rider's progress through the gate (AnimUpdate_GateProgress)
         let gate = match race.0.state {
             RaceState::Countdown => Some(r.gate_p * 30.0),
-            RaceState::Running if r.gate_state == 9 => Some(r.gate_p * 30.0),
+            RaceState::Running if r.ctl == tricky_game::rider::control_tick::GATE_LAUNCH => Some(r.gate_p * 30.0),
             _ => None,
         };
         // standing up once stopped over the line (finish state 2)

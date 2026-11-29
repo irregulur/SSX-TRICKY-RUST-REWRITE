@@ -393,17 +393,18 @@ pub struct Rider {
     pub spin_timer: f32,
     /// Megaplex tube: which way the rider came in (picks the way out), MAX when not in it
     pub tube_class: u8,
-    /// the start gate (cGateAnticipateControl / cGateLaunchControl): progress through the gate clip,
-    /// the highest and lowest it has been, how long it has sat still, where it is heading, the
-    /// launch speed (m/s), and the state (8 waiting, 9 launching, 0 out)
     /// rider+0x1c0, the body's offset along the rider's up (cm; `Boarder_UpdatePose` 0x129628 reads it in motions 2
     /// and 4). Written by the gate (`Boarder_PlaceAtStart` 0x11a840, `GateAnticipateControl_Update` 0x105f58 and
     /// `GateLaunchControl_Update` 0x1062b0 every tick: `gate::gate_body_offset`) and by the ground tick's bob
     /// (`GroundMotion_Update` 0x10a0d8, 0x10a5dc / 0x10a6ac); nothing else writes it, so it holds through the air.
     pub body_off: f32,
-    /// placed in the start gate by [`Rider::place_at_start`] and not yet launched out of it (or respawned)
-    pub at_start: bool,
-    pub gate_p: f32, pub gate_hi: f32, pub gate_lo: f32, pub gate_still: f32, pub gate_target: f32, pub gate_speed: f32, pub gate_state: u8, pub gate_rock_dir: i32,
+    /// the start gate's lean record (rider+0x238 now, +0x23c rate, +0x240 target): the gate clip's phase
+    /// (`AnimMode_GateLeanFrame` 0x160af0) through the countdown (state 8) and the launch (9)
+    pub gate_p: f32, pub gate_rate: f32, pub gate_target: f32,
+    /// `cGateAnticipateControl`'s own fields (state+8 time held still, +0xc lowest, +0x10 highest lean)
+    pub gate_rock_st: crate::gate::Rock,
+    /// a computer rider's side it rocks to in the gate (the computer's +0x868, `aictl::controls_countdown`)
+    pub gate_side: f32,
     /// the ground spring band in use (eases toward the surface's)
     pub band: (f32, f32),
     /// a "Late" trick: the rotation already banked in this jump, and that the next part is late
@@ -619,7 +620,7 @@ impl Rider {
                spawn: (pos, yaw), safe: (pos, yaw), safe_timer: 0.0, safe_external: false, safe_heading: None, respawns: 0, rail: None, rail_cooldown: 0.0, input: Input::default(),
                spin: 0.0, flip: 0.0, flip_dir: 0.0, wind: 0.0, wind_flip: 0.0, cap: SPEED_CAP, steer: 0.0, grab: 0, grab_hold: 0.0, grab_out: None, grab_done: [false; 16], grab_tweaked: [false; 16], ubers_done: 0, switch_takeoff: false, from_rail: false, uber_timer: 0.0, stats: Stats::default(), data: &RIDERS[0], surface: 1, prev_surface: 1, motion: 1, grind_time: 0.0, rail_twist: 0.0, rail_spun: 0.0, rail_side: 0.0, rail_entry: 0.0, rail_goal: 0.0, rail_held: false, rail_side_signed: 0.0, shove: 0.0, shove_side: 1.0, taunt: -1.0, taunt_clip: String::new(), fin: None, showoff: false, landed: Vec::new(), trick_book_checks: Vec::new(), crash_kind: 0, land_kind: 0, switch: false, score: 0, boost: 0.0, boosting: false, body_height: 0.0,
                last_trick: String::new(), trick_timer: 0.0, crashed: 0.0, hard_land: 0.0, crouch_v: 0.0, brake_v: 0.0, jump_c: 0.0, jump_delay: 0.0, height: 0.0,
-               course_dir: None, course_pts: None, wipe: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, stumble: 0.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, at_start: false, gate_p: 0.0, gate_hi: 0.0, gate_lo: 0.0, gate_still: 0.0, gate_target: 0.0, gate_speed: 0.0, gate_state: 8, gate_rock_dir: 0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
+               course_dir: None, course_pts: None, wipe: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, stumble: 0.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, gate_p: 0.0, gate_rate: 0.0, gate_target: 0.0, gate_rock_st: crate::gate::Rock { still: 0.0, low: 0.0, high: 0.0 }, gate_side: 0.0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
                ubers: Vec::new(), uber: 0.0, uber_id: 0, uber_scored: false, letters: 0, multiplier: 1,
                sc: new_score(), tick_acc: 0.0, full_count: 0, rail_kind: 0, rail_lean: 0.0, rail_goal0: 0.0, rail_committed: 0.0, show_parts: Vec::new(), speech: Vec::new(), hit_by: u32::MAX, grab_scored: false, grab_tw: false, hit_wait: 0, att: None, last_hit: Default::default(), impact: 0.0, impact_n: [0.0; 4], knocks: 0.0, slot: 0, place_ray: None, hit_kind: 0, land_time: 0.0, takeoffs: 0, rail_blend: 0.0, rail_word: 0, rail_grid: false, rail_hit: [0.0; 4], spin_st: None, pad_dev: Default::default(), pad_from_host: false, pad_cfg: None, pad_tables: None, vibration: Default::default(), pad_rumble: Default::default(), rumble_muted: false, land_point: [0.0; 4], land_vel: [0.0; 4], land_word: u32::MAX, land_normal: [0.0, 0.0, 1.0, 0.0], takeoff_wind: (0.0, 0.0), ctl: control_tick::CRUISE, cruise: Default::default(), land_normal_ctl: Default::default(), natural_air_ctl: Default::default(), rail_ctl: Default::default(), rail_turn_t: 0.0, prewind_started: 0, trick_ctl: Default::default(), rec: Default::default(), boost_lvl: 0.0, reset_flag: 0, reset_req: None, reset: None, reset_acc: 0.0, fade: (1.0, 0.0), reset_ctx: ResetCtx::default(),
                vf7: crate::boarder_tick::TickRider { active: 1, time_scale: 1.0, speed_limit: SPEED_CAP * 100.0, ..Default::default() }, speed_sum: 0.0, speed_samples: 0.0, anim: None, clip_markers: None, anim_tick: 0,
@@ -712,7 +713,7 @@ impl Rider {
             (None, Some(c)) if self.grounded && c.is_at(self.pos, self.yaw) => c.attitude(),
             _ => orient::placed_attitude(placed_heading(self.yaw), None),
         };
-        let motion = if self.reset.is_some() || self.ctl == control_tick::SCRIPTED {
+        let motion = if self.reset.is_some() || self.ctl == control_tick::SCRIPTED || self.in_gate() {
             4
         } else if self.crashed > 0.0 {
             if self.motion == 6 { 6 } else { 5 }
@@ -870,7 +871,6 @@ impl Rider {
     fn place(&mut self, pos: Vec3, yaw: f32, game_heading: f32) {
         let at = (pos, yaw);
         self.place_ray = Some((pos, game_heading));
-        self.at_start = false;
         self.pos = at.0 + Vec3::Y * 1.0146;
         self.yaw = at.1;
         self.fin = None;
@@ -1270,7 +1270,7 @@ impl Rider {
     /// (`gate::place_at_start`, checked in `tests/place_at_start.rs`), else clip 0; then the idle clip.
     ///
     /// STANDIN: the port's stance words are relative to the natural stance (`switch`, the animation's stance), where the
-    /// game writes stats+0x40 itself: here 0 and facing 0 (row G1r).
+    /// game writes stats+0x40 itself: here 0 and facing 0 (row G1t).
     pub fn place_at_start(&mut self, gate: bool) {
         let character = RIDERS.iter().position(|r| r.name == self.data.name).unwrap_or(0) as i32;
         let st = crate::gate::place_at_start(self.data.goofy as u32, character, self.stats.scale, gate);
@@ -1285,14 +1285,18 @@ impl Rider {
         }
         if st.lean_cleared {
             self.gate_p = 0.0;
+            self.gate_rate = 0.0;
             self.gate_target = 0.0;
         }
         self.body_off = st.body;
-        self.at_start = true;
         // `cBoarder::vf8` 0x116ab8 (0x116da8..0x116db8) leaves the rider in motion 4 and state 1, where no control
         // state plays a clip over the gate's (and `Boarder_UpdatePose` 0x129628 keeps the legs' IK while layer 0
-        // plays 0x1fc); the port's scripted state is that state 1
+        // plays 0x1fc); the port's scripted state is that state 1, until `set_start_state`
+        self.set_motion(4);
         self.set_control(control_tick::SCRIPTED);
+        // STANDIN: the port's placement drops the rider from a metre up (`Rider::place`), so the landing's speed is
+        // cleared here; the game's stands still (the launch pushes only a rider at exactly no speed)
+        self.vel = Vec3::ZERO;
         if let Some(a) = self.anim.clone() {
             a.sync_rider(&self.anim_inputs());
             a.update_layers(0.0, &mut crate::rand::rand_game);
@@ -1708,7 +1712,7 @@ impl Rider {
         }
         // Reconcile `motion` (+0x424) with any direct host/test mutation of `reset`, `crashed`, `rail`, `grounded`
         let resetting = self.reset.is_some();
-        let expected_motion = if resetting || self.ctl == control_tick::SCRIPTED {
+        let expected_motion = if resetting || self.ctl == control_tick::SCRIPTED || self.in_gate() {
             4
         } else if self.crashed > 0.0 {
             if self.motion == 6 { 6 } else { 5 }
@@ -2026,6 +2030,14 @@ impl Rider {
         // Scripted scene control (`rider+0x428 == 1`, `cPreRaceHandler` / `cEndRaceHandler`): leave layer 0 and
         // `Boarder_UpdatePose`'s `skin_child = true` untouched while the scene plays.
         if self.ctl == control_tick::SCRIPTED {
+            return;
+        }
+        // the start gate's states (8, 9, 7), until a reset takes the rider out of them
+        if self.reset.is_none() && matches!(self.ctl, control_tick::GATE_ANTICIPATE | control_tick::GATE_LAUNCH | control_tick::GATE2BASE) {
+            self.gate_control(&ctl_input);
+            if let Some(flag) = self.reset_req.take() {
+                self.request_reset(flag);
+            }
             return;
         }
         // Reconcile `ctl` (+0x428) if a test/host mutated `reset`/`crashed`/`rail`/`grounded` directly
@@ -2986,76 +2998,22 @@ impl Rider {
 pub fn wrap(a: f32) -> f32 { (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI }
 impl Rider {
     /// The gate clip's markers (normalised): leaning forward goes to m0, the push-out fires at m1.
+    /// STANDIN: the port's phases, used only with no animation attached (the game reads the clips' markers)
     pub fn gate_markers(&self) -> (f32, f32) { if self.stats.kind == 2 { (0.4, 0.8) } else { (16.0 / 30.0, 20.0 / 30.0) } }
-    pub fn gate_reset(&mut self) { self.gate_state = 8; self.gate_p = 0.0; self.gate_hi = 0.0; self.gate_lo = 0.0; self.gate_still = 0.0; self.gate_target = 0.0; self.gate_speed = 0.0; }
-    /// The computer's rocking in the gate: turn round whenever it gets where it was going.
-    pub fn gate_rock(&mut self) -> i32 {
-        if self.gate_p == self.gate_target || self.gate_rock_dir == 0 { self.gate_rock_dir = if self.gate_p > 0.0 { -1 } else { 1 }; }
-        self.gate_rock_dir
+    /// In the start gate and not yet pushed off (states 8 and 9 in motion 4): the rider stands
+    pub fn in_gate(&self) -> bool {
+        matches!(self.ctl, control_tick::GATE_ANTICIPATE | control_tick::GATE_LAUNCH) && self.motion == 4
     }
-    pub fn gate_k(&self) -> f32 { crate::gate::k(self.stats.bytes[crate::stats::START]) * 4.437673 }
-    pub fn gate_move(&mut self, rate: f32, dt: f32) {
-        let step = rate * dt;
-        let (t, p) = (self.gate_target, self.gate_p);
-        let np = if t + step < p { p - step } else if p < t - step { p + step } else { t };
-        if np == p { self.gate_still += dt; } else {
-            self.gate_still = 0.0;
-            if np > p { self.gate_hi = np } else { self.gate_lo = np }
-        }
-        self.gate_p = np;
+    /// `Boarder_SetStartState` 0x11a7d0(rider, gate) after `Boarder_PlaceAtStart`: state 8 (the gate) for a nonzero
+    /// flag, else 0x11. STANDIN: the HUD item it clears first (`HUD_ShowItem`) is the app's
+    pub fn set_start_state(&mut self, gate: bool) {
+        self.set_control(if gate { control_tick::GATE_ANTICIPATE } else { control_tick::SIT_AND_WAIT });
     }
-    /// In the gate during the countdown: up leans forward (to the first marker), nothing half way,
-    /// back sits back. Rocking back just before GO is the slingshot start.
-    pub fn gate_anticipate(&mut self, y: i32, dt: f32) {
-        if self.gate_state != 8 { return; }
-        // rider+0x1c0 = `Boarder_GetGateBodyOffset` 0x11e9d8 (0x105fec..0x106004)
-        self.body_off = crate::gate::gate_body_offset(self.stats.scale);
-        let m0 = self.gate_markers().0;
-        self.gate_target = if y > 0 { m0 } else if y == 0 { 0.5 * m0 } else { 0.0 };
-        let rate = self.gate_k() * (self.gate_target - self.gate_p).abs().max(0.2146618);
-        self.gate_move(rate, dt);
-    }
-    /// GO (GateAnticipate_Exit_LaunchSpeed): 20 km/h, or more for a well-timed rock back still moving.
-    pub fn gate_go(&mut self) {
-        if self.gate_state != 8 { return; }
-        let mut s = 5.5555554;
-        if self.gate_target < 0.5 && self.gate_still < 1.0 / 150.0 {
-            let x = (self.gate_hi - self.gate_lo) * 20.248037 * (1.0 - self.gate_p) / (self.gate_still * 60.0 + 1.0);
-            if x >= s { s = x; }
+    /// `Boarder_LaunchFromGate` 0x11a7b0 (at GO): from the gate's anticipation (8) to its launch (9)
+    pub fn launch_from_gate(&mut self) {
+        if self.ctl == control_tick::GATE_ANTICIPATE {
+            self.set_control(control_tick::GATE_LAUNCH);
         }
-        self.gate_speed = s * crate::gate::k(self.stats.bytes[crate::stats::START]);
-        self.gate_state = 9;
-        self.gate_target = 1.0;
-    }
-    /// Pushing out: the clip runs on; at its second marker the rider is moving; at its end he rides.
-    /// Returns true while the rider is still held in the gate.
-    pub fn gate_launch(&mut self, dt: f32) -> bool {
-        if self.gate_state != 9 { return false; }
-        // rider+0x1c0 = `Boarder_GetGateBodyOffset` 0x11e9d8 (0x10645c..0x106474, every tick)
-        self.body_off = crate::gate::gate_body_offset(self.stats.scale);
-        let rate = self.gate_k() * 0.2146618;
-        self.gate_move(rate, dt);
-        let m1 = self.gate_markers().1;
-        if self.gate_p >= m1 && self.vel.length() < 0.5 {
-            self.vel = heading(self.yaw) * self.gate_speed;
-            if self.gate_speed > 6.0 { self.last_trick = "SLINGSHOT START".into(); self.trick_timer = 1.5; }
-        }
-        if self.gate_p >= 1.0 {
-            self.gate_state = 0;
-            // STANDIN: the gate's states 8, 9 and 7 (`GateAnticipateControl`, `GateLaunchControl`, `Gate2BaseControl`)
-            // are the port's `gate_*` fields; out of the gate the rider cruises (row G1r)
-            if self.at_start {
-                self.at_start = false;
-                if self.ctl == control_tick::SCRIPTED {
-                    self.set_control(control_tick::CRUISE);
-                }
-            }
-            // `GateLaunchControl_Update` 0x1062b0 (0x106440): at a full lean the riding clip 0x1fd, then state 7
-            if let Some(a) = &self.anim {
-                a.play_clip(0x1fd, 0, 5, &mut crate::rand::rand_game);
-            }
-        }
-        self.gate_p < m1
     }
 }
 

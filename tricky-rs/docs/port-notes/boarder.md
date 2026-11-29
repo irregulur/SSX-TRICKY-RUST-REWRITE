@@ -2142,5 +2142,38 @@ Proven (a scan of 0x100000..0x140000 for loads and stores at offset 0x1c0, then 
 
 Port: `Rider::body_off` is rider+0x1c0: `place_at_start`, `gate_anticipate` and `gate_launch` write the gate's
 offset, `ground_input` hands it to the ground tick as `bob` and `ground_tick` keeps the result, and
-`pose_update_in` passes it as `x1c0`. Stand-in: the port's gate runs before the step, so the bob is not kept while
-`at_start`; the ease starts one tick earlier than the game's (row G1r).
+`pose_update_in` passes it as `x1c0`. (G1r removed the stand-in that kept the gate's offset while `at_start`: the gate is now
+run in the control tick, after the motion, as the game's.)
+
+## G1r: the start gate as the game's control states (irregulur/lynx, 2026-11-29)
+
+Proven (disassembly; the handlers runner-checked in `tests/gate.rs` and `tests/reset.rs`):
+
+- `Boarder_SetStartState` 0x11a7d0(rider, gate) after `Boarder_PlaceAtStart`: state 8 (`cGateAnticipateControl`) for a
+  nonzero flag, else 0x11 (`cSitAndWaitControl`). `Boarder_LaunchFromGate` 0x11a7b0 at GO: 8 → 9 only from 8.
+- `Boarder_SetState` 0x11f608 runs the old state's exit, then the new one's enter: leaving 8,
+  `GateAnticipateControl_Exit` 0x106140 sets the launch speed rider+0x1c8; entering 9, `GateLaunchControl_Enter`
+  0x106228 leans to 1 at the start stat's base rate; entering 8 zeroes the rock (state+8, +0xc, +0x10);
+  `Gate2BaseControl_Enter` 0x105d80 starts a player's camera script (0x175de0, the name at 0x360630).
+- The lean's targets are clip markers: `AnimCtl_GetMarkerPhase` 0x15fde0(n, layer 0) with n = 1 in
+  `GateAnticipateControl_Update` (0x105f88) and n = 2 in `GateLaunchControl_Update` (0x106368). (`gate.rs` called
+  these "layer 1/2": they are the marker numbers.)
+- `GateLaunchControl_Update` 0x1062b0: the push (speed exactly 0, lean past marker 2) is `Boarder_SetMotion`(2) at
+  0x1063f4 with the velocity board × launch × start factor; at a full lean `Boarder_SetMotion`(2) unless already in
+  2 (0x106420..0x106434), clip 0x1fd, `Boarder_SetState`(7), then rider+0x1c0 = the gate offset (every tick).
+- `Gate2BaseControl_Update` 0x105dc0: off down the course (motion 2, state 3) once layer 0's clip is no longer 0x1fd.
+- `cBoarder::vf7` 0x117198 calls `Boarder_UpdateMotion` 0x11c770 (0x117960) before `Boarder_UpdateControl` 0x11c9a0
+  (0x117b78); in states 8 and 9 the rider stands in motion 4 (`cStaticMotion`) until the push.
+- The computer's stick in the gate is `AIComputer_ControlsCountdown` 0x138628 (`aictl::controls_countdown`).
+
+Port: `Rider::set_start_state`, `Rider::launch_from_gate`, `Rider::gate_control` (control states 7, 8, 9 in
+`rider/control_tick.rs`, run by `control_update` after the motion), `Rider::in_gate` (8 or 9 in motion 4). The lean
+record is `gate_p` / `gate_rate` / `gate_target` (+0x238..+0x240), the rock `gate_rock_st`, the launch speed is
+`jump_c` (+0x1c8, the same word the prewind uses). The app (`src/main.rs`) places, calls `set_start_state(true)`, and
+`launch_from_gate` at GO; the player's lean keys (up/down) and the computer's countdown word reach the control as the
+pad word's stick. Checked in the app: 8 through the countdown in motion 4, 9 at GO, the push at marker 2 (motion 2),
+7 with clip 0x1fd, then cruising (3) when 0x1fd ends; unit test `start_gate_states_rock_launch_and_ride_off`.
+
+Stand-ins left: the app's keys as the stick (as `ground_control`); without an animation attached the port's own
+marker phases; `Gate2BaseControl_Enter`'s camera script (the app's camera); state 0x11 `cSitAndWaitControl` (row G1s);
+the stance words still relative to the natural stance (row G1t, split out of G1r).

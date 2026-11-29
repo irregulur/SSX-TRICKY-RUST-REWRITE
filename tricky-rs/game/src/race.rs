@@ -944,11 +944,17 @@ pub fn self_test(world: &mut CollisionWorld, rails: &Rails, line: &[Vec3], cours
         // the gate: hold forward, then rock back n ticks before GO; how fast and how soon out?
         for back in [0, 10, 20, 26, 30, 40, 60] {
             let mut r = Rider::new(Vec3::ZERO, 0.0);
-            let dt = 1.0 / 60.0;
-            for tick in 0..150 { r.gate_anticipate(if tick >= 150 - back { -1 } else { 1 }, dt); }
-            r.gate_go();
+            r.grounded = true;
+            r.vel = Vec3::ZERO;
+            r.set_motion(4);
+            r.set_start_state(true);
+            for tick in 0..150 {
+                let back = tick >= 150 - back;
+                r.gate_control(&Input { tuck: !back, brake: back, ..Input::default() });
+            }
+            r.launch_from_gate();
             let mut t = 0;
-            while r.gate_launch(dt) && t < 600 { t += 1; }
+            while r.in_gate() && t < 600 { r.gate_control(&Input::default()); t += 1; }
             println!("rock back {back:2} ticks before GO: launch {:.2} m/s after {} ticks", r.vel.length(), t);
         }
         return;

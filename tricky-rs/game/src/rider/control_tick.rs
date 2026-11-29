@@ -41,6 +41,15 @@ pub struct Records {
 /// The control states (rider+0x428)
 pub const SCRIPTED: u32 = 1;
 pub const CRUISE: u32 = 3;
+/// the start gate after the launch: `cGate2BaseControl` (`Gate2BaseControl_Update` 0x105dc0)
+pub const GATE2BASE: u32 = 7;
+/// in the start gate through the countdown: `cGateAnticipateControl` (`GateAnticipateControl_Update` 0x105f58)
+pub const GATE_ANTICIPATE: u32 = 8;
+/// pushing out of the start gate after GO: `cGateLaunchControl` (`GateLaunchControl_Update` 0x1062b0)
+pub const GATE_LAUNCH: u32 = 9;
+/// the start with no gate (`Boarder_SetStartState` 0x11a7d0 with a zero flag): `cSitAndWaitControl`.
+/// STANDIN: its control is not ported (row G1s), the port's rider cruises from it
+pub const SIT_AND_WAIT: u32 = 0x11;
 pub const JUMP: u32 = 10;
 pub const LAND_HARD: u32 = 0xb;
 pub const LAND_NORMAL: u32 = 0xc;
@@ -414,8 +423,23 @@ impl Rider {
             }
             self.rail_turn_t = 0.0;
         }
+        if self.ctl == GATE_ANTICIPATE {
+            // `GateAnticipateControl_Exit` 0x106140: the launch speed (rider+0x1c8) from the last rock
+            let mut g = self.gate_rider();
+            crate::gate::anticipate_exit(&self.gate_rock_st, &mut g);
+            self.from_gate_rider(&g);
+        }
         self.ctl = s;
         match s {
+            GATE_ANTICIPATE => crate::gate::anticipate_enter(&mut self.gate_rock_st),
+            GATE_LAUNCH => {
+                let mut g = self.gate_rider();
+                crate::gate::launch_enter(&mut g);
+                self.from_gate_rider(&g);
+            }
+            // `Gate2BaseControl_Enter` 0x105d80: a player's camera script (0x175de0, the name at 0x360630);
+            // STANDIN: the app's camera follows the rider (row E11)
+            GATE2BASE => {}
             CRUISE => {
                 self.cruise = control::Cruise::default();
                 self.jump_c = 0.0;
@@ -989,6 +1013,132 @@ impl Rider {
         false
     }
 
+    /// The gate's fields as `crate::gate` takes them: the lean record rider+0x238..+0x240, the body offset +0x1c0, the
+    /// launch speed +0x1c8 (cm/s), the velocity and the board's forward in the game's cm and axes, the motion and the
+    /// start stat (stats+0x15)
+    pub(super) fn gate_rider(&self) -> crate::gate::Rider {
+        crate::gate::Rider {
+            lean: self.gate_p,
+            lean_rate: self.gate_rate,
+            lean_target: self.gate_target,
+            timer: self.body_off,
+            launch: self.jump_c,
+            vel: ground_tick::to_game(self.vel, 100.0, 0.0),
+            board: ground_tick::to_game(self.forward(), 1.0, 0.0),
+            motion: self.motion,
+            start_stat: self.stats.bytes[crate::stats::START],
+        }
+    }
+
+    /// The gate's fields back (the velocity is the caller's: only the launch's push writes it)
+    pub(super) fn from_gate_rider(&mut self, g: &crate::gate::Rider) {
+        (self.gate_p, self.gate_rate, self.gate_target) = (g.lean, g.lean_rate, g.lean_target);
+        self.body_off = g.timer;
+        self.jump_c = g.launch;
+    }
+
+    /// `AnimCtl_GetMarkerPhase` 0x15fde0(n, layer 0) on the rider's clip: the gate clip's marker the lean aims for
+    /// (n = 1, `GateAnticipateControl_Update`) and the launch clip's push (n = 2, `GateLaunchControl_Update`).
+    /// STANDIN: with no animation attached, the port's own phases for them ([`Rider::gate_markers`])
+    fn gate_marker(&self, n: u32) -> f32 {
+        match &self.anim {
+            Some(a) => a.marker_phase(n, 0, &mut crate::rand::rand_game),
+            None => {
+                let m = self.gate_markers();
+                if n == 1 { m.0 } else { m.1 }
+            }
+        }
+    }
+
+    /// `Boarder_UpdateControl` 0x11c9a0 for the start gate's states, on the pad word `cPlayer::GetControls` 0x151250
+    /// packs for them: 8 `GateAnticipateControl_Update` 0x105f58 (the lean rocks with the stick), 9
+    /// `GateLaunchControl_Update` 0x1062b0 (the push out, then the riding clip 0x1fd and state 7) and 7
+    /// `Gate2BaseControl_Update` 0x105dc0 (boost, steer; off down the course, motion 2 and state 3, once 0x1fd is over).
+    /// Checked: `tests/gate.rs` (8, 9 and their enters and exits), `tests/reset.rs` (7).
+    pub fn gate_control(&mut self, input: &Input) {
+        self.read_pad(input);
+        let map = self.button_map();
+        let (mut trick, mut slope) = (0x1a, false);
+        let mut pad = get_controls(ControlsIn { state: self.ctl, paused: false }, &mut Mapper { map: &map, pad: &self.pad_dev }, &mut trick, &mut || 0, &mut slope);
+        // STANDIN: the app's keys as the word's six-bit sticks (as `ground_control`): in the gate up leans forward and
+        // down back (the stick's field at bit 0), after it the steer (bit 5)
+        let six = |a: f32| ((a.clamp(-1.0, 1.0) * 31.0) as i32 as u32) & 0x3f;
+        let put = |w: &mut u32, shift: u32, v: u32| *w = *w & !(0x3f << shift) | v << shift;
+        let scale = self.stats.scale;
+        match self.ctl {
+            GATE_ANTICIPATE => {
+                put(&mut pad, 0, six(input.tuck as i32 as f32 - input.brake as i32 as f32));
+                let marker = self.gate_marker(1);
+                let mut g = self.gate_rider();
+                let mut rock = self.gate_rock_st;
+                crate::gate::anticipate_update(pad, marker, crate::gate::gate_body_offset(scale), &mut rock, &mut g);
+                self.gate_rock_st = rock;
+                self.from_gate_rider(&g);
+            }
+            GATE_LAUNCH => {
+                let marker = self.gate_marker(2);
+                let mut g = self.gate_rider();
+                let c = crate::gate::launch_update(marker, crate::gate::gate_body_offset(scale), &mut g);
+                self.from_gate_rider(&g);
+                if c.pushed {
+                    // `Boarder_SetMotion`(2) (0x1063f4): off along the board at the launch speed × the start stat
+                    self.vel = ground_tick::to_port(g.vel, 0.01);
+                    self.set_motion(2);
+                    // STANDIN: the app's message for a fast start (the game shows none here)
+                    if self.jump_c > 600.0 {
+                        self.last_trick = "SLINGSHOT START".into();
+                        self.trick_timer = 1.5;
+                    }
+                }
+                if c.ride {
+                    // (0x106420..0x106458) motion 2 unless already, the riding clip 0x1fd, state 7
+                    if self.motion != 2 {
+                        self.set_motion(2);
+                    }
+                    if let Some(a) = &self.anim {
+                        a.play_clip(0x1fd, 0, 5, &mut crate::rand::rand_game);
+                    }
+                    self.set_control(GATE2BASE);
+                }
+            }
+            GATE2BASE => {
+                put(&mut pad, 5, six(-input.steer));
+                // (no animation attached: no clip 0x1fd playing, so off at once)
+                let clip = self.anim.as_ref().map_or(-1, |a| a.clip(0) as i32);
+                let calls = crate::reset::gate2_base_control(pad, self.grounded, clip);
+                let tricky = self.tricky();
+                let (mut meter, mut level) = (self.boost, self.boost_lvl);
+                let mut speech = std::mem::take(&mut self.speech);
+                let anim = self.anim.clone();
+                let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: clip, anim: anim.as_ref(), state: None, jumped: false, reset: None };
+                let mut cr = self.control_rider();
+                let mut ride = false;
+                let mut reset = None;
+                for c in calls {
+                    match c {
+                        crate::reset::GateCall::Boost(a, b) => env.update_boost(&mut cr, a as u32, b as u32),
+                        crate::reset::GateCall::SteerTarget(v) => env.set_steer_target(&mut cr, v),
+                        crate::reset::GateCall::Lean(a, b) => env.update_lean_anim(&mut cr, a, b),
+                        crate::reset::GateCall::Ride => ride = true,
+                        crate::reset::GateCall::Reset(f) => reset = Some(f),
+                    }
+                }
+                self.speech = speech;
+                self.from_control_rider(&cr);
+                (self.boost, self.boost_lvl) = (meter, level);
+                self.port_from_records();
+                if let Some(f) = reset {
+                    // `Boarder_RequestReset` after the store of +0x304
+                    self.reset_req = Some(Some(f));
+                } else if ride {
+                    self.set_motion(2);
+                    self.set_control(CRUISE);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// After the wipe-out or get-up motion (`WipeoutMotion_Update` 0x10c2f0 / `GetUpMotion_Update` 0x1102c8),
     /// `cBoarder::vf7`'s control part: state `0x13` (`WipeOutControl`, inline reset check in `Boarder_UpdateControl`
     /// 0x11c9a0) or `0x14` (`GetUpState_Update` 0x108198).
@@ -1118,6 +1268,50 @@ mod tests {
         }
         assert_eq!(r.ubers_done, 1, "completed uber must score and increment ubers_done");
         assert!(r.grab_safe(), "completed uber must be safe to land");
+    }
+
+    #[test]
+    fn start_gate_states_rock_launch_and_ride_off() {
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.grounded = true;
+        r.vel = Vec3::ZERO;
+        r.set_motion(4);
+        r.set_start_state(true);
+        assert_eq!(r.ctl, GATE_ANTICIPATE);
+        // leaning forward to the gate clip's first marker, then rocking back: the rock's highs and lows are kept
+        for _ in 0..30 {
+            r.gate_control(&Input { tuck: true, ..Default::default() });
+        }
+        assert_eq!(r.gate_p, r.gate_markers().0);
+        assert!(r.in_gate() && r.vel == Vec3::ZERO);
+        for _ in 0..3 {
+            r.gate_control(&Input { brake: true, ..Default::default() });
+        }
+        assert!(r.gate_rock_st.high > r.gate_rock_st.low && r.gate_p < r.gate_markers().0);
+        // GO: `GateAnticipateControl_Exit` sets the launch speed (above the 555.56 cm/s floor for a rock back),
+        // `GateLaunchControl_Enter` leans to 1
+        r.launch_from_gate();
+        assert_eq!(r.ctl, GATE_LAUNCH);
+        assert!(r.jump_c > 555.555_5, "launch speed {}", r.jump_c);
+        assert_eq!(r.gate_target, 1.0);
+        let mut ticks = 0;
+        while r.in_gate() && ticks < 600 {
+            r.gate_control(&Input::default());
+            ticks += 1;
+        }
+        // pushed off at the second marker: motion 2 at the launch speed × the start stat along the board
+        assert_eq!(r.motion, 2);
+        let push = crate::gate::k(r.stats.bytes[crate::stats::START]) * r.jump_c * 0.01;
+        assert!((r.vel.length() - push).abs() < 1e-3, "{} vs {push}", r.vel.length());
+        while r.ctl == GATE_LAUNCH && ticks < 600 {
+            r.gate_control(&Input::default());
+            ticks += 1;
+        }
+        // full lean: state 7; with no clip 0x1fd playing (no animation attached) off down the course at once
+        assert_eq!(r.ctl, GATE2BASE);
+        assert_eq!(r.gate_p, 1.0);
+        r.gate_control(&Input::default());
+        assert_eq!(r.ctl, CRUISE);
     }
 
     #[test]

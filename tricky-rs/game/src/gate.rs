@@ -51,7 +51,7 @@ pub fn anticipate_enter(rock: &mut Rock) {
 }
 
 /// `GateAnticipateControl_Update` 0x105f58 with the pad word `pad`: the stick's low field (bits 0..5, /31) leans
-/// forward (to the gate clip's marker `marker`, `FUN_0015fde0`(layer 1)), back (to 0) or centred (to half of it), at a
+/// forward (to the gate clip's marker `marker`, `AnimCtl_GetMarkerPhase` 0x15fde0(1, layer 0)), back (to 0) or centred (to half of it), at a
 /// rate set by the start stat and the distance; `timer` is `Boarder_GetGateBodyOffset`.
 pub fn anticipate_update(pad: u32, marker: f32, timer: f32, rock: &mut Rock, r: &mut Rider) {
     let old = r.lean;
@@ -106,7 +106,7 @@ pub struct LaunchCalls {
 }
 
 /// `GateLaunchControl_Update` 0x1062b0: lean on; while standing still, once the lean passes the launch clip's marker
-/// (`marker`, `FUN_0015fde0`(layer 2)) the rider is pushed along the board at the launch speed × the start stat; at a
+/// (`marker`, `AnimCtl_GetMarkerPhase` 0x15fde0(2, layer 0)) the rider is pushed along the board at the launch speed × the start stat; at a
 /// full lean the riding clip 0x1fd plays and the state goes to 7.
 pub fn launch_update(marker: f32, timer: f32, r: &mut Rider) -> LaunchCalls {
     let mut c = LaunchCalls::default();
