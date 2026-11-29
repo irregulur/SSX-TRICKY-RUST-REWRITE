@@ -797,6 +797,13 @@ impl Rider {
         self.switch = g.switch != 0;
         self.steer = -g.steer;
         self.lean[0] = g.p.x244;
+        // In the gate the game's gate controls write rider+0x1c0 after the motion (`Boarder_UpdateControl` 0x11c9a0 is
+        // called after `Boarder_UpdateMotion` 0x11c770 in `cBoarder::vf7` 0x117198), so the pose reads their offset.
+        // STANDIN: the port's gate (`gate_anticipate`, `gate_launch`, row G1r) runs before the step, so the bob is not
+        // kept while `at_start`; it starts easing from the gate's offset one tick earlier than the game's
+        if !self.at_start {
+            self.body_off = g.bob;
+        }
         self.gm = Some(GroundCache { g, pos: self.pos, vel: self.vel, yaw: self.yaw });
         left
     }
@@ -834,6 +841,8 @@ impl Rider {
         g.speed_timer = self.speed_timer;
         // rider+0x2c0: the record the last tick's `Boarder_UpdateLeanTargets` left (`Boarder_PlaceAt` for the first)
         g.up = self.up;
+        // rider+0x1c0: the bob, or the gate's body offset it eases down from after the launch
+        g.bob = self.body_off;
         // the course's direction ahead, as a game heading
         g.course_yaw = self.course_dir.map_or(g.yaw, |c| f32::atan2(-c.z, c.x));
         g.switch = self.switch as u32;

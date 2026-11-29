@@ -2123,5 +2123,24 @@ Port: `tricky_game::gate::{place_at_start, stance_facing, gate_body_offset}`; `R
 in state 1 (`SCRIPTED`, `Rider::at_start`) until the launch, which plays 0x1fd and hands back to cruising.
 
 Stand-ins left: the port's stance words are relative to the natural stance, so the rider gets stance 0 and facing 0
-where the game writes stats+0x40 (row G1r); the gate's states 8/9/7 are the port's `gate_*` fields (G1r); out of
-the gate rider+0x1c0 is 0 instead of the ground tick's bob (G1q).
+where the game writes stats+0x40 (row G1r); the gate's states 8/9/7 are the port's `gate_*` fields (G1r).
+
+## G1q: rider+0x1c0, the gate's offset and the ground tick's bob (irregulur/lynx, 2026-11-29)
+
+Proven (a scan of 0x100000..0x140000 for loads and stores at offset 0x1c0, then each read):
+
+- Writers of rider+0x1c0: `GateAnticipateControl_Update` 0x105f58 (0x106004) and `GateLaunchControl_Update`
+  0x1062b0 (0x106474, its common tail, so every tick) store `Boarder_GetGateBodyOffset` 0x11e9d8;
+  `GroundMotion_Update` 0x10a0d8 stores the bob (0x10a5dc, 0x10a6ac; step 7 above); `Boarder_PlaceAtStart` 0x11a840
+  (0x11af10 / 0x11af28). Nothing else (0x11cf80 / 0x11cf8c in `Boarder_PlaceAt` are another object's, rider+0x5ae0).
+  So the value holds through the air and the landing's first ground tick eases from it.
+- Reader: `Boarder_UpdatePose` 0x129628 (0x129fe4).
+- `cBoarder::vf7` 0x117198 calls `Boarder_UpdateMotion` 0x11c770 (0x117960) before `Boarder_UpdateControl` 0x11c9a0
+  (0x117b78), and the pose last (in `cBoarderRender::vf7` 0x1356f8): through the gate's states the pose reads the
+  gate's offset even once the launch's push (`Boarder_SetMotion` 0x11f610 at 0x1063f4 / 0x106430) has put the
+  rider in motion 2; from state 7 on, the ground tick eases the bob down from it.
+
+Port: `Rider::body_off` is rider+0x1c0: `place_at_start`, `gate_anticipate` and `gate_launch` write the gate's
+offset, `ground_input` hands it to the ground tick as `bob` and `ground_tick` keeps the result, and
+`pose_update_in` passes it as `x1c0`. Stand-in: the port's gate runs before the step, so the bob is not kept while
+`at_start`; the ease starts one tick earlier than the game's (row G1r).
