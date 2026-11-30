@@ -2861,6 +2861,23 @@ impl Rider {
     /// no friction and no speed limit: a slow rider on an uphill rail rolls back.
     /// `RailSlideMotion_Update` 0x10b0d0 on the course's rail grid (rows G20c2c3, G1i2c): motion half only; control
     /// runs after `speed_limit` in [`Rider::rail_control_step`].
+    /// Leaving a rail, the heading the game's board leaves with: the rail motion turns the attitude (rider+0x170) to
+    /// the travel ([`ground_tick::rail_attitude`], `RailSlideMotion` 0x10bbb8) and keeps the board's turn on the rail
+    /// in the animation's layers and facing and the stance word (the rail control's `CommitQuarterTurn` 0x107730,
+    /// `PlayQueuedClip` 0x107628, `SwitchStance` 0x107fc8); nothing leaving the rail writes rider+0x1b4. So the port's
+    /// twist comes out of the heading and the stance stays: the attitude's own heading on the game's rail, the
+    /// travel's on the port's ([`Rider::rail_motion_poly`], whose heading is the travel's less the twist).
+    fn rail_leave_heading(&mut self) {
+        if let (true, Some((o, _))) = (self.rail_grid, self.att) {
+            self.yaw = wrap(o.yaw - std::f32::consts::FRAC_PI_2);
+            if let Some(a) = &mut self.att {
+                a.1 = self.yaw;
+            }
+        } else {
+            self.yaw = wrap(self.yaw + self.rail_twist);
+        }
+    }
+
     fn rail_motion_grid(&mut self, world: &CollisionWorld, course: &crate::course_ground::CourseGround, dt: f32) {
         let Some((ri, d, _)) = self.rail else { return };
         let o = match &self.att {
@@ -2904,13 +2921,9 @@ impl Rider {
         if end == ground_tick::RailEnd::TakeOff {
             self.rec.steer = [m.steer, m.x218, m.x21c];
             self.steer = -m.steer;
-            let fakie = self.rail_twist.cos() < -0.5;
             let kind = (self.ctl == control_tick::NATURAL_AIR) as u32;
+            self.rail_leave_heading();
             self.take_off();
-            // STANDIN: the port's rail twist, for the board's own attitude off a rail (the game writes no stance here
-            // and turns a backwards board at the landing, `ChangeFakieControl_Enter`): a board leaving more than 120°
-            // turned round rides the other way (row G1v)
-            if fakie { self.set_switch(!self.switch); self.switch_takeoff = self.switch; }
             self.air_enter(world, kind);
             self.set_control(control_tick::NATURAL_AIR);
             self.rail = None;
@@ -2967,13 +2980,9 @@ impl Rider {
         let fell = self.rail_off.abs() > limit;
         if fell || d <= 0.0 || d >= rail.len() {
             if fell { self.vel += left * self.rail_off.signum() * 2.778; }
-            let fakie = self.rail_twist.cos() < -0.5;
             let kind = (self.ctl == control_tick::NATURAL_AIR) as u32;
+            self.rail_leave_heading();
             self.take_off();
-            // STANDIN: the port's rail twist, for the board's own attitude off a rail (the game writes no stance here
-            // and turns a backwards board at the landing, `ChangeFakieControl_Enter`): a board leaving more than 120°
-            // turned round rides the other way (row G1v)
-            if fakie { self.set_switch(!self.switch); self.switch_takeoff = self.switch; }
             self.air_enter(world, kind);
             self.set_control(control_tick::NATURAL_AIR);
             self.rail = None;
@@ -3026,14 +3035,10 @@ impl Rider {
                 let phi = (self.rail_off * 100.0 * if slide { 0.698 * 0.0125 } else { 0.349 * 0.0333 }).clamp(-0.8, 0.8);
                 Vec3::Y * phi.cos() + left * self.rail_off.signum() * phi.abs().sin()
             };
+            self.rail_leave_heading();
             self.apply_jump(c, self.normal, self.forward(), up, true);
             self.jump_c = 0.0;
-            let fakie = self.rail_twist.cos() < -0.5;
             self.take_off();
-            // STANDIN: the port's rail twist, for the board's own attitude off a rail (the game writes no stance here
-            // and turns a backwards board at the landing, `ChangeFakieControl_Enter`): a board leaving more than 120°
-            // turned round rides the other way (row G1v)
-            if fakie { self.set_switch(!self.switch); self.switch_takeoff = self.switch; }
             self.air_enter(world, 0);
             self.spin_enter_game();
             self.rail = None;

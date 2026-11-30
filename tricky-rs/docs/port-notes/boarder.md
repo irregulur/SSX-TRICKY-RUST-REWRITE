@@ -2232,7 +2232,7 @@ also turned the animation's layers by π); `RailSlideControl_Exit` plays the que
 
 Left: leaving a rail more than 120° turned the port toggles riding switch (it used to set it): the port's rail twist
 (`Rider::rail_twist`) stands in for the board's own attitude, where the game keeps the word and turns a backwards
-board at the landing (`ChangeFakieControl_Enter`); `STANDIN`, row G1v.
+board at the landing (`ChangeFakieControl_Enter`); `STANDIN`, row G1v (done, below).
 
 
 ## G1s: the start with no gate (irregulur/lynx, 2026-11-29)
@@ -2302,3 +2302,29 @@ rider when the motion starts (`Rider::rag_now`, factored out of `wipe_enter`; ke
 gives the race's state as the game numbers it (scenes 1, countdown 3, race 4; the port's `Finished` as 5, inferred).
 Checked in the app on Untracked: 3 through the countdown, 4 at GO, 0x12 in motion 6 with clip 0x1fe, the heading
 turned from 0.052 to 0.119 toward the course point while getting up, then 3 in motion 2; Garibaldi's gate unchanged.
+
+## G1v: leaving a rail turned round (irregulur/lynx, 2026-11-30)
+
+Proven (disassembly and the ported rail motion):
+
+- The game's rail motion (`RailSlideMotion` 0x10bbb8, `ground_tick::rail_slide_motion`) turns the board's attitude
+  (rider+0x170) a twelfth of the way per tick to a target built from the travel (`rail_attitude`: the up from the
+  rail's normal and the lean, the forward turned onto the travel): on a rail the attitude faces the way it goes
+  whatever the board looks like.
+- The board's turn on a rail is the rail control's, not the attitude's: `CommitQuarterTurn` 0x107730 turns the
+  animation's layers ±π/2 and sets the facing (+0x46e0), `PlayQueuedClip` 0x107628 the kind (rider+0x1dc) and, for
+  the backwards kind 2, the stance word; `SwitchStance` 0x107fc8 likewise.
+- Nothing on the way off a rail writes rider+0x1b4 (`RailSlideControl_Exit` 0x1075f0, the rail motion's take-off);
+  the landing's backwards test (`Landing_CheckAngles` 0x12ba78 on the attitude) sees a board along its travel.
+
+Port: the three take-offs off a rail (`rail_motion_grid`, `rail_motion_poly`, the hop in `rail_control_step`) no
+longer toggle riding switch from `Rider::rail_twist`; `Rider::rail_leave_heading` takes the twist out of the heading
+(on the game's rail: the attitude's own heading, `o.yaw − π/2`; on the port's: the travel's), so the rider leaves
+along its attitude and with the stance the rail control left. The hop's jump now pushes along that heading.
+Checked with `TRICKY_SIM=600 TRICKY_RAILTEST=1 TRICKY_RAILBACK=1` (gari): dropped backwards on the five longest
+rails, each leaves with the stance it had and lands heading 4°..42° off its travel (before: switch toggled and
+heading 138°..176°, riding backwards).
+
+Inferred: `Rider::rail_twist` (the port's own board turn on its rail, row G20c2) is still what picks the rail kind on
+the port's reach capture; with the game's capture (`Rail_TryCapture`'s kind) it only shapes the heading on the rail.
+

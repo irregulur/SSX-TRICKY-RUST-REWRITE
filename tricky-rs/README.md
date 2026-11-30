@@ -88,7 +88,8 @@ The physics constants at the top of `game/src/rider.rs` are the game's (see `doc
 `TRICKY_SIM=600 tricky-rs <level>` runs no window: an autopilot follows the game's race line from the gate and
 prints progress, camera smoothness and time spent on rails. It reaches the finish on all eleven tracks without
 ever falling through the world (it is a poor rider and gets stuck on obstacles 0 to 14 times per track).
-`TRICKY_RAILTEST=1` with it drops a rider onto the five longest rails and reports each grind;
+`TRICKY_RAILTEST=1` with it drops a rider onto the five longest rails and reports each grind (`TRICKY_RAILBACK=1`:
+dropped on facing backwards, and followed to its landing);
 `TRICKY_TRICKTEST=1` drops a rider from 22 m doing five scripted things and prints how each landing scored.
 `TRICKY_G21=1` prints, every 120 frames, how evenly the player's rider and the first computer rider move from frame
 to frame, where the last tick left them and as drawn (between their last two ticks, rows G21 and G21a); `TRICKY_SIM` also counts ticks moving back and the

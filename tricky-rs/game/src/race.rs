@@ -999,15 +999,26 @@ pub fn self_test(world: &mut CollisionWorld, rails: &Rails, line: &[Vec3], cours
             let rail = &rails.0[ri];
             let (p, tan) = rail.at(rail.len() * 0.1);
             let dir = if tan.y <= 0.0 { tan } else { -tan };
-            let mut r = Rider::new(p + Vec3::Y * 1.2, f32::atan2(-dir.x, -dir.z));
+            // TRICKY_RAILBACK: dropped on facing backwards, and followed to the landing
+            let back = std::env::var("TRICKY_RAILBACK").is_ok();
+            let mut r = Rider::new(p + Vec3::Y * 1.2, f32::atan2(-dir.x, -dir.z) + if back { std::f32::consts::PI } else { 0.0 });
             r.vel = dir * 12.0;
             let (mut t, mut on, mut first, mut top) = (0.0f32, 0.0f32, None, 0.0f32);
+            let mut left_rail: Option<(bool, f32)> = None;
             while t < 60.0 {
                 let steer = if std::env::var("TRICKY_RAILSTEER").is_ok() && r.rail.is_some() && on < 0.5 { 1.0 } else { 0.0 };
                 r.step(world, rails, Input { steer, ..Input::default() }, 1.0 / 120.0);
                 t += 1.0 / 120.0;
                 if r.rail.is_some() { on += 1.0 / 120.0; first.get_or_insert(t); top = top.max(r.vel.length()); }
-                else if first.is_some() { break; }
+                else if first.is_some() && !back { break; }
+                else if first.is_some() && left_rail.is_none() { left_rail = Some((r.switch, r.rail_twist)); }
+                else if left_rail.is_some() && r.grounded { break; }
+            }
+            if let Some((sw, tw)) = left_rail {
+                let fwd = r.forward();
+                let h = Vec3::new(r.vel.x, 0.0, r.vel.z).normalize_or_zero();
+                println!("  backwards drop: twist {:.0} deg; switch leaving {sw}, after landing {} ({}), heading to travel {:.0} deg",
+                    tw.to_degrees(), r.switch, if r.crashed > 0.0 { "crashed" } else { "landed" }, fwd.dot(h).clamp(-1.0, 1.0).acos().to_degrees());
             }
             println!("rail {ri}: {:.0} m long, locked on after {:.2} s, rode it for {:.1} s, top {:.0} km/h, left it {}, twist {:.0} deg, \"{}\"",
                 rail.len(), first.unwrap_or(-1.0), on, top * 3.6, if r.grounded { "onto snow" } else { "into the air" }, r.rail_twist.to_degrees(), r.last_trick);
