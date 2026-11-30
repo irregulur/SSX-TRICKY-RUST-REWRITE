@@ -2060,13 +2060,12 @@ fn ride(
             if let Some(at) = tricky_game::aiglue::gate_place(paths, starts, gate, n, rr.stats.scale) {
                 if rr.spawn.0.distance(at.0) > 0.01 || (rr.spawn.1 - at.1).abs() > 1e-4 {
                     rr.spawn = at;
-                    rr.respawn(at);
-                    // standing in the gate, not moving off as a reset's respawn does (`cBoarder::vf8` sets no speed)
-                    rr.vel = Vec3::ZERO;
+                    // `cBoarder::vf8` 0x116ab8: standing at the place, no speed, motion 4 (row G1s2)
+                    rr.place_start(at);
                 }
             }
             // `Boarder_PlaceAtStart` 0x11a840(rider, 1): the gate's clips, lean and state (row G1p), once the rider
-            // stands on the snow (the port's placement drops it from a metre up; the game's stands it there)
+            // stands on the snow (the placement's ray, on the step after `place_start`) and the pre-race scene is over
             // then `Boarder_SetStartState` 0x11a7d0(rider, 1): the gate's state 8 (row G1r), or with no gate both with 0:
             // sitting (state 0x11, row G1s)
             use tricky_game::rider::control_tick::{GATE_ANTICIPATE, SIT_AND_WAIT};

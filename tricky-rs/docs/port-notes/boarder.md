@@ -2269,3 +2269,19 @@ in pitch, which turned it round and set riding switch (`finish_course_landing`);
 but not the heading. `place_at_start` now restores the spawn's heading (the start path's, `aiglue::gate_place`) with
 no attitude, steer or lean, as the game's rider, which `Boarder_PlaceAt` stands on the snow with no landing, has it.
 The drop itself is row G1s2.
+
+## G1s2: the start's placement stands the rider (irregulur/lynx, 2026-11-30)
+
+Proven (disassembly): `cBoarder::vf8` 0x116ab8 (0x116d5c..0x116db8) calls `Boarder_PlaceAt` 0x11cae8 with the start
+path's heading, height 0 (f13), the place, a zero velocity and flag 0 (the ray cast), then `Boarder_UpdatePose`
+0x129628 when the skin is loaded, `Boarder_SetMotion`(4) and `Boarder_SetState`(1). `Boarder_PlaceAt` puts the rider
+at the place (+0x140) and, when its ray (2 cm above to 200 cm below) hits, on the hit's point with the hit's normal
+(0x11cd04, 0x11cd08); motion 4 does nothing, so the rider stands there until the start's states push it off.
+
+Port: `Rider::place_start` (the host's start placement in `src/main.rs`) is `respawn` without the drop: at the place,
+no speed, motion 4, the scripted state 1; the next step's placement ray (`place_ray`, `ground_tick::placement_ray`)
+stands it on the hit, grounded. The workaround of the G1s fix (heading and stance restored in `place_at_start` after
+the port's landing) is gone: nothing lands. Checked in the app: Untracked placed on the plane's floor (grounded the
+first step, heading 0.052, regular), up at GO and out down the ramp; Garibaldi's gate 8 → 9 → 7 → 3 unchanged.
+
+Stand-in left: with no course collision under the start (a levels folder without the disc) the port's drop from 1 m.

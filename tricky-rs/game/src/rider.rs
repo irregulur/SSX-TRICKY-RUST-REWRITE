@@ -503,6 +503,9 @@ pub struct Rider {
     /// a placement's ray still to cast (`Boarder_PlaceAt`: the place, the game's heading): the respawn has no world,
     /// so the rider's next step casts it
     pub place_ray: Option<(Vec3, f32)>,
+    /// the last placement was a start's (`cBoarder::vf8` 0x116ab8: height 0, no speed, motion 4): on the placement's
+    /// ray the rider stands on the hit, on the ground ([`Rider::place_start`])
+    pub place_start: bool,
     /// +0x2e0: the kind of the ground probe's last hit (0 terrain, 1 an object with no surface, 2 a moving one), kept
     /// from the landing's probe into the ground tick and back
     pub hit_kind: u32,
@@ -626,7 +629,7 @@ impl Rider {
                last_trick: String::new(), trick_timer: 0.0, crashed: 0.0, hard_land: 0.0, crouch_v: 0.0, brake_v: 0.0, jump_c: 0.0, jump_delay: 0.0, height: 0.0,
                course_dir: None, course_pts: None, wipe: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, stumble: 0.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, gate_p: 0.0, gate_rate: 0.0, gate_target: 0.0, gate_rock_st: crate::gate::Rock { still: 0.0, low: 0.0, high: 0.0 }, gate_side: 0.0, race_state: 0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
                ubers: Vec::new(), uber: 0.0, uber_id: 0, uber_scored: false, letters: 0, multiplier: 1,
-               sc: new_score(), tick_acc: 0.0, full_count: 0, rail_kind: 0, rail_lean: 0.0, rail_goal0: 0.0, rail_committed: 0.0, show_parts: Vec::new(), speech: Vec::new(), hit_by: u32::MAX, grab_scored: false, grab_tw: false, hit_wait: 0, att: None, last_hit: Default::default(), impact: 0.0, impact_n: [0.0; 4], knocks: 0.0, slot: 0, place_ray: None, hit_kind: 0, land_time: 0.0, takeoffs: 0, rail_blend: 0.0, rail_word: 0, rail_grid: false, rail_hit: [0.0; 4], spin_st: None, pad_dev: Default::default(), pad_from_host: false, pad_cfg: None, pad_tables: None, vibration: Default::default(), pad_rumble: Default::default(), rumble_muted: false, land_point: [0.0; 4], land_vel: [0.0; 4], land_word: u32::MAX, land_normal: [0.0, 0.0, 1.0, 0.0], takeoff_wind: (0.0, 0.0), ctl: control_tick::CRUISE, cruise: Default::default(), land_normal_ctl: Default::default(), natural_air_ctl: Default::default(), rail_ctl: Default::default(), rail_turn_t: 0.0, prewind_started: 0, trick_ctl: Default::default(), rec: Default::default(), boost_lvl: 0.0, reset_flag: 0, reset_req: None, reset: None, reset_acc: 0.0, fade: (1.0, 0.0), reset_ctx: ResetCtx::default(),
+               sc: new_score(), tick_acc: 0.0, full_count: 0, rail_kind: 0, rail_lean: 0.0, rail_goal0: 0.0, rail_committed: 0.0, show_parts: Vec::new(), speech: Vec::new(), hit_by: u32::MAX, grab_scored: false, grab_tw: false, hit_wait: 0, att: None, last_hit: Default::default(), impact: 0.0, impact_n: [0.0; 4], knocks: 0.0, slot: 0, place_ray: None, place_start: false, hit_kind: 0, land_time: 0.0, takeoffs: 0, rail_blend: 0.0, rail_word: 0, rail_grid: false, rail_hit: [0.0; 4], spin_st: None, pad_dev: Default::default(), pad_from_host: false, pad_cfg: None, pad_tables: None, vibration: Default::default(), pad_rumble: Default::default(), rumble_muted: false, land_point: [0.0; 4], land_vel: [0.0; 4], land_word: u32::MAX, land_normal: [0.0, 0.0, 1.0, 0.0], takeoff_wind: (0.0, 0.0), ctl: control_tick::CRUISE, cruise: Default::default(), land_normal_ctl: Default::default(), natural_air_ctl: Default::default(), rail_ctl: Default::default(), rail_turn_t: 0.0, prewind_started: 0, trick_ctl: Default::default(), rec: Default::default(), boost_lvl: 0.0, reset_flag: 0, reset_req: None, reset: None, reset_acc: 0.0, fade: (1.0, 0.0), reset_ctx: ResetCtx::default(),
                vf7: crate::boarder_tick::TickRider { active: 1, time_scale: 1.0, speed_limit: SPEED_CAP * 100.0, ..Default::default() }, speed_sum: 0.0, speed_samples: 0.0, anim: None, clip_markers: None, anim_tick: 0,
                predict: crate::air::Predict { word: u32::MAX, normal: [0.0, 0.0, 1.0, 0.0], ..Default::default() },
                air_surface_ticks: 0, land_fall: 0.0, celebrate_idx: 0, air_side: [0.0; 4] };
@@ -774,6 +777,18 @@ impl Rider {
     pub fn respawn(&mut self, at: (Vec3, f32)) {
         self.place(at.0, at.1, placed_heading(at.1));
     }
+    /// The start's placement, `cBoarder::vf8` 0x116ab8 (0x116d5c..0x116db8): `Boarder_PlaceAt` 0x11cae8 at the start
+    /// path's place and heading (`aiglue::gate_place`) with height 0 and a zero velocity, then `Boarder_SetMotion`(4)
+    /// and `Boarder_SetState`(1). The rider stands where it is put: on the placement's ray (the next step) it is on the
+    /// hit, grounded, and no motion runs until the start's states push it off (motion 2).
+    pub fn place_start(&mut self, at: (Vec3, f32)) {
+        self.respawn(at);
+        self.place_start = true;
+        self.pos = at.0;
+        self.vel = Vec3::ZERO;
+        self.set_motion(4);
+        self.set_control(control_tick::SCRIPTED);
+    }
     /// `Boarder_RequestReset` 0x118f10 from one of its callers, after the caller's store of +0x304 (`flag`; None for
     /// those that store none: `SpinState_Update` 0x100908, `NaturalAirControl_Update`, `RailSlideControl_Update`).
     /// Its callers that store: the controls on the reset button or off the course (`(pad ^ 1) & 1`: 0 for the
@@ -877,6 +892,7 @@ impl Rider {
     fn place(&mut self, pos: Vec3, yaw: f32, game_heading: f32) {
         let at = (pos, yaw);
         self.place_ray = Some((pos, game_heading));
+        self.place_start = false;
         self.pos = at.0 + Vec3::Y * 1.0146;
         self.yaw = at.1;
         self.fin = None;
@@ -1281,13 +1297,6 @@ impl Rider {
     pub fn place_at_start(&mut self, gate: bool) {
         let character = RIDERS.iter().position(|r| r.name == self.data.name).unwrap_or(0) as i32;
         let st = crate::gate::place_at_start(self.data.goofy as u32, character, self.stats.scale, gate);
-        // the placement's heading (`cBoarder::vf8` 0x116ab8 → `Boarder_PlaceAt` 0x11cae8 with the start path's heading,
-        // the host's `spawn`), riding regular: the port's placement drops the rider from a metre up (`Rider::place`), and
-        // its landing may have turned it round (STANDIN, row G1s2); the game's rider stands where it was placed, never landing
-        self.yaw = self.spawn.1;
-        self.att = None;
-        self.steer = 0.0;
-        self.lean[0] = 0.0;
         self.switch = false;
         if let Some(a) = &self.anim {
             a.bind_feet();
@@ -1308,8 +1317,7 @@ impl Rider {
         // plays 0x1fc); the port's scripted state is that state 1, until `set_start_state`
         self.set_motion(4);
         self.set_control(control_tick::SCRIPTED);
-        // STANDIN: the port's placement drops the rider from a metre up (`Rider::place`), so the landing's speed is
-        // cleared here; the game's stands still (the launch pushes only a rider at exactly no speed)
+        // (`place_start` leaves no speed: the launch pushes only a rider at exactly no speed)
         self.vel = Vec3::ZERO;
         if let Some(a) = self.anim.clone() {
             a.sync_rider(&self.anim_inputs());
@@ -1718,6 +1726,17 @@ impl Rider {
                 self.up = ground_tick::placed_normal(Some(n));
                 self.normal = ground_tick::port_dir(self.up);
                 self.att = Some((orient::placed_attitude(heading, Some(n)), self.yaw));
+                // a start's placement stands on the hit (motion 4 until pushed off on the ground)
+                if self.place_start {
+                    self.grounded = true;
+                }
+            } else if self.place_start {
+                // STANDIN: no course collision under the start (a levels folder): the port's drop from 1 m, landing
+                // on the port's own ground, for the game's rider left at the place
+                self.place_start = false;
+                self.pos += Vec3::Y * 1.0146;
+                self.set_motion(1);
+                self.set_control(control_tick::NATURAL_AIR);
             }
             if let Some(a) = self.anim.clone() {
                 let pin = self.pose_update_in();
