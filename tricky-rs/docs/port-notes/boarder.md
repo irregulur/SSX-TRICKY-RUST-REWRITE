@@ -2356,3 +2356,14 @@ over at once (state 4 lasts one tick).
 Inferred, not checked: the alpine `+0x46d4` rule is not kept apart (`Rider::anim_switch` sets the controller's stance
 for every class), and the old state's exit when the ground tick changes the state (e.g. `CruiseControl_Exit`'s boost
 off) is not run on the port's side. The bump (2) has no control in the port yet (row G20c3g).
+
+## The pose frame's steer sign and place (irregulur/lynx, 2026-11-30)
+
+- `Boarder_UpdatePose` 0x129628 reads the steer record rider+0x214 (0x129718) for the frame's tilt about the board's
+  forward (`pose::board_frame`: × 0.87266463, alpine × 1.134464). The port's `Rider::steer` is the other sign
+  (`port_from_records`: `steer = −rec.steer[0]`), but `pose_update_in` handed it over unchanged: carving, the board
+  tipped the wrong way and the rider leant out of the turn. It now hands `−steer` (= +0x214).
+- The frame's place (+0x4ad0 before the pivot move): position + height · up + (stats+0x60 · lean) · side, and with a
+  spin or flip moved so they turn about the pivot bone's height. The app drew the body at the rider's position +
+  height · up only, so flips turned about the board instead of the hips and the lean's sideways shift was lost; it
+  now draws at the frame's own place (`src/main.rs` `animate_visuals`, as an offset from the drawn position).

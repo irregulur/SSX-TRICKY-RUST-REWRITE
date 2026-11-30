@@ -3062,7 +3062,12 @@ fn animate_visuals(
             let (ff, fu) = (g(snap.board_frame_raw[1]), g(snap.board_frame_raw[2]));
             if ff.length_squared() > 1e-6 && fu.length_squared() > 1e-6 {
                 tf.rotation = Transform::IDENTITY.looking_to(ff, fu).rotation;
-                tf.translation = drawn + tricky_game::rider::ground_tick::port_dir(r.up) * (r.body_height * 0.01);
+                // the frame's place (`board_frame`): the rider's position + height · up + the lean along the side, and
+                // with a spin or flip moved so they turn about the pivot bone's height; taken as an offset from the
+                // drawn position (only the height was taken before: flips turned about the board, not the hips)
+                let p = tricky_game::rider::ground_tick::to_game(r.pos, 100.0, 1.0);
+                let o = snap.board_frame_raw[3];
+                tf.translation = drawn + g([o[0] - p[0], o[1] - p[1], o[2] - p[2], 0.0]) * 0.01;
             }
         }
         let blended = if scene_sample.is_none() && pose_snap.is_none() {

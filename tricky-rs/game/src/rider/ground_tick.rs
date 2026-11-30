@@ -548,7 +548,7 @@ pub fn game_yaw(yaw: f32) -> f32 {
 }
 
 /// A port vector (m, y up) as a game vector (cm, z up); `w` is 1 for a point, 0 for a direction.
-pub(super) fn to_game(v: Vec3, k: f32, w: f32) -> V4 {
+pub fn to_game(v: Vec3, k: f32, w: f32) -> V4 {
     [v.x * k, -v.z * k, v.y * k, w]
 }
 

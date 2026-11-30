@@ -737,7 +737,8 @@ impl Rider {
         };
         crate::animhost::PoseUpdateIn {
             quat: o.q,
-            steer: self.steer,
+            // rider+0x214 in the game's sign (the port's steer is the other way: `port_from_records`)
+            steer: -self.steer,
             motion,
             state: self.ctl,
             class: self.stats.kind as u32,
@@ -2326,7 +2327,8 @@ impl Rider {
         };
         crate::pose::board_frame(&crate::pose::PoseIn {
             quat: o.q,
-            steer: self.steer,
+            // rider+0x214 in the game's sign (the port's steer is the other way: `port_from_records`)
+            steer: -self.steer,
             motion,
             class: self.stats.kind as u32,
             pos: ground_tick::to_game(self.pos, 100.0, 1.0),
