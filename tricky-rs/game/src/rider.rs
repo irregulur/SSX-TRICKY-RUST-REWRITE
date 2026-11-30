@@ -1281,6 +1281,13 @@ impl Rider {
     pub fn place_at_start(&mut self, gate: bool) {
         let character = RIDERS.iter().position(|r| r.name == self.data.name).unwrap_or(0) as i32;
         let st = crate::gate::place_at_start(self.data.goofy as u32, character, self.stats.scale, gate);
+        // the placement's heading (`cBoarder::vf8` 0x116ab8 → `Boarder_PlaceAt` 0x11cae8 with the start path's heading,
+        // the host's `spawn`), riding regular: the port's placement drops the rider from a metre up (`Rider::place`), and
+        // its landing may have turned it round (STANDIN, row G1s2); the game's rider stands where it was placed, never landing
+        self.yaw = self.spawn.1;
+        self.att = None;
+        self.steer = 0.0;
+        self.lean[0] = 0.0;
         self.switch = false;
         if let Some(a) = &self.anim {
             a.bind_feet();

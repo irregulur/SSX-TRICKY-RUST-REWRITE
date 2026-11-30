@@ -2262,3 +2262,10 @@ motion 2 at 4.17 m/s with clip 0x221 when 0x1fe ends; Garibaldi's gate unchanged
 Stand-ins left (row G1w): motion 6 (`GetUpMotion_Update` 0x1102c8: held to the ground and turned toward the course;
 the port's motion 4, still where placed) while getting up; the race's state before GO (the port's 0; only 4 is
 read); the "RaceStarted2" camera script (the app's camera).
+
+Fix (2026-11-30, reported in the app): on Untracked the sitting rider faced the plane's back and rode off into it. The
+port's placement drops the rider 1.0146 m (`Rider::place`), and on the plane's slope that landing came down past 90°
+in pitch, which turned it round and set riding switch (`finish_course_landing`); `place_at_start` then cleared switch
+but not the heading. `place_at_start` now restores the spawn's heading (the start path's, `aiglue::gate_place`) with
+no attitude, steer or lean, as the game's rider, which `Boarder_PlaceAt` stands on the snow with no landing, has it.
+The drop itself is row G1s2.
