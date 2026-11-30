@@ -2759,7 +2759,9 @@ fn attach_rider_anims(lib: &CharLib, rider: &mut Rider, opponents: &mut Opponent
     for &(ch_idx, brd, _, scale) in &lineup {
         let Some(entry) = lib.chars.get(ch_idx) else { slots.push(None); continue };
         let info = &trickdata::BOARDS[entry.data][brd.min(11)];
-        let shape = (info.kind as usize).min(2) * 2;
+        // `BdrLoad_BuildSkin` 0x201138 (0x2012c0): the board's part from the table at 0x341998 by the natural
+        // stance (stats+0x40, ×3) and the class (stats+0x44)
+        let shape = (info.kind as usize).min(2) * 2 + trickdata::RIDERS[entry.data].goofy as usize;
         let board_model = lib.shapes.get(shape).and_then(|s| s.as_ref()).or(lib.board.as_ref());
         let body_bones = entry.model.slot_raw_bones(0);
         let board_bones = board_model.map_or_else(Vec::new, |b| b.slot_raw_bones(1));
@@ -2934,8 +2936,8 @@ fn spawn_visual(commands: &mut Commands, who: Who, character: usize, board: usiz
     let entry = &lib.chars[character];
     // the board's shape goes with its kind (and the rider's stance), its graphic with its number
     let info = &trickdata::BOARDS[entry.data][board.min(11)];
-    // (the goofy shapes are not used: the riding animations here are not mirrored for goofy riders)
-    let shape = (info.kind as usize).min(2) * 2;
+    // the goofy shapes for a goofy rider (`BdrLoad_BuildSkin` 0x201138, 0x2012c0: by stats+0x40 and +0x44)
+    let shape = (info.kind as usize).min(2) * 2 + trickdata::RIDERS[entry.data].goofy as usize;
     let board_model = lib.shapes.get(shape).and_then(|s| s.as_ref()).or(lib.board.as_ref());
     let mut root = commands.spawn((Name::new(format!("Rider {}", entry.name)), RiderVisual { who, character, board, shape, pose: Pose::default(), roll: 0.0, base: Quat::IDENTITY, anim: AnimState::default() },
         Transform::default(), Visibility::default()));

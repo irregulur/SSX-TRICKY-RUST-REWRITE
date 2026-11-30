@@ -307,6 +307,14 @@ impl WipeEnv for Glue<'_> {
             a.blend_out_all();
         }
     }
+    /// The stance and facing `WipeoutMotion_Enter` 0x10c198 and `Wipeout_StartGetUp` 0x10f178 write to rider+0x46d4
+    /// and +0x46e0, the controller's +0x14 and +0x20
+    fn anim_stance(&mut self, w: &WipeRider) {
+        if let Some(a) = self.anim {
+            a.set_stance(w.x46d4);
+            a.set_facing(w.x46e0);
+        }
+    }
     /// `AnimCtl_GetClipDisplacement` 0x15fa40 when `AnimHost` is attached (row G5d2); zero otherwise.
     fn displacement(&mut self) -> V4 {
         match self.anim {
@@ -739,7 +747,8 @@ impl Rider {
         self.rec.steer[1..].copy_from_slice(&[2.0, 0.0]);
         self.lean[1..].copy_from_slice(&[2.0, 0.0]);
         self.att = Some((Orient { q: rag.q, fwd: wr.fwd, side: wr.side, up: rag.up, yaw: s.yaw }, self.yaw));
-        self.switch = false;
+        // the stance word `WipeoutMotion_Enter` wrote (rider+0x1b4: 1 only for a goofy rider on an alpine board)
+        self.switch = (wr.x1b4 != 0) != self.data.goofy;
         self.clear_air();
         self.air_time = 0.0;
         let mut w = Wipe { q: Quat::IDENTITY, t: 0.0, clip: s.clip, clip_t: 0.0, motion, rag, wr, s, acc: 0.0 };
@@ -815,6 +824,9 @@ impl Rider {
         ));
         (w.q, w.clip, w.clip_t) = (w.draw_q(), w.s.clip, w.s.clip_t);
         self.getup = if w.s.motion == 6 { w.s.clip_t } else { -1.0 };
+        // the stance word as the wipe-out and the get-up left it (`Wipeout_StartGetUp` 0x10f178 writes it on a
+        // sideways get-up)
+        self.switch = (w.wr.x1b4 != 0) != self.data.goofy;
         match out {
             Out::Down => {}
             Out::Air(clip) => return self.end_wipe(clip, false),

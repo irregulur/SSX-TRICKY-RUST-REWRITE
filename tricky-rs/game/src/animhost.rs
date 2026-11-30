@@ -88,7 +88,8 @@ pub struct RosterEntry {
 /// Rider state fields read by `AnimMode_*` (4..11) during `AnimCtl_UpdateLayers` 0x15f390.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AnimRiderInputs {
-    /// `rider+0x1b4`: riding switch (mirrors `AnimMode_BrakeBlend` and `AnimMode_DirectionBlend` / `WindUpBlend`)
+    /// `rider+0x1b4`: the stance word (absolute: the natural stance stats+0x40 when not riding switch; nonzero
+    /// mirrors `AnimMode_BrakeBlend` and `AnimMode_DirectionBlend` / `WindUpBlend`)
     pub switch: bool,
     /// `rider+0x1dc`: row index for `AnimMode_WindUpBlend` and `AnimMode_CrouchSteerBlend` (rail kind / jump row)
     pub row: u32,
@@ -1381,6 +1382,15 @@ impl RiderAnim {
     }
     pub fn set_facing(&self, facing: f32) {
         self.lock().set_facing(self.slot, facing);
+    }
+    /// The controller's stance (ctl+0x14, rider+0x46d4) and facing (ctl+0x20, rider+0x46e0)
+    pub fn stance(&self) -> u32 {
+        let h = self.lock();
+        h.mem.r32(AnimHost::ctl_addr(self.slot) + 0x14)
+    }
+    pub fn facing(&self) -> f32 {
+        let h = self.lock();
+        f32::from_bits(h.mem.r32(AnimHost::ctl_addr(self.slot) + 0x20))
     }
     pub fn set_bone_mask(&self, mask: u32) {
         self.lock().set_bone_mask(self.slot, mask);

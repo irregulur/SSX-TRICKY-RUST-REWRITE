@@ -62,7 +62,7 @@ pub struct WipeRider {
     pub course8: V4,
     /// +0x418: below 0 for a human player
     pub player: i32,
-    /// +0x420, and whether +0x464's +0x40 is set (switch stance allowed)
+    /// +0x420, and whether +0x464's +0x40 is set (the natural stance: goofy)
     pub x420: u32,
     pub x464: bool,
     /// +0x46d4, +0x46e0: the animation's stance and its angle
@@ -115,6 +115,12 @@ pub trait WipeEnv: RagEnv {
     /// last wrote them inside `Ragdoll_Step` (which hands it only the [`RagRider`]), into the motion's copy. The game
     /// reads those fields where they are; a host that keeps them apart copies them here. Nothing by default.
     fn sync(&mut self, w: &mut WipeRider) {
+        let _ = w;
+    }
+    /// Not a call of the game's: the animation's stance and facing (+0x46d4, +0x46e0, the controller's +0x14 and
+    /// +0x20) just written, for a host whose controller lives apart from the [`WipeRider`]; the game's writes go
+    /// straight into the controller. Nothing by default.
+    fn anim_stance(&mut self, w: &WipeRider) {
         let _ = w;
     }
 }
@@ -202,6 +208,7 @@ impl Wipeout {
         }
         w.x46d4 = u;
         w.x46e0 = (ang - f5 * F(6.2831855)).0;
+        env.anim_stance(w);
         env.blend_out_all();
         self.rag.t_air = 0.0;
         self.t = 0.0;
@@ -482,12 +489,14 @@ impl Wipeout {
             w.x1b4 = 0;
             w.x46e0 = 0.0;
         }
-        if w.x420 == 2 {
+        let clip = if w.x420 == 2 {
             sw
         } else {
             w.x46d4 = 1;
             other
-        }
+        };
+        env.anim_stance(w);
+        clip
     }
 }
 

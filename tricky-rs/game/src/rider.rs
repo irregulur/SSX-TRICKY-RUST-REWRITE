@@ -345,7 +345,8 @@ pub struct Rider {
     /// landing came down (0 clean, 1 / 2 crooked to a side, 3 tilted)
     pub crash_kind: u8,
     pub land_kind: u8,
-    /// riding tail-first (after landing a half spin); the body is drawn turned round
+    /// riding switch: the stance word rider+0x1b4 differs from the natural stance stats+0x40 (`data.goofy`); the
+    /// word itself is [`Rider::stance`]
     pub switch: bool,
     pub score: u32,
     /// boost meter, 0..1
@@ -694,7 +695,9 @@ impl Rider {
         anim.set_stats(ch, self.stats.kind as u32, self.stats.scale, self.stats.bytes);
         anim.reset();
         anim.reset_trick_clips();
-        anim.set_stance(self.switch as u32);
+        // the stance and its facing as `Boarder_PlaceAt` 0x11cae8 (0x11ce14..0x11ce9c) leaves them
+        anim.set_stance(self.stance());
+        anim.set_facing(crate::gate::stance_facing(self.stance()));
         let init_clip = if self.grounded { 0x1ff } else { 0x223 };
         anim.play_clip(init_clip, 0, 5, &mut crate::rand::rand_game);
         anim.sync_rider(&self.anim_inputs());
@@ -749,7 +752,7 @@ impl Rider {
     /// Build the `AnimMode_*` (4..11) rider inputs from the rider's current state.
     pub(crate) fn anim_inputs(&self) -> crate::animhost::AnimRiderInputs {
         crate::animhost::AnimRiderInputs {
-            switch: self.switch,
+            switch: self.stance() != 0,
             row: if self.rail.is_some() { self.rail_kind } else { 0 },
             x1f0: self.vf7.eases[0][0],
             brake: self.rec.brake[0],
@@ -884,8 +887,11 @@ impl Rider {
         if let Some(a) = &self.anim {
             a.reset();
             a.reset_trick_clips();
-            a.set_stance(0);
-            a.set_facing(0.0);
+            // `Boarder_PlaceAt` 0x11cae8 (0x11ce14..0x11ce9c): the stance rider+0x1b4 and the controller's +0x14 =
+            // the natural stance stats+0x40, the facing its angle (π or 0, wrapped)
+            let natural = self.data.goofy as u32;
+            a.set_stance(natural);
+            a.set_facing(crate::gate::stance_facing(natural));
             a.play_clip(0x1ff, 0, 5, &mut crate::rand::rand_game);
         }
         self.set_motion(1);
@@ -1251,34 +1257,32 @@ impl Rider {
     /// controller and on every layer, the layers turned by π, the facing set to the stance's.
     pub(crate) fn anim_switch(&self, switch: bool) {
         if let Some(a) = &self.anim {
-            a.set_stance(switch as u32);
-            a.set_all_layers_stance(switch as u32);
+            let stance = (switch != self.data.goofy) as u32;
+            a.set_stance(stance);
+            a.set_all_layers_stance(stance);
             a.turn_all_layers(f32::from_bits(0x4049_0fdb));
-            a.set_facing(Self::stance_facing(switch));
+            a.set_facing(crate::gate::stance_facing(stance));
         }
     }
 
-    /// The facing for a stance, as `ChangeFakieControl_Enter` 0x103f0c..0x103f8c works it out: π for switch else 0,
-    /// wrapped by `a − floor(a / 2π + ½) × 2π` (so π becomes −π)
-    fn stance_facing(switch: bool) -> f32 {
-        crate::gate::stance_facing(switch as u32)
+    /// The stance word rider+0x1b4 as the game keeps it (absolute: 0 or 1, the natural stance stats+0x40 when not
+    /// riding switch); what the animation controller's +0x14 and its facing follow
+    pub fn stance(&self) -> u32 {
+        (self.switch != self.data.goofy) as u32
     }
 
     /// `Boarder_PlaceAtStart` 0x11a840(rider, gate) after the placement it starts with (`cBoarder::vf8` 0x116ab8, the
     /// host's `aiglue::gate_place` and [`Self::respawn`]): the feet's bindings taken again, the animation reset, the
     /// natural stance and its facing, then in the gate the gate clip 0x1fc with the lean zeroed and the body offset
     /// (`gate::place_at_start`, checked in `tests/place_at_start.rs`), else clip 0; then the idle clip.
-    ///
-    /// STANDIN: the port's stance words are relative to the natural stance (`switch`, the animation's stance), where the
-    /// game writes stats+0x40 itself: here 0 and facing 0 (row G1t).
     pub fn place_at_start(&mut self, gate: bool) {
         let character = RIDERS.iter().position(|r| r.name == self.data.name).unwrap_or(0) as i32;
         let st = crate::gate::place_at_start(self.data.goofy as u32, character, self.stats.scale, gate);
         self.switch = false;
         if let Some(a) = &self.anim {
             a.bind_feet();
-            a.set_stance(0);
-            a.set_facing(crate::gate::stance_facing(0));
+            a.set_stance(st.stance);
+            a.set_facing(st.facing);
             for clip in st.clips {
                 a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
             }
@@ -2317,7 +2321,8 @@ impl Rider {
             wind_spin: self.takeoff_wind.0,
             wind_flip: self.takeoff_wind.1,
             class: self.stats.kind as u32,
-            fakie: self.switch,
+            // `Takeoff_SetSpinRates` 0x126e30 reads the stance word itself (0x126f5c)
+            fakie: self.stance() != 0,
         });
         let mut st = crate::spin::SpinObj { w_spin: t.spin, w_flip: t.flip, ..Default::default() };
         let mut e = crate::spin::SpinEnterRider {

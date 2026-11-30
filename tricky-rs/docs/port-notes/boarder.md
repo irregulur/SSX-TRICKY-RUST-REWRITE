@@ -2176,4 +2176,40 @@ pad word's stick. Checked in the app: 8 through the countdown in motion 4, 9 at 
 
 Stand-ins left: the app's keys as the stick (as `ground_control`); without an animation attached the port's own
 marker phases; `Gate2BaseControl_Enter`'s camera script (the app's camera); state 0x11 `cSitAndWaitControl` (row G1s);
-the stance words still relative to the natural stance (row G1t, split out of G1r).
+the stance words still relative to the natural stance (row G1t, split out of G1r; done, below).
+
+## G1t: the stance words absolute (irregulur/lynx, 2026-11-29)
+
+Proven (disassembly; each store to rider+0x1b4 found by a scan of the whole program for `sw ..., 0x1b4(`):
+
+- rider+0x1b4 is an absolute stance word, 0 or 1; riding switch is that word ≠ the natural stance stats+0x40 (as
+  `Score_StartTrickChain`'s argument, `hudstate`, `ground_motion`). The animation controller's stance (+0x14,
+  rider+0x46d4) and facing (+0x20, rider+0x46e0) follow it: a nonzero stance mirrors the clips (`animpose`: each bone
+  read from its mirror, +0x16, and scaled by +0x48) and the facing (π, wrapped to −π) turns their root.
+- Written: `Boarder_PlaceAt` 0x11cae8 (0x11ce14..0x11ce9c) and `cBoarder::vf8` 0x116ab8 (0x116f04): = stats+0x40,
+  with the controller's +0x14 and its facing; `Boarder_PlaceAtStart` 0x11a840 the same; `ChangeFakieControl_Enter`
+  0x103eb8 (0x103ef4): xor 1; `Landing_ChooseState` 0x109308 (0x10943c, the alpine half turn);
+  `SpinState_Update` 0x100908 (0x101be8); the rail's `RailSlideControl_PlayQueuedClip` 0x107628,
+  `_CommitQuarterTurn` 0x107730 and `_SwitchStance` 0x107fc8 (absolute 0 / 1 for BX and freestyle boards);
+  `WipeoutMotion_Enter` 0x10c198 (0x10c1d4): = 1 only for a goofy rider on an alpine board (stats+0x40 ≠ 0 and class
+  2), so a goofy rider on a BX or freestyle board gets up riding switch; `Wipeout_StartGetUp` 0x10f178 (sideways
+  get-ups: 1 or 0, with the controller's stance and facing).
+- Read as the word itself (not compared with stats+0x40): `PrewindState_Update` 0x1050e8 (0x10548c, the flip's wind
+  target turned), `Takeoff_SetSpinRates` 0x126e30 (0x126f5c, the flip turned), `AnimMode_*` (the stick mirrored),
+  `Score_CommitAndRestartChain` and `Rail_TryCapture`'s `Score_LandTrick` (0x1261ec).
+- The board's model: `BdrLoad_BuildSkin` 0x201138 (0x2012c0) takes the part name from the table at 0x341998 by
+  stats+0x40 × 3 + stats+0x44 (Bx, Fr, Al, then BxGoofy, FrGoofy, AlGoofy): a goofy rider rides the goofy shape.
+
+Port: `Rider::switch` stays "riding switch" (the word ≠ stats+0x40); `Rider::stance()` is the word itself, and it is
+what goes wherever the game keeps or reads the word: the animation controller's stance and facing (`attach_anim`,
+`place`, `place_at_start`, `anim_switch`), the animation's rider+0x1b4 (`anim_inputs`), the prewind and take-off, the
+ground tick (`g.switch` the word, `stats.stance` = stats+0x40), the rail (`rail_rider` hands the word and the
+controller's own stance and facing; `from_rail_rider` takes them back without turning the layers, the rail's turns
+being its `TurnLayers` calls), the wipe-out (`WipeEnv::anim_stance`, a host hook, writes the controller's stance
+and facing where `WipeoutMotion_Enter` and `Wipeout_StartGetUp` do; the word is read back each tick). The app draws a
+goofy rider's board with the goofy shape. Before this a goofy rider rode with regular-footed animations.
+
+Left: the port's rail capture sets riding switch off (`Rider::set_switch(false)`, rider.rs, two places), which the
+game's `Rail_TryCapture` 0x125cb8 does not do (it writes no rider+0x1b4), and `RailSlideControl_Exit`'s queued clip
+(`play_queued_clip`'s `PlayClip`) is dropped (row G1u).
+

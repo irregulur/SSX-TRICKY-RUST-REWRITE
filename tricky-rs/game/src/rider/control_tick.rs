@@ -491,24 +491,34 @@ impl Rider {
         }
     }
 
+    /// The rail's rider: the stance word rider+0x1b4 and the animation controller's stance and facing (+0x46d4,
+    /// +0x46e0) as they are
     fn rail_rider(&self) -> RailRider {
-        let alp = self.stats.kind == 2 && self.data.goofy;
-        let stance = if alp { (!self.switch) as u32 } else { self.switch as u32 };
+        let stance = self.stance();
+        let (x46d4, x46e0) = match &self.anim {
+            Some(a) => (a.stance(), a.facing()),
+            None => (stance, crate::gate::stance_facing(stance)),
+        };
         RailRider {
             kind: self.rail_kind,
             stance,
-            x46d4: stance,
-            x46e0: 0.0,
+            x46d4,
+            x46e0,
             crouch: self.rec.crouch[0],
             class: self.stats.kind as u32,
             stats40: self.data.goofy as u32,
         }
     }
 
+    /// What the rail wrote back: the rail kind, the stance word (the rail's routines write it and the controller's
+    /// stance and facing themselves, turning no layers: those turns are their `TurnLayers` calls)
     fn from_rail_rider(&mut self, rr: &RailRider) {
         self.rail_kind = rr.kind;
-        let alp = self.stats.kind == 2 && self.data.goofy;
-        self.set_switch(if alp { rr.stance == 0 } else { rr.stance != 0 });
+        self.switch = (rr.stance != 0) != self.data.goofy;
+        if let Some(a) = &self.anim {
+            a.set_stance(rr.x46d4);
+            a.set_facing(rr.x46e0);
+        }
     }
 
     /// The state's rider: the records, the velocity and the board's forward in the game's cm and axes
@@ -874,7 +884,8 @@ impl Rider {
                 steer_rate: cr.steer_rate,
                 steer_target: cr.steer_target,
                 surface: cr.surface,
-                switch: self.switch as u32,
+                // `PrewindState_Update` reads the stance word itself (0x10548c)
+                switch: self.stance(),
                 class: cr.class,
                 x304: 0,
                 // (only "more than five" is read: `Boarder_IsTricky`)

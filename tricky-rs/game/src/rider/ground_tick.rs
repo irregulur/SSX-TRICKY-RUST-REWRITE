@@ -791,10 +791,11 @@ impl Rider {
         self.hit_kind = g.p.kind;
         // a fakie change in the tick (`ChangeFakieControl_Enter` 0x103eb8 through `set_state`) turns the animation
         // too; steer and lean were already negated by the routine
-        if (g.switch != 0) != self.switch {
-            self.anim_switch(g.switch != 0);
+        let switch = (g.switch != 0) != self.data.goofy;
+        if switch != self.switch {
+            self.anim_switch(switch);
         }
-        self.switch = g.switch != 0;
+        self.switch = switch;
         self.steer = -g.steer;
         self.lean[0] = g.p.x244;
         // rider+0x1c0 (in the gate the launch's control writes its offset over it after this, as the game's)
@@ -840,7 +841,8 @@ impl Rider {
         g.bob = self.body_off;
         // the course's direction ahead, as a game heading
         g.course_yaw = self.course_dir.map_or(g.yaw, |c| f32::atan2(-c.z, c.x));
-        g.switch = self.switch as u32;
+        // the stance word rider+0x1b4 and the natural stance stats+0x40 (below), as the game keeps them
+        g.switch = self.stance();
         g.brake = self.brake_v;
         g.crouch = self.crouch_v;
         g.steer = -self.steer;
@@ -855,7 +857,7 @@ impl Rider {
         // the probe's sideways offset: stats+0x60 · rider+0x244 (the cached copy is stale, the port eased the lean)
         g.p.x244 = self.lean[0];
         g.p.stat60 = st.scale;
-        g.stats = gm::Stats { speed: b(stats::SPEED), edging: b(stats::EDGING), grip: b(stats::GRIP), cubic: b(stats::CUBIC), stance: 0 };
+        g.stats = gm::Stats { speed: b(stats::SPEED), edging: b(stats::EDGING), grip: b(stats::GRIP), cubic: b(stats::CUBIC), stance: self.data.goofy as u32 };
         // STANDIN: our crouch/steer/speed test, for the game's "skate push clip (0x221) playing" (G5)
         g.skating = self.crouch_v > 0.5 && self.steer.abs() < 0.2 && self.vel.length() < 8.33;
         g
