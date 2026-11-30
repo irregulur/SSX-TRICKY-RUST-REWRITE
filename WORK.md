@@ -112,7 +112,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
-| G1w | The sitting start's get-up in motion 6 (`GetUpMotion_Update` 0x1102c8, `Rider::sit_getup_motion`) and the race object's state numbers (`Race::game_state`: 1 PreRace, 3 Countdown, 4 Race, 5 EndRace) for the controls | P2 | irregulur/lynx | 2026-11-30 | (this commit) |
+| G1w | The sitting start's get-up in motion 6 (`GetUpMotion_Update` 0x1102c8, `Rider::sit_getup_motion`) and the race object's state numbers (`Race::game_state`: 1 PreRace, 3 Countdown, 4 Race, 5 EndRace) for the controls | P2 | irregulur/lynx | 2026-11-30 | 5167fb8 |
 | G1s2 | The start's placement as the game's: `cBoarder::vf8` 0x116ab8 → `Boarder_PlaceAt` 0x11cae8 stands the rider on its ray's hit in motion 4 (`Rider::place_start`), where the port dropped it 1 m and landed it (which turned Untracked's rider round) | P2 | irregulur/lynx | 2026-11-30 | 3ed8e00 |
 | G1s | The start with no gate: state 0x11 `SitAndWaitControl_Update` 0x105bc0 and 0x12 `GetupFromSitControl_Update` 0x105c60 in the control tick (`Rider::sit_control`), the gate flag from `Race_HasStartGate` 0x112848 in the app | P2 | irregulur/lynx | 2026-11-29 | 1c04850 |
 | G1u | The rail's stance and clips at the ends: the port's rail capture clears riding switch (`Rider::set_switch(false)`, two places in `game/src/rider.rs`, which also turns the layers by π) where `Rail_TryCapture` 0x125cb8 writes no rider+0x1b4, and `RailSlideControl_Exit` 0x1075f0 drops `RailSlideControl_PlayQueuedClip` 0x107628's clip | P2 | irregulur/lynx | 2026-11-29 | f7dac76 |
