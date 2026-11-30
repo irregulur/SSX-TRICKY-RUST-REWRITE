@@ -63,6 +63,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | G11a | (umbrella: G11a1, G11a2) Movies: the disc's video files (EA logo, intro, unlock videos) | unowned | E2 | | [est] Format found 2026-10-16: `.SSS` (trick book, course previews, jumbotrons) are DXT1 shape frames played by `cVideoStreamMan`; `.MPC` (intro, extras, character films) interleave MPEG-2 video (`MPCh`) with EA audio (`SCHl`/`SCCl`/`SCDl`/`SCEl`) for `cVideoModule` and the IPU. Split |
 | G11a2 | The `.MPC` films: the `MPCh` MPEG-2 video and the EA `SC..` audio chunks parsed, and played (needs an MPEG-2 decoder for what the PS2's IPU does: to decide) | any | G11a1 | | Split of G11a |
 | G20c3 | The control state the ground tick takes as 3 (or 0xb after a hard landing: rider+0x428, `Env::set_state` revert is ours), the ray cast's hit kind (+0x2e0, always 0 here) and the attitude quaternion across a landing (rebuilt from yaw and normal; the respawn's own is `orient::placed_attitude`, G20c3a, not kept through the air) | any | G20c | | Gap of G20c; overlaps G1, G18, E7; the respawn's attitude is kept to the landing (G20c3b), the take-off's is done (G20c3c); spin and flip G20c3c2; the hit kind split out as G20c3d; the landing's decision as the game's done as G20c3e; left: the control state through the game's state machine (G1) |
+| G20c3f | Split of G20c3: the control state through the ground tick both ways (rider+0x428 in, `Boarder_SetState` 0x11f608 out: the revert to 4 `ChangeFakieControl_Enter` 0x103eb8 with its clip), and states 4 (`ChangeFakieControl_Update` 0x104030) and 5 (the fakie cruise inline in `Boarder_UpdateControl` 0x11c9a0) in the control tick; the port's own half turn on a backward landing (non-alpine, `Rider::finish_course_landing`) removed | any | G20c | irregulur/lynx (2026-11-30) | |
 
 ## P3 Content
 
@@ -2080,3 +2081,4 @@ matches the original.
 - 2026-11-30 irregulur/lynx: G1s2 done (the start placement stands the rider, no drop).
 - 2026-11-30 irregulur/lynx: G1w done (the sitting start's get-up in motion 6; the race's state numbers).
 - 2026-11-30 irregulur/lynx: G1v done (leaving a rail keeps the stance word and heads along the attitude).
+- 2026-11-30 irregulur/lynx: split G20c3f (the control state through the ground tick, states 4 and 5) out of G20c3.
