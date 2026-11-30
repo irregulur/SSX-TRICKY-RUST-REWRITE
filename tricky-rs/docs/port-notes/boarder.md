@@ -2285,3 +2285,20 @@ the port's landing) is gone: nothing lands. Checked in the app: Untracked placed
 first step, heading 0.052, regular), up at GO and out down the ramp; Garibaldi's gate 8 → 9 → 7 → 3 unchanged.
 
 Stand-in left: with no course collision under the start (a levels folder without the disc) the port's drop from 1 m.
+
+## G1w: the sitting start's get-up motion and the race's state (irregulur/lynx, 2026-11-30)
+
+Proven (disassembly, row G1s above): `SitAndWaitControl_Update` 0x105bc0 sets motion 6 with state 0x12, so the get-up
+runs `GetUpMotion_Update` 0x1102c8 (checked in `tests/wipeout_motion.rs` for the wipe-out's get-up) before
+`GetupFromSitControl_Update` each tick (`cBoarder::vf7` 0x117198: motion, then control). With the control zeroing the
+speed every tick the slide step moves nothing; the motion holds the rider to the ground and slerps its attitude 1/12 a
+tick toward the course 8 m ahead (rider+0x360) along the ground. The race object's states (`Race_CreateHandlers`
+0x1125c8): 1 PreRace, 2 StartRace, 3 Countdown, 4 Race, 5 EndRace (tutorial.md, C11b2).
+
+Port: `Rider::sit_getup_motion` (`rider/wipeout.rs`) runs `wipeout_motion::get_up_update` on a record made from the
+rider when the motion starts (`Rider::rag_now`, factored out of `wipe_enter`; kept in `Rider::sit_getup` until motion
+2), one game tick a step; the walls' `Boarder_Wipeout` puts the rider down. `Rider::sitting` is (0x11, motion 4) or
+(0x12, motion 6); the step keeps that motion and dispatches motion 6 there instead of the wipe-out's. `Race::game_state`
+gives the race's state as the game numbers it (scenes 1, countdown 3, race 4; the port's `Finished` as 5, inferred).
+Checked in the app on Untracked: 3 through the countdown, 4 at GO, 0x12 in motion 6 with clip 0x1fe, the heading
+turned from 0.052 to 0.119 toward the course point while getting up, then 3 in motion 2; Garibaldi's gate unchanged.

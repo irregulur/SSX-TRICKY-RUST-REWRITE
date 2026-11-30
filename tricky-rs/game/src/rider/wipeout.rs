@@ -669,6 +669,33 @@ impl Rider {
     /// live posed `CollBody` from `Boarder_UpdatePose` 0x129628 + `CollBody_UpdateFromBones` 0x2361b0, already
     /// shifted by any `Boarder_Translate` on the crash tick).
     pub(super) fn wipe_enter(&mut self) -> Wipe {
+        let (mut rag, mut wr, o) = self.rag_now();
+        let k = self.stats.scale;
+        let mut motion = Wipeout::default();
+        let (at, n) = self.crash_at.take().unwrap_or((self.pos, self.normal));
+        (motion.rag.crash_at, motion.rag.crash_n) = (to_game(at, 100.0, 1.0), to_game(n, 1.0, 0.0));
+        let mut s = State { motion: 5, state: 0x13, clip: CLIP_CRUNCH, fwd: o.fwd, side: o.side, yaw: o.yaw, probe_side: o.side, impact_n: self.impact_n, knocks: self.knocks, ..Default::default() };
+        let who = self.who();
+        let anim = self.anim.clone();
+        let mut glue = Glue { world: None, last: &mut self.last_hit, s: &mut s, k, lean: self.lean[0], who, anim: anim.as_ref() };
+        motion.enter(&mut rag, &mut wr, &mut glue);
+        // `WipeoutMotion_Enter` 0x10c198 sets the six ease pairs (brake, crouch, steer, lean, ...) to rate 2.0, target 0.
+        self.rec.brake[1..].copy_from_slice(&[2.0, 0.0]);
+        self.rec.crouch[1..].copy_from_slice(&[2.0, 0.0]);
+        self.rec.steer[1..].copy_from_slice(&[2.0, 0.0]);
+        self.lean[1..].copy_from_slice(&[2.0, 0.0]);
+        self.att = Some((Orient { q: rag.q, fwd: wr.fwd, side: wr.side, up: rag.up, yaw: s.yaw }, self.yaw));
+        // the stance word `WipeoutMotion_Enter` wrote (rider+0x1b4: 1 only for a goofy rider on an alpine board)
+        self.switch = (wr.x1b4 != 0) != self.data.goofy;
+        self.clear_air();
+        self.air_time = 0.0;
+        let mut w = Wipe { q: Quat::IDENTITY, t: 0.0, clip: s.clip, clip_t: 0.0, motion, rag, wr, s, acc: 0.0 };
+        w.q = w.draw_q();
+        w
+    }
+
+    /// The rider as the wipe-out and get-up motions take it (`RagRider`, `WipeRider`) and its attitude
+    fn rag_now(&mut self) -> (RagRider, WipeRider, Orient) {
         let k = self.stats.scale;
         let o = match self.att {
             Some((a, _)) => a,
@@ -696,7 +723,7 @@ impl Rider {
             // STANDIN (without AnimHost): bind-pose spheres for `CollBody_UpdateFromBones` 0x2361b0
             None => bind_body_at(pos, o.fwd, o.up, k),
         };
-        let mut rag = RagRider {
+        let rag = RagRider {
             id: 0,
             pos,
             vel: to_game(self.vel, 100.0, 0.0),
@@ -721,7 +748,7 @@ impl Rider {
                 None => [0.0, 0.0, 91.7 * k, 0.0],
             },
         };
-        let mut wr = WipeRider {
+        let wr = WipeRider {
             time_scale: 1.0,
             fwd: o.fwd,
             side: o.side,
@@ -733,27 +760,56 @@ impl Rider {
             stuck: self.impact,
             ..Default::default()
         };
-        let mut motion = Wipeout::default();
-        let (at, n) = self.crash_at.take().unwrap_or((self.pos, self.normal));
-        (motion.rag.crash_at, motion.rag.crash_n) = (to_game(at, 100.0, 1.0), to_game(n, 1.0, 0.0));
-        let mut s = State { motion: 5, state: 0x13, clip: CLIP_CRUNCH, fwd: o.fwd, side: o.side, yaw: o.yaw, probe_side: o.side, impact_n: self.impact_n, knocks: self.knocks, ..Default::default() };
-        let who = self.who();
-        let anim = self.anim.clone();
-        let mut glue = Glue { world: None, last: &mut self.last_hit, s: &mut s, k, lean: self.lean[0], who, anim: anim.as_ref() };
-        motion.enter(&mut rag, &mut wr, &mut glue);
-        // `WipeoutMotion_Enter` 0x10c198 sets the six ease pairs (brake, crouch, steer, lean, ...) to rate 2.0, target 0.
-        self.rec.brake[1..].copy_from_slice(&[2.0, 0.0]);
-        self.rec.crouch[1..].copy_from_slice(&[2.0, 0.0]);
-        self.rec.steer[1..].copy_from_slice(&[2.0, 0.0]);
-        self.lean[1..].copy_from_slice(&[2.0, 0.0]);
-        self.att = Some((Orient { q: rag.q, fwd: wr.fwd, side: wr.side, up: rag.up, yaw: s.yaw }, self.yaw));
-        // the stance word `WipeoutMotion_Enter` wrote (rider+0x1b4: 1 only for a goofy rider on an alpine board)
-        self.switch = (wr.x1b4 != 0) != self.data.goofy;
-        self.clear_air();
-        self.air_time = 0.0;
-        let mut w = Wipe { q: Quat::IDENTITY, t: 0.0, clip: s.clip, clip_t: 0.0, motion, rag, wr, s, acc: 0.0 };
-        w.q = w.draw_q();
-        w
+        (rag, wr, o)
+    }
+
+    /// `GetUpMotion_Update` 0x1102c8 (motion 6) for the sitting start: `SitAndWaitControl_Update` 0x105bc0 puts the
+    /// rider in it at GO, and `GetupFromSitControl_Update` 0x105c60 holds its speed at 0 until the get-up clip ends (the
+    /// control runs after the motion): held to the ground, its up turned to the ground's normal and its forward slerped
+    /// toward the course (rider+0x360, the course 8 m ahead) 1/12 of the way a tick; the world's collisions.
+    /// The motion's record (`Wipe`) is made when the motion starts and kept until it ends (one game tick a step).
+    pub(super) fn sit_getup_motion(&mut self, world: &CollisionWorld) {
+        let mut w = match self.sit_getup.take() {
+            Some(w) => w,
+            None => {
+                let (rag, wr, o) = self.rag_now();
+                let s = State { motion: 6, state: self.ctl, clip: 0x1fe, fwd: o.fwd, side: o.side, yaw: o.yaw, probe_side: o.side, impact_n: self.impact_n, knocks: self.knocks, ..Default::default() };
+                Wipe { q: Quat::IDENTITY, t: 0.0, clip: 0x1fe, clip_t: 0.0, motion: Wipeout::default(), rag, wr, s, acc: 0.0 }
+            }
+        };
+        if let Some((_, ahead)) = self.course_pts {
+            w.wr.course8 = to_game(ahead, 100.0, 1.0);
+        }
+        w.wr.x294 = self.band.0 * 100.0;
+        w.rag.vel = to_game(self.vel, 100.0, 0.0);
+        w.rag.surface = self.surface as u32;
+        let (k, lean, who, anim) = (self.stats.scale, self.lean[0], self.who(), self.anim.clone());
+        let mut glue = Glue { world: Some(world), last: &mut self.last_hit, s: &mut w.s, k, lean, who, anim: anim.as_ref() };
+        wm::get_up_update(&mut w.rag, &mut w.wr, &mut glue);
+        let rewipe = w.s.rewipe.take();
+        for c in std::mem::take(&mut w.s.calls) {
+            self.wipe_call(c);
+        }
+        (self.impact, self.impact_n, self.knocks) = (w.wr.stuck + std::mem::take(&mut w.s.impact), w.s.impact_n, w.s.knocks);
+        self.pos = to_port(w.rag.pos, 0.01);
+        self.vel = to_port(w.rag.vel, 0.01);
+        self.normal = to_port(w.rag.ground, 1.0);
+        self.up = w.rag.ground;
+        self.grounded = w.rag.ground_kind != 3;
+        let f = to_port(w.wr.fwd, 1.0);
+        if Vec3::new(f.x, 0.0, f.z).length() > 0.2 {
+            self.yaw = f32::atan2(-f.x, -f.z);
+        }
+        self.att = Some((Orient { q: w.rag.q, fwd: w.wr.fwd, side: w.wr.side, up: w.rag.up, yaw: w.s.yaw }, self.yaw));
+        if let Some(c) = rewipe {
+            // the walls called `Boarder_Wipeout` 0x11d830: down with the contact (state 0x13, motion 5)
+            self.crash_at = Some((to_port(c.pos, 0.01), to_port(c.normal, 1.0)));
+            self.cause = "wall";
+            self.crash_kind = 0;
+            self.wipe_out();
+            return;
+        }
+        self.sit_getup = Some(w);
     }
 
     /// Motion 5 / 6 (`WipeoutMotion_Update` 0x10c2f0, `GetUpMotion_Update` 0x1102c8) a game tick at a time.

@@ -2332,8 +2332,8 @@ fn ride(
         // the start gate: GO launches the riders in it (`Boarder_LaunchFromGate` 0x11a7b0); its states 8, 9 and 7
         // run in the rider's own control tick (row G1r)
         if race.0.state == RaceState::Running { r.launch_from_gate(); }
-        // the race's state the sitting start waits for (4 racing; STANDIN: 0 before, where only 4 is read, row G1w)
-        r.race_state = if race.0.state == RaceState::Countdown { 0 } else { 4 };
+        // the race's state the sitting start waits for (4, the race)
+        r.race_state = race.0.game_state();
         let held = r.held_at_start();
         let input = r.finish_input(input);
         // (pressed for the frame's first tick only; none in the app's own start gate, and none once finished:
@@ -2503,7 +2503,7 @@ fn ride(
                 ai = Input { tuck: y > 0, brake: y < 0, ..Input::default() };
             }
             if race.0.state == RaceState::Running { o.rider.launch_from_gate(); }
-            o.rider.race_state = if race.0.state == RaceState::Countdown { 0 } else { 4 };
+            o.rider.race_state = race.0.game_state();
             let held = o.rider.held_at_start();
             let ai = o.rider.finish_input(ai);
             let o_reset_adv = o.rider.reset.map(|s| s.advance);

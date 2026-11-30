@@ -1169,10 +1169,7 @@ impl Rider {
     /// `Boarder_UpdateControl` 0x11c9a0 for the start with no gate: 0x11 `SitAndWaitControl_Update` 0x105bc0 (at the
     /// race's state 4 the get-up clip 0x1fe, motion 6, state 0x12) and 0x12 `GetupFromSitControl_Update` 0x105c60
     /// (held still until the clip ends, then clip 0x221, state 3, motion 2 and a push of 416.67 cm/s along the board;
-    /// the brake and crouch cleared). Checked: `tests/control_misc.rs`.
-    ///
-    /// STANDIN: motion 6 (`GetUpMotion_Update` 0x1102c8, which holds the rider to the ground and turns it toward the
-    /// course while 0x12 keeps its speed 0) is the port's motion 4, standing still where it was placed (row G1w)
+    /// the brake and crouch cleared). Checked: `tests/control_misc.rs`. Motion 6 is `Rider::sit_getup_motion`.
     pub fn sit_control(&mut self) {
         let tricky = self.tricky();
         let (mut meter, mut level) = (self.boost, self.boost_lvl);
@@ -1192,8 +1189,13 @@ impl Rider {
         self.from_control_rider(&cr);
         (self.boost, self.boost_lvl) = (meter, level);
         self.port_from_records();
-        if motion == Some(2) {
-            self.set_motion(2);
+        match motion {
+            Some(2) => {
+                self.set_motion(2);
+                self.sit_getup = None;
+            }
+            Some(m) => self.set_motion(m),
+            None => {}
         }
         if let Some(s) = state {
             self.set_control(s);
@@ -1392,7 +1394,7 @@ mod tests {
         // GO: up from sitting (state 0x12)
         r.race_state = 4;
         r.sit_control();
-        assert_eq!(r.ctl, GETUP_FROM_SIT);
+        assert_eq!((r.ctl, r.motion), (GETUP_FROM_SIT, 6));
         assert!(r.held_at_start());
         // with no get-up clip playing (no animation attached) off at once: cruise on the ground at 416.67 cm/s along
         // the board, the brake and crouch cleared

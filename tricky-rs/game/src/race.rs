@@ -406,6 +406,20 @@ pub struct Race { pub line: Vec<Vec3>,
 impl Race {
     /// The original's countdown: GO after 2.5 s (beeps at 0.5, 1.0, 1.5 and 2.0 s).
     /// A race entered: `Rand_SeedGame` seeds the game stream (`cAI::vf14_111108` 0x1112dc; STANDIN seed, see [`crate::rand::RACE_SEED`]).
+    /// The race object's state as the game numbers it (gApp+0x730 → +0x1c → +0x1c; `Race_CreateHandlers` 0x1125c8:
+    /// 1 PreRace, 2 StartRace, 3 Countdown, 4 Race, 5 EndRace): the pre-race scenes 1, the countdown 3, the race 4.
+    /// Inferred: the port's `Finished` (the player over the line) as 5; the game enters EndRace from its own end of
+    /// race (`cAI::vf19` 0x111738), and StartRace (2, `cAI::vf18` 0x111708) has no port state of its own
+    pub fn game_state(&self) -> i32 {
+        if self.scene.is_some() || self.intro {
+            return 1;
+        }
+        match self.state {
+            RaceState::Countdown => 3,
+            RaceState::Running => 4,
+            RaceState::Finished => 5,
+        }
+    }
     pub fn new(line: Vec<Vec3>) -> Self { crate::rand::seed_game(crate::rand::RACE_SEED); Self { line, ai_paths: Vec::new(), ai_start_paths: Vec::new(), player_follow: None, idx: 0, time: 0.0, state: RaceState::Countdown, best: None, countdown: 2.5, course: AiCourse::default(), bonus: 0.0, paths: Default::default(), tube: None, cml: None, intro: false, scene: None, stage: None, finish_area: None, post: 0, post_scripts: Vec::new(), cast: None, race_lines: None, course_no: 0, mode: crate::courses::Mode::CircuitRace as u32, line_riders: Vec::new(), place_scores: Vec::new(), clock: 0.0, line_clock: 0.0, line_frame: 0, hooks: Vec::new(), music: Vec::new(), speech: Vec::new(), places_mem: Default::default() } }
     pub fn restart(&mut self) { crate::rand::seed_game(crate::rand::RACE_SEED); self.player_follow = None; self.idx = 0; self.time = 0.0; self.state = RaceState::Countdown; self.countdown = 2.5; self.bonus = 0.0; self.post = 0; self.post_scripts.clear(); self.cast = None; self.line_riders.clear(); self.clock = 0.0; self.line_clock = 0.0; self.line_frame = 0; self.hooks.clear(); self.music.clear(); self.speech.clear(); }
     /// Ensures the player's tracked [`Follow`] on `ai_paths` is initialized (`cAI::vf14` 0x111108 ->
