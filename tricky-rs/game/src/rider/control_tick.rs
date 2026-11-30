@@ -415,11 +415,18 @@ impl Rider {
             // `RailSlideControl_Exit` 0x1075f0
             self.boost_lvl = 0.0;
             self.boosting = false;
+            // then its tail call `RailSlideControl_PlayQueuedClip` 0x107628 (0x10761c): the queued clip played, the
+            // rail kind and stance it leaves (nothing with none queued; `Boarder_OnClipQueued` 0x106dc0 is empty)
             if self.rail_ctl.queued != 0 {
                 let mut rr = self.rail_rider();
                 let mut calls = Vec::new();
                 rail_control::play_queued_clip(&mut self.rail_ctl, &mut rr, &mut calls);
                 self.from_rail_rider(&rr);
+                for c in calls {
+                    if let (RailCall::PlayClip(clip), Some(a)) = (c, &self.anim) {
+                        a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
+                    }
+                }
             }
             self.rail_turn_t = 0.0;
         }

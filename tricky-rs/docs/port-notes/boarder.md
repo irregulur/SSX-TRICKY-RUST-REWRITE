@@ -2211,5 +2211,26 @@ goofy rider's board with the goofy shape. Before this a goofy rider rode with re
 
 Left: the port's rail capture sets riding switch off (`Rider::set_switch(false)`, rider.rs, two places), which the
 game's `Rail_TryCapture` 0x125cb8 does not do (it writes no rider+0x1b4), and `RailSlideControl_Exit`'s queued clip
-(`play_queued_clip`'s `PlayClip`) is dropped (row G1u).
+(`play_queued_clip`'s `PlayClip`) is dropped (row G1u; done, below).
+
+## G1u: the rail's stance and clips at its ends (irregulur/lynx, 2026-11-29)
+
+Proven (disassembly):
+
+- `Rail_TryCapture` 0x125cb8..0x126248 writes no rider+0x1b4: the stance a rider grabs a rail with is the one it
+  came with (it only reads it, 0x1261ec, for `Score_LandTrick`).
+- `RailSlideControl_Exit` 0x1075f0: `Boarder_UpdateBoost` 0x11d038(rider, 0, 0), then a tail jump (0x10761c) into
+  `RailSlideControl_PlayQueuedClip` 0x107628: by the queued turn (+8, 0..4, jump table 0x361a10) the clip 0x254 /
+  0x256 / 0x257 / 0x255 with the rail kind it leaves (rider+0x1dc 1 / 3 / 4 / 2; for 4 on a BX or freestyle board
+  the controller's stance +0x46d4 and the word = 1, on an alpine board the word = 0 for a goofy rider else 1), then
+  `Boarder_OnClipQueued` 0x106dc0 (an empty function) and +8 = 0. With nothing queued only the last two run.
+- No store to rider+0x1b4 lies in the rail's motion: the game leaves a rail with the stance word as the rail's
+  routines left it.
+
+Port: the rail capture (both of `Rider`'s, the game's and the STANDIN reach) no longer clears riding switch (which
+also turned the animation's layers by π); `RailSlideControl_Exit` plays the queued clip (`control_tick.rs`).
+
+Left: leaving a rail more than 120° turned the port toggles riding switch (it used to set it): the port's rail twist
+(`Rider::rail_twist`) stands in for the board's own attitude, where the game keeps the word and turns a backwards
+board at the landing (`ChangeFakieControl_Enter`); `STANDIN`, row G1v.
 
