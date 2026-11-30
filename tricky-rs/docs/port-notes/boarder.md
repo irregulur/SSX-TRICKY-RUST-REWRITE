@@ -2328,3 +2328,31 @@ heading 138°..176°, riding backwards).
 Inferred: `Rider::rail_twist` (the port's own board turn on its rail, row G20c2) is still what picks the rail kind on
 the port's reach capture; with the game's capture (`Rail_TryCapture`'s kind) it only shapes the heading on the rail.
 
+## G20c3f: the control state through the ground tick; change fakie and fakie cruise (irregulur/lynx, 2026-11-30)
+
+Proven (disassembly and the checked handlers):
+
+- `GroundMotion_Update` 0x10a0d8 reads rider+0x428 and, with no brake, sliding backward (forward speed under −111.11)
+  in state 3, 5 or 0xc, calls `Boarder_SetState`(4): `ChangeFakieControl_Enter` 0x103eb8 turns the board half round
+  about its up, toggles the stance +0x1b4, negates steer and lean, sets the lean record's rate 2 and target 0
+  (+0x26c, +0x270), turns the animation's layers and plays 0x200 (alpine: 0x1ff when back in the natural stance;
+  +0x46d4 only for non-alpine boards).
+- `Landing_ChooseState` 0x109308 turns only alpine boards that land backward. A non-alpine board lands backward
+  (the backward landing clips) and its first ground tick reverts it as above.
+- `ChangeFakieControl_Update` 0x104030: clip 0x202 → state 5, clip 0x1ff / 0x221 → 3 (0xe with the brake button).
+  On the disc, 0x200 runs on into 0x1ff, so a revert is state 4 for the clip's length and then cruise
+  (`tests/landing_game.rs`, live AnimHost, Mac on a freestyle board). Clip 0x202 does not play for that rider
+  (`play_clip` answers none), so the fakie cruise (5) is not reached there. Unchecked: which riders or boards have 0x202.
+- `Boarder_SetState`(2) (the bump) is called from `WipeoutMotion_Update` (0x10d2c8) and `Boarder_PlaceAt` (0x11cf30).
+
+Port: `ground_input` hands the rider's `ctl` (states 2, 3, 4, 5, 7, 0xb, 0xc, 0xe, 10, 0x12; any other as 3, STANDIN)
+to the ground tick, and `ground_tick` hands a changed state back through `Rider::ctl_from_ground` (the clip and the
+lean record for 4: the rest of the enter was run on the game-side rider). `ground_control` runs 4
+(`control::change_fakie`) and 5 (`control::fakie_cruise`, its stance and slowing written back). `Rotate about axis`
+(`Boarder_RotateAboutAxis` 0x128a60) turns the heading (`Rider::turn_about_up`). The port's own half turn and switch on a
+backward landing in `Rider::finish_course_landing` are gone. With no animation attached, the revert's clips count as
+over at once (state 4 lasts one tick).
+
+Inferred, not checked: the alpine `+0x46d4` rule is not kept apart (`Rider::anim_switch` sets the controller's stance
+for every class), and the old state's exit when the ground tick changes the state (e.g. `CruiseControl_Exit`'s boost
+off) is not run on the port's side. The bump (2) has no control in the port yet (row G20c3g).

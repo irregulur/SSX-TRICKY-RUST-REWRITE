@@ -96,9 +96,16 @@ fn landings_are_the_games() {
     let clean = drop(&world, at, 0.0, 0.0, 200.0);
     println!("clean: grounded {} crashed {} hard {:.2} switch {}", clean.grounded, clean.crashed, clean.hard_land, clean.switch);
     assert!(clean.grounded && clean.crashed <= 0.0 && clean.hard_land == 0.0, "a clean landing");
-    let back = drop(&world, at, pi, 0.0, 200.0);
+    let mut back = drop(&world, at, pi, 0.0, 200.0);
     println!("turned round: grounded {} crashed {} hard {:.2} switch {}", back.grounded, back.crashed, back.hard_land, back.switch);
-    assert!(back.grounded && back.crashed <= 0.0 && back.switch != clean.switch && back.hard_land == 0.0, "backwards: switch, clean");
+    // (`Landing_ChooseState` 0x109308 does not turn a non-alpine board: it lands backward, then its first ground tick
+    // reverts it, `GroundMotion_Update` 0x10a0d8 → state 4 `ChangeFakieControl_Enter`, riding switch)
+    assert!(back.grounded && back.crashed <= 0.0 && back.switch == clean.switch && back.hard_land == 0.0, "backwards: clean, not turned yet");
+    back.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+    // (the board turned half round to the travel; with no animation attached the revert's clip is over at once, so
+    // the control tick goes on to cruise 3 the same tick)
+    let along = back.forward().dot(back.vel.normalize());
+    assert!(back.grounded && back.switch != clean.switch && along > 0.9 && back.ctl == tricky_game::rider::control_tick::CRUISE, "backwards: the revert, switch ({along})");
     let nose_up = drop(&world, at, 0.0, -50f32.to_radians(), 200.0);
     println!("nose up 50°: grounded {} crashed {} cause {} hard {:.2}", nose_up.grounded, nose_up.crashed, nose_up.cause, nose_up.hard_land);
     // (`Landing_ChooseState`: forwards, the roll under −π/4, firm: clip 0x242; held for its length)
@@ -190,6 +197,32 @@ fn landings_are_the_games() {
             assert_eq!(live.ctl, tricky_game::rider::control_tick::LAND_NORMAL, "Landing_ChooseState -> LAND_NORMAL (0xc)");
             assert_eq!(anim.clip(0), 0x1ff, "Landing_ChooseState plays clip 0x1ff");
             assert!(live.land_fall > 0.0, "recorded landing fall speed");
+
+            // G20c3f: landing backward, the first ground tick reverts (state 4, clip 0x200); the clip runs on into
+            // 0x1ff (the disc's clip chain), so `ChangeFakieControl_Update` goes to cruise 3 (5 only after clip 0x202)
+            let mut back = drop_full(&world, at, std::f32::consts::PI, 0.0, 200.0, &|r| {
+                r.data = &tricky_game::trickdata::RIDERS[2];
+                r.stats.kind = 1;
+                r.attach_anim(anim.clone());
+            });
+            let sw = back.switch;
+            back.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+            assert_eq!(back.ctl, tricky_game::rider::control_tick::CHANGE_FAKIE, "the revert: ChangeFakieControl (4)");
+            assert_eq!(anim.clip(0), 0x200, "ChangeFakieControl_Enter plays 0x200");
+            assert!(back.switch != sw, "the revert rides switch");
+            let mut seen = vec![back.ctl];
+            for _ in 0..600 {
+                back.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+                if seen.last() != Some(&back.ctl) {
+                    seen.push(back.ctl);
+                }
+                if back.ctl == tricky_game::rider::control_tick::CRUISE {
+                    break;
+                }
+            }
+            println!("revert states {seen:x?}, clip {:#x}", anim.clip(0));
+            assert_eq!(seen, [4, 3], "change fakie, then cruise");
+            assert!(back.forward().dot(back.vel.normalize()) > 0.9, "the board along the travel");
         }
     }
 }

@@ -1447,10 +1447,9 @@ impl Rider {
             // `set_switch` turns the clip layers by π and sets the facing (rider+0x46e0) to `turn_rad`'s rule
             let _ = turn_rad;
             self.set_switch((new_sw != 0) != self.data.goofy);
-        } else if FRAC_PI_2 < l.pitch.abs() {
-            self.set_switch(!self.switch);
-            self.yaw = wrap(self.yaw + PI);
         }
+        // (non-alpine: no turn here, `Landing_ChooseState` plays the backward clip; the first ground tick reverts the
+        // board, state 4 `ChangeFakieControl_Enter` 0x103eb8, row G20c3f)
         let (lo, hi) = (k(0x3e86_0a92), k(0x3f5f_66f3));
         let g = l.roll.abs().clamp(lo, hi);
         if lo < g {
@@ -2097,7 +2096,7 @@ impl Rider {
                 self.set_control(control_tick::RAIL);
             }
         } else if self.grounded {
-            if !matches!(self.ctl, control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD) {
+            if !matches!(self.ctl, control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD | control_tick::CHANGE_FAKIE | control_tick::FAKIE_CRUISE) {
                 self.set_control(if ctl_input.jump { control_tick::PREWIND } else { control_tick::CRUISE });
             }
         } else if !matches!(self.ctl, control_tick::NATURAL_AIR | control_tick::SPIN) {
@@ -2115,7 +2114,7 @@ impl Rider {
             }
             control_tick::RAIL => self.rail_control_step(world, rails, &ctl_input, dt),
             control_tick::PREWIND | control_tick::JUMP if self.rail.is_some() => self.rail_control_step(world, rails, &ctl_input, dt),
-            control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD => {
+            control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD | control_tick::CHANGE_FAKIE | control_tick::FAKIE_CRUISE => {
                 let n = self.normal;
                 let f = self.forward();
                 let jump = self.ground_control(&ctl_input);

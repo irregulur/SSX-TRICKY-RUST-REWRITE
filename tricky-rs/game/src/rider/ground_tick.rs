@@ -775,6 +775,7 @@ impl Rider {
     /// yaw, normal, height, surface, switch and steer are written back.
     pub fn ground_tick(&mut self, world: &CollisionWorld, dt: f32, boost_level: f32) -> bool {
         let mut g = self.ground_input(dt, boost_level);
+        let state_in = g.state;
         let st = &self.stats;
         let jump_stat = st.bytes[stats::JUMP];
         let mut env = GroundEnv { r: self, world, left: false, jump_stat };
@@ -798,6 +799,10 @@ impl Rider {
         self.switch = switch;
         self.steer = -g.steer;
         self.lean[0] = g.p.x244;
+        // the control state the tick left (`Boarder_SetState` 0x11f608 in `GroundMotion_Update`: the revert to 4)
+        if g.state != state_in {
+            self.ctl_from_ground(g.state);
+        }
         // rider+0x1c0 (in the gate the launch's control writes its offset over it after this, as the game's)
         self.body_off = g.bob;
         self.gm = Some(GroundCache { g, pos: self.pos, vel: self.vel, yaw: self.yaw });
@@ -849,8 +854,10 @@ impl Rider {
         g.d1 = self.band.0 * 100.0;
         g.d2 = self.band.1 * 100.0;
         g.class = st.kind as u32;
-        // the control state (rows G1i1, G1i2a: cruise 3, land hard 0xb, land normal 0xc, prewind 0xe, jump 10)
-        g.state = if matches!(self.ctl, 3 | 0xb | 0xc | 0xe | 10) { self.ctl } else { 3 };
+        // the control state rider+0x428 (the ground's: bump 2, cruise 3, change fakie 4, fakie cruise 5, gate 7, hard
+        // and normal landing 0xb, 0xc, prewind 0xe, jump 10, the sitting start's get-up 0x12). STANDIN: any other
+        // (a host or test that put the rider on the snow without the state machine) as cruise
+        g.state = if matches!(self.ctl, 2 | 3 | 4 | 5 | 7 | 0xb | 0xc | 0xe | 10 | 0x12) { self.ctl } else { 3 };
         g.mask = 0xffff_ffff;
         // the game's stat bytes (`crate::stats`): speed +0x0e, edging +0x11, grip +0x13 and the cubic term +0x19
         let b = |i: usize| st.bytes[i] as f32;

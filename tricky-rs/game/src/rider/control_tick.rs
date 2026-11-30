@@ -41,6 +41,10 @@ pub struct Records {
 /// The control states (rider+0x428)
 pub const SCRIPTED: u32 = 1;
 pub const CRUISE: u32 = 3;
+/// the revert (`cChangeFakieControl`): the ground tick turns the board round when it slides backward
+pub const CHANGE_FAKIE: u32 = 4;
+/// riding on after the revert (`cFakieCruiseControl`, its update inline in `Boarder_UpdateControl` 0x11c9a0)
+pub const FAKIE_CRUISE: u32 = 5;
 /// the start gate after the launch: `cGate2BaseControl` (`Gate2BaseControl_Update` 0x105dc0)
 pub const GATE2BASE: u32 = 7;
 /// in the start gate through the countdown: `cGateAnticipateControl` (`GateAnticipateControl_Update` 0x105f58)
@@ -234,6 +238,8 @@ struct Env<'a> {
     race_state: i32,
     /// `Boarder_SetMotion`'s new motion
     motion: Option<u32>,
+    /// `Boarder_RotateAboutAxis` 0x128a60's angles about the board's up, in order
+    turn: f32,
 }
 
 /// The brake, crouch and steer of a state's rider as `finish`'s helpers take them
@@ -339,7 +345,11 @@ impl ControlEnv for Env<'_> {
     // STANDIN (row G5d): the lean animation, the turn of a bump clip, the celebrations, taunts and flourishes are the
     // animation's
     fn update_lean_anim(&mut self, _r: &mut control::Rider, _a: f32, _b: f32) {}
-    fn rotate_about_axis(&mut self, _r: &mut control::Rider, _angle: f32) {}
+    /// `Boarder_RotateAboutAxis` 0x128a60 about the board's up: the port turns its heading after the update
+    /// ([`Rider::turn_about_up`])
+    fn rotate_about_axis(&mut self, _r: &mut control::Rider, angle: f32) {
+        self.turn += angle;
+    }
     /// `Boarder_RequestReset` 0x118f10 (the reset button, or off the course): the rider resets after the state's
     /// update ([`Rider::request_reset`]), with the +0x304 the state stored
     fn request_reset(&mut self, r: &mut control::Rider) {
@@ -574,6 +584,9 @@ impl Rider {
             trick: -1,
             filter: u32::MAX,
             goofy: self.data.goofy,
+            stance: self.stance(),
+            x46d4: self.anim.as_ref().map_or(self.stance(), |a| a.stance()),
+            facing: self.anim.as_ref().map_or(0.0, |a| a.facing()),
             ..Default::default()
         }
     }
@@ -605,7 +618,7 @@ impl Rider {
         let (mut meter, mut level) = (self.boost, self.boost_lvl);
         let mut speech = std::mem::take(&mut self.speech);
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
         let mut cr = self.control_rider();
         let mut na = self.natural_air_ctl;
         na.update(&mut env, pad, &mut cr);
@@ -835,7 +848,7 @@ impl Rider {
     /// jump button held). Returns true when the rider jumped (`JumpControl_Update`'s `Jump_ApplyImpulse`, motion 1,
     /// `Takeoff_SetSpinRates`).
     pub(super) fn ground_control(&mut self, input: &Input) -> bool {
-        if !matches!(self.ctl, CRUISE | PREWIND | JUMP | LAND_NORMAL | LAND_HARD) {
+        if !matches!(self.ctl, CRUISE | PREWIND | JUMP | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE) {
             self.set_control(if input.jump { PREWIND } else { CRUISE });
         }
         self.read_pad(input);
@@ -850,7 +863,7 @@ impl Rider {
         let six = |a: f32| ((a.clamp(-1.0, 1.0) * 31.0) as i32 as u32) & 0x3f;
         let put = |w: &mut u32, shift: u32, v: u32| *w = *w & !(0x3f << shift) | v << shift;
         match self.ctl {
-            CRUISE | LAND_NORMAL | LAND_HARD => put(&mut pad, 5, six(-input.steer)),
+            CRUISE | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE => put(&mut pad, 5, six(-input.steer)),
             PREWIND => {
                 put(&mut pad, 17, six(-input.steer));
                 put(&mut pad, 5, six(input.wind.unwrap_or(input.steer)));
@@ -861,9 +874,10 @@ impl Rider {
         let tricky = self.tricky();
         let (mut meter, mut level) = (self.boost, self.boost_lvl);
         let mut speech = std::mem::take(&mut self.speech);
-        let clip_id = if self.ctl == LAND_HARD && self.hard_land <= 0.0 { 0x1ff } else { 0x23e };
+        // (no animation attached: the revert's clips over at once)
+        let clip_id = if (self.ctl == LAND_HARD && self.hard_land <= 0.0) || matches!(self.ctl, CHANGE_FAKIE | FAKIE_CRUISE) { 0x1ff } else { 0x23e };
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
         let mut cr = self.control_rider();
         match self.ctl {
             CRUISE => {
@@ -873,6 +887,8 @@ impl Rider {
             }
             JUMP => control::jump(&mut env, pad, &mut cr),
             LAND_HARD => control::land_hard(&mut env, pad, &mut cr),
+            CHANGE_FAKIE => control::change_fakie(&mut env, pad, &mut cr),
+            FAKIE_CRUISE => control::fakie_cruise(&mut env, pad, &mut cr),
             LAND_NORMAL => {
                 let mut ln = self.land_normal_ctl;
                 ln.update(&mut env, pad, &mut cr);
@@ -880,11 +896,27 @@ impl Rider {
             }
             _ => {}
         }
-        let (state, jumped) = (env.state, env.jumped);
+        let (state, jumped, turn) = (env.state, env.jumped, env.turn);
         if let Some(f) = env.reset {
             self.reset_req = Some(Some(f));
         }
         self.speech = speech;
+        if self.ctl == FAKIE_CRUISE {
+            // the fakie cruise's own writes: the slide-out's slowing (+0x150) and the stance it flips (+0x1b4, the
+            // animation's +0x46d4 and facing +0x46e0)
+            self.vel = ground_tick::to_port(cr.vel, 0.01);
+            let switch = (cr.stance != 0) != self.data.goofy;
+            if switch != self.switch {
+                self.switch = switch;
+                if let Some(a) = &self.anim {
+                    a.set_stance(cr.x46d4);
+                    a.set_facing(cr.facing);
+                }
+            }
+        }
+        if turn != 0.0 {
+            self.turn_about_up(turn);
+        }
         if self.ctl == PREWIND {
             let mut p = Prewind {
                 f: Fields { meter, boost_level: level, x1fc: cr.brake, crouch: cr.crouch, crouch_rate: cr.crouch_rate, crouch_target: cr.crouch_target, ..Default::default() },
@@ -1040,6 +1072,36 @@ impl Rider {
         false
     }
 
+    /// The control state the ground tick's `Boarder_SetState` 0x11f608 left (`GroundMotion_Update` 0x10a0d8 reverts a
+    /// board sliding backward: 4). The game-side rider already ran `ChangeFakieControl_Enter` 0x103eb8's turn, stance,
+    /// steer and lean (`ground_tick::set_state`, read back by the tick), and the tick turned the animation's layers
+    /// ([`Rider::anim_switch`]); here the rest of it: the lean record's rate 2 and target 0 (+0x26c, +0x270) and the
+    /// clip, 0x200 (alpine: 0x1ff back in the natural stance). Any other state through [`Rider::set_control`].
+    pub(super) fn ctl_from_ground(&mut self, s: u32) {
+        if s != CHANGE_FAKIE {
+            self.set_control(s);
+            return;
+        }
+        self.ctl = CHANGE_FAKIE;
+        self.lean[1] = 2.0;
+        self.lean[2] = 0.0;
+        let clip = if self.stats.kind != 2 || self.stance() != self.data.goofy as u32 { 0x200 } else { 0x1ff };
+        if let Some(a) = &self.anim {
+            a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
+        }
+    }
+
+    /// `Boarder_RotateAboutAxis` 0x128a60 about the board's up (the fakie cruise's half turn): the heading, and the
+    /// game's attitude when the port keeps it
+    pub(super) fn turn_about_up(&mut self, angle: f32) {
+        self.yaw = crate::rider::wrap(self.yaw + angle);
+        if let Some((mut o, _)) = self.att {
+            let up = o.up;
+            crate::orient::rotate_about_axis(&mut o, angle, up);
+            self.att = Some((o, self.yaw));
+        }
+    }
+
     /// The gate's fields as `crate::gate` takes them: the lean record rider+0x238..+0x240, the body offset +0x1c0, the
     /// launch speed +0x1c8 (cm/s), the velocity and the board's forward in the game's cm and axes, the motion and the
     /// start stat (stats+0x15)
@@ -1137,7 +1199,7 @@ impl Rider {
                 let (mut meter, mut level) = (self.boost, self.boost_lvl);
                 let mut speech = std::mem::take(&mut self.speech);
                 let anim = self.anim.clone();
-                let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: clip, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
+                let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: clip, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
                 let mut cr = self.control_rider();
                 let mut ride = false;
                 let mut reset = None;
@@ -1176,7 +1238,7 @@ impl Rider {
         let mut speech = std::mem::take(&mut self.speech);
         let anim = self.anim.clone();
         // (no animation attached: no get-up clip playing, so up at once)
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: self.race_state, motion: None };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: self.race_state, motion: None, turn: 0.0 };
         let mut cr = self.control_rider();
         if self.ctl == SIT_AND_WAIT {
             control::sit_and_wait(&mut env, &mut cr);
@@ -1225,7 +1287,7 @@ impl Rider {
         let mut speech = std::mem::take(&mut self.speech);
         let clip_id = self.wipe.as_ref().map_or(0x1ff, |w| w.clip as i32);
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
         let mut cr = self.control_rider();
         if self.ctl == GET_UP {
             control::get_up_state(&mut env, pad, &mut cr);
