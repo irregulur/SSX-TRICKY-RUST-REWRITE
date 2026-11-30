@@ -406,6 +406,9 @@ pub struct Rider {
     pub gate_rock_st: crate::gate::Rock,
     /// a computer rider's side it rocks to in the gate (the computer's +0x868, `aictl::controls_countdown`)
     pub gate_side: f32,
+    /// the race's state as the game's controls read it (gApp+0x730 → +0x1c → +0x1c; 4 once racing): the host's to
+    /// set, read by `SitAndWaitControl_Update` 0x105bc0
+    pub race_state: i32,
     /// the ground spring band in use (eases toward the surface's)
     pub band: (f32, f32),
     /// a "Late" trick: the rotation already banked in this jump, and that the next part is late
@@ -621,7 +624,7 @@ impl Rider {
                spawn: (pos, yaw), safe: (pos, yaw), safe_timer: 0.0, safe_external: false, safe_heading: None, respawns: 0, rail: None, rail_cooldown: 0.0, input: Input::default(),
                spin: 0.0, flip: 0.0, flip_dir: 0.0, wind: 0.0, wind_flip: 0.0, cap: SPEED_CAP, steer: 0.0, grab: 0, grab_hold: 0.0, grab_out: None, grab_done: [false; 16], grab_tweaked: [false; 16], ubers_done: 0, switch_takeoff: false, from_rail: false, uber_timer: 0.0, stats: Stats::default(), data: &RIDERS[0], surface: 1, prev_surface: 1, motion: 1, grind_time: 0.0, rail_twist: 0.0, rail_spun: 0.0, rail_side: 0.0, rail_entry: 0.0, rail_goal: 0.0, rail_held: false, rail_side_signed: 0.0, shove: 0.0, shove_side: 1.0, taunt: -1.0, taunt_clip: String::new(), fin: None, showoff: false, landed: Vec::new(), trick_book_checks: Vec::new(), crash_kind: 0, land_kind: 0, switch: false, score: 0, boost: 0.0, boosting: false, body_height: 0.0,
                last_trick: String::new(), trick_timer: 0.0, crashed: 0.0, hard_land: 0.0, crouch_v: 0.0, brake_v: 0.0, jump_c: 0.0, jump_delay: 0.0, height: 0.0,
-               course_dir: None, course_pts: None, wipe: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, stumble: 0.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, gate_p: 0.0, gate_rate: 0.0, gate_target: 0.0, gate_rock_st: crate::gate::Rock { still: 0.0, low: 0.0, high: 0.0 }, gate_side: 0.0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
+               course_dir: None, course_pts: None, wipe: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, stumble: 0.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, gate_p: 0.0, gate_rate: 0.0, gate_target: 0.0, gate_rock_st: crate::gate::Rock { still: 0.0, low: 0.0, high: 0.0 }, gate_side: 0.0, race_state: 0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
                ubers: Vec::new(), uber: 0.0, uber_id: 0, uber_scored: false, letters: 0, multiplier: 1,
                sc: new_score(), tick_acc: 0.0, full_count: 0, rail_kind: 0, rail_lean: 0.0, rail_goal0: 0.0, rail_committed: 0.0, show_parts: Vec::new(), speech: Vec::new(), hit_by: u32::MAX, grab_scored: false, grab_tw: false, hit_wait: 0, att: None, last_hit: Default::default(), impact: 0.0, impact_n: [0.0; 4], knocks: 0.0, slot: 0, place_ray: None, hit_kind: 0, land_time: 0.0, takeoffs: 0, rail_blend: 0.0, rail_word: 0, rail_grid: false, rail_hit: [0.0; 4], spin_st: None, pad_dev: Default::default(), pad_from_host: false, pad_cfg: None, pad_tables: None, vibration: Default::default(), pad_rumble: Default::default(), rumble_muted: false, land_point: [0.0; 4], land_vel: [0.0; 4], land_word: u32::MAX, land_normal: [0.0, 0.0, 1.0, 0.0], takeoff_wind: (0.0, 0.0), ctl: control_tick::CRUISE, cruise: Default::default(), land_normal_ctl: Default::default(), natural_air_ctl: Default::default(), rail_ctl: Default::default(), rail_turn_t: 0.0, prewind_started: 0, trick_ctl: Default::default(), rec: Default::default(), boost_lvl: 0.0, reset_flag: 0, reset_req: None, reset: None, reset_acc: 0.0, fade: (1.0, 0.0), reset_ctx: ResetCtx::default(),
                vf7: crate::boarder_tick::TickRider { active: 1, time_scale: 1.0, speed_limit: SPEED_CAP * 100.0, ..Default::default() }, speed_sum: 0.0, speed_samples: 0.0, anim: None, clip_markers: None, anim_tick: 0,
@@ -1716,7 +1719,7 @@ impl Rider {
         }
         // Reconcile `motion` (+0x424) with any direct host/test mutation of `reset`, `crashed`, `rail`, `grounded`
         let resetting = self.reset.is_some();
-        let expected_motion = if resetting || self.ctl == control_tick::SCRIPTED || self.in_gate() {
+        let expected_motion = if resetting || self.ctl == control_tick::SCRIPTED || self.held_at_start() {
             4
         } else if self.crashed > 0.0 {
             if self.motion == 6 { 6 } else { 5 }
@@ -2041,6 +2044,11 @@ impl Rider {
             if let Some(flag) = self.reset_req.take() {
                 self.request_reset(flag);
             }
+            return;
+        }
+        // the start with no gate (0x11, 0x12), until a reset takes the rider out of them
+        if self.reset.is_none() && matches!(self.ctl, control_tick::SIT_AND_WAIT | control_tick::GETUP_FROM_SIT) {
+            self.sit_control();
             return;
         }
         // Reconcile `ctl` (+0x428) if a test/host mutated `reset`/`crashed`/`rail`/`grounded` directly
@@ -3016,6 +3024,11 @@ impl Rider {
     /// In the start gate and not yet pushed off (states 8 and 9 in motion 4): the rider stands
     pub fn in_gate(&self) -> bool {
         matches!(self.ctl, control_tick::GATE_ANTICIPATE | control_tick::GATE_LAUNCH) && self.motion == 4
+    }
+    /// Held at the start: in the gate ([`Self::in_gate`]) or sitting and getting up from it (0x11, 0x12) where it
+    /// was placed (motion 4): the host reads no pad and asks no reset for it
+    pub fn held_at_start(&self) -> bool {
+        self.in_gate() || matches!(self.ctl, control_tick::SIT_AND_WAIT | control_tick::GETUP_FROM_SIT) && self.motion == 4
     }
     /// `Boarder_SetStartState` 0x11a7d0(rider, gate) after `Boarder_PlaceAtStart`: state 8 (the gate) for a nonzero
     /// flag, else 0x11. STANDIN: the HUD item it clears first (`HUD_ShowItem`) is the app's

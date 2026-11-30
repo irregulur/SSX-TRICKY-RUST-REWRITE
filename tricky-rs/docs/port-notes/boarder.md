@@ -2175,7 +2175,7 @@ pad word's stick. Checked in the app: 8 through the countdown in motion 4, 9 at 
 7 with clip 0x1fd, then cruising (3) when 0x1fd ends; unit test `start_gate_states_rock_launch_and_ride_off`.
 
 Stand-ins left: the app's keys as the stick (as `ground_control`); without an animation attached the port's own
-marker phases; `Gate2BaseControl_Enter`'s camera script (the app's camera); state 0x11 `cSitAndWaitControl` (row G1s);
+marker phases; `Gate2BaseControl_Enter`'s camera script (the app's camera); state 0x11 `cSitAndWaitControl` (row G1s; done, below);
 the stance words still relative to the natural stance (row G1t, split out of G1r; done, below).
 
 ## G1t: the stance words absolute (irregulur/lynx, 2026-11-29)
@@ -2234,3 +2234,31 @@ Left: leaving a rail more than 120° turned the port toggles riding switch (it u
 (`Rider::rail_twist`) stands in for the board's own attitude, where the game keeps the word and turns a backwards
 board at the landing (`ChangeFakieControl_Enter`); `STANDIN`, row G1v.
 
+
+## G1s: the start with no gate (irregulur/lynx, 2026-11-29)
+
+Proven (disassembly; the handlers runner-checked in `tests/control_misc.rs`):
+
+- Both pre-race placements (0x113134, 0x11340c) call `Boarder_PlaceAtStart` 0x11a840(rider, `Race_HasStartGate`
+  0x112848), and `cCountdownHandler::Enter` 0x113520 `Boarder_SetStartState` 0x11a7d0 with the same flag. No gate on
+  Untracked (course 7) or outside race modes 0, 2, 3, 4, 5, 7, 9: the rider is placed as for the gate (`cBoarder::vf8`
+  0x116ab8, motion 4), plays clip 0 then the idle (0x2f0 / 0x2f4) and sits in state 0x11.
+- `SitAndWaitControl_Update` 0x105bc0 reads the race's state (gApp+0x730 → +0x1c → +0x1c) and does nothing until it
+  is 4 (`cCountdownHandler::Update` 0x113600 sets 4 at GO); then the rider's camera script "RaceStarted2" (0x360620,
+  when it has a race index), clip 0x1fe (`AnimCtl_PlayClip`(0x1fe, 0, 5)), motion 6, state 0x12.
+- `GetupFromSitControl_Update` 0x105c60: speed 0 every tick until layer 0's clip ends (or is 0x1ff); then clip 0x221
+  (unless already), state 3, motion 2, speed += board × 416.67 cm/s; brake and crouch records zeroed every tick.
+
+Port: `Rider::sit_control` (`rider/control_tick.rs`, run by `control_update` in 0x11 and 0x12 until a reset) on the
+checked `control::sit_and_wait` / `control::getup_from_sit`; `Rider::race_state` is the race's state the host sets
+(4 once `RaceState::Running`); `Rider::held_at_start` (the gate's 8 and 9, or 0x11 / 0x12, in motion 4) keeps the
+host's pad, reset and speed hold off. The app (`src/main.rs`) asks `prerace::has_start_gate` on the career block
+(+0x2af8 course, +0x2afc mode) and passes the flag to `place_at_start` and `set_start_state`. The host's speed hold
+now looks again after the tick, so the tick that pushes off (out of the gate or up from sitting) keeps its push.
+Checked in the app on Untracked (free ride): 0x11 through the countdown, 0x12 with clip 0x1fe at GO, then 3 in
+motion 2 at 4.17 m/s with clip 0x221 when 0x1fe ends; Garibaldi's gate unchanged; unit test
+`sit_start_waits_for_the_race_then_gets_up_and_pushes_off`.
+
+Stand-ins left (row G1w): motion 6 (`GetUpMotion_Update` 0x1102c8: held to the ground and turned toward the course;
+the port's motion 4, still where placed) while getting up; the race's state before GO (the port's 0; only 4 is
+read); the "RaceStarted2" camera script (the app's camera).

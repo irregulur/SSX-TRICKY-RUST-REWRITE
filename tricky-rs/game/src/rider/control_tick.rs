@@ -47,9 +47,11 @@ pub const GATE2BASE: u32 = 7;
 pub const GATE_ANTICIPATE: u32 = 8;
 /// pushing out of the start gate after GO: `cGateLaunchControl` (`GateLaunchControl_Update` 0x1062b0)
 pub const GATE_LAUNCH: u32 = 9;
-/// the start with no gate (`Boarder_SetStartState` 0x11a7d0 with a zero flag): `cSitAndWaitControl`.
-/// STANDIN: its control is not ported (row G1s), the port's rider cruises from it
+/// the start with no gate (`Boarder_SetStartState` 0x11a7d0 with a zero flag): `cSitAndWaitControl`
+/// (`SitAndWaitControl_Update` 0x105bc0), sitting until the race's state 4
 pub const SIT_AND_WAIT: u32 = 0x11;
+/// getting up from sitting at the start: `cGetupFromSitControl` (`GetupFromSitControl_Update` 0x105c60)
+pub const GETUP_FROM_SIT: u32 = 0x12;
 pub const JUMP: u32 = 10;
 pub const LAND_HARD: u32 = 0xb;
 pub const LAND_NORMAL: u32 = 0xc;
@@ -228,6 +230,10 @@ struct Env<'a> {
     jumped: bool,
     /// `Boarder_RequestReset` asked, with the state's store of +0x304
     reset: Option<u32>,
+    /// the race's state (gApp+0x730 → +0x1c → +0x1c; 4 racing), from [`Rider::race_state`]
+    race_state: i32,
+    /// `Boarder_SetMotion`'s new motion
+    motion: Option<u32>,
 }
 
 /// The brake, crouch and steer of a state's rider as `finish`'s helpers take them
@@ -292,7 +298,9 @@ impl ControlEnv for Env<'_> {
     fn set_state(&mut self, _r: &mut control::Rider, s: u32) {
         self.state = Some(s);
     }
-    fn set_motion(&mut self, _r: &mut control::Rider, _m: u32) {}
+    fn set_motion(&mut self, _r: &mut control::Rider, m: u32) {
+        self.motion = Some(m);
+    }
     /// `Boarder_SetSteerTarget` 0x126948
     fn set_steer_target(&mut self, r: &mut control::Rider, v: f32) {
         let s = SteerState { boost_level: *self.boost_level, class: r.class, vel: r.vel, steer: r.steer, surface: r.surface };
@@ -357,8 +365,9 @@ impl ControlEnv for Env<'_> {
         0
     }
     fn race_state(&mut self) -> i32 {
-        0
+        self.race_state
     }
+    // STANDIN: the rider's camera scripts (`CamScript_Start` 0x175de0, "RaceStarted2") are the app's camera's
     fn cam_start(&mut self, _index: i32, _script: &str) {}
     fn run_control(&mut self, _r: &mut control::Rider, _control: u32) {}
 }
@@ -596,7 +605,7 @@ impl Rider {
         let (mut meter, mut level) = (self.boost, self.boost_lvl);
         let mut speech = std::mem::take(&mut self.speech);
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
         let mut cr = self.control_rider();
         let mut na = self.natural_air_ctl;
         na.update(&mut env, pad, &mut cr);
@@ -854,7 +863,7 @@ impl Rider {
         let mut speech = std::mem::take(&mut self.speech);
         let clip_id = if self.ctl == LAND_HARD && self.hard_land <= 0.0 { 0x1ff } else { 0x23e };
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
         let mut cr = self.control_rider();
         match self.ctl {
             CRUISE => {
@@ -1128,7 +1137,7 @@ impl Rider {
                 let (mut meter, mut level) = (self.boost, self.boost_lvl);
                 let mut speech = std::mem::take(&mut self.speech);
                 let anim = self.anim.clone();
-                let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: clip, anim: anim.as_ref(), state: None, jumped: false, reset: None };
+                let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: clip, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
                 let mut cr = self.control_rider();
                 let mut ride = false;
                 let mut reset = None;
@@ -1157,6 +1166,40 @@ impl Rider {
         }
     }
 
+    /// `Boarder_UpdateControl` 0x11c9a0 for the start with no gate: 0x11 `SitAndWaitControl_Update` 0x105bc0 (at the
+    /// race's state 4 the get-up clip 0x1fe, motion 6, state 0x12) and 0x12 `GetupFromSitControl_Update` 0x105c60
+    /// (held still until the clip ends, then clip 0x221, state 3, motion 2 and a push of 416.67 cm/s along the board;
+    /// the brake and crouch cleared). Checked: `tests/control_misc.rs`.
+    ///
+    /// STANDIN: motion 6 (`GetUpMotion_Update` 0x1102c8, which holds the rider to the ground and turns it toward the
+    /// course while 0x12 keeps its speed 0) is the port's motion 4, standing still where it was placed (row G1w)
+    pub fn sit_control(&mut self) {
+        let tricky = self.tricky();
+        let (mut meter, mut level) = (self.boost, self.boost_lvl);
+        let mut speech = std::mem::take(&mut self.speech);
+        let anim = self.anim.clone();
+        // (no animation attached: no get-up clip playing, so up at once)
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: self.race_state, motion: None };
+        let mut cr = self.control_rider();
+        if self.ctl == SIT_AND_WAIT {
+            control::sit_and_wait(&mut env, &mut cr);
+        } else {
+            control::getup_from_sit(&mut env, &mut cr);
+            self.vel = ground_tick::to_port(cr.vel, 0.01);
+        }
+        let (state, motion) = (env.state, env.motion);
+        self.speech = speech;
+        self.from_control_rider(&cr);
+        (self.boost, self.boost_lvl) = (meter, level);
+        self.port_from_records();
+        if motion == Some(2) {
+            self.set_motion(2);
+        }
+        if let Some(s) = state {
+            self.set_control(s);
+        }
+    }
+
     /// After the wipe-out or get-up motion (`WipeoutMotion_Update` 0x10c2f0 / `GetUpMotion_Update` 0x1102c8),
     /// `cBoarder::vf7`'s control part: state `0x13` (`WipeOutControl`, inline reset check in `Boarder_UpdateControl`
     /// 0x11c9a0) or `0x14` (`GetUpState_Update` 0x108198).
@@ -1180,7 +1223,7 @@ impl Rider {
         let mut speech = std::mem::take(&mut self.speech);
         let clip_id = self.wipe.as_ref().map_or(0x1ff, |w| w.clip as i32);
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None };
         let mut cr = self.control_rider();
         if self.ctl == GET_UP {
             control::get_up_state(&mut env, pad, &mut cr);
@@ -1330,6 +1373,36 @@ mod tests {
         assert_eq!(r.gate_p, 1.0);
         r.gate_control(&Input::default());
         assert_eq!(r.ctl, CRUISE);
+    }
+
+    #[test]
+    fn sit_start_waits_for_the_race_then_gets_up_and_pushes_off() {
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.grounded = true;
+        r.vel = Vec3::ZERO;
+        r.set_motion(4);
+        r.set_start_state(false);
+        assert_eq!(r.ctl, SIT_AND_WAIT);
+        // the countdown (the race's state not 4): sitting, held still
+        for _ in 0..30 {
+            r.sit_control();
+        }
+        assert_eq!((r.ctl, r.motion), (SIT_AND_WAIT, 4));
+        assert!(r.held_at_start() && r.vel == Vec3::ZERO);
+        // GO: up from sitting (state 0x12)
+        r.race_state = 4;
+        r.sit_control();
+        assert_eq!(r.ctl, GETUP_FROM_SIT);
+        assert!(r.held_at_start());
+        // with no get-up clip playing (no animation attached) off at once: cruise on the ground at 416.67 cm/s along
+        // the board, the brake and crouch cleared
+        r.rec.crouch = [0.5, 1.0, 1.0];
+        r.sit_control();
+        assert_eq!((r.ctl, r.motion), (CRUISE, 2));
+        assert!(!r.held_at_start());
+        assert!((r.vel.length() - 4.166_666_5).abs() < 1e-4, "{}", r.vel.length());
+        assert!(r.vel.dot(r.forward()) > 0.0);
+        assert_eq!(r.rec.crouch, [0.0; 3]);
     }
 
     #[test]

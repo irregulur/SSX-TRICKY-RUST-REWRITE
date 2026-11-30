@@ -2054,6 +2054,8 @@ fn ride(
         let mine = (0..n).find(|g| !opponents.0.iter().any(|o| o.gate == *g)).unwrap_or(0);
         let (paths, starts) = (&race.0.ai_paths, &race.0.ai_start_paths);
         let in_scene = race.0.scene.is_some();
+        // `Race_HasStartGate` 0x112848 (the course and the race mode in the career block): the gate, else a sitting start
+        let has_gate = tricky_game::prerace::has_start_gate(&career.0);
         let put = |rr: &mut Rider, gate: usize| {
             if let Some(at) = tricky_game::aiglue::gate_place(paths, starts, gate, n, rr.stats.scale) {
                 if rr.spawn.0.distance(at.0) > 0.01 || (rr.spawn.1 - at.1).abs() > 1e-4 {
@@ -2065,10 +2067,12 @@ fn ride(
             }
             // `Boarder_PlaceAtStart` 0x11a840(rider, 1): the gate's clips, lean and state (row G1p), once the rider
             // stands on the snow (the port's placement drops it from a metre up; the game's stands it there)
-            // then `Boarder_SetStartState` 0x11a7d0(rider, 1): the gate's state 8 (row G1r)
-            if !in_scene && rr.ctl != tricky_game::rider::control_tick::GATE_ANTICIPATE && rr.grounded && rr.anim.is_some() {
-                rr.place_at_start(true);
-                rr.set_start_state(true);
+            // then `Boarder_SetStartState` 0x11a7d0(rider, 1): the gate's state 8 (row G1r), or with no gate both with 0:
+            // sitting (state 0x11, row G1s)
+            use tricky_game::rider::control_tick::{GATE_ANTICIPATE, SIT_AND_WAIT};
+            if !in_scene && !matches!(rr.ctl, GATE_ANTICIPATE | SIT_AND_WAIT) && rr.grounded && rr.anim.is_some() {
+                rr.place_at_start(has_gate);
+                rr.set_start_state(has_gate);
             }
         };
         put(r, mine);
@@ -2329,7 +2333,9 @@ fn ride(
         // the start gate: GO launches the riders in it (`Boarder_LaunchFromGate` 0x11a7b0); its states 8, 9 and 7
         // run in the rider's own control tick (row G1r)
         if race.0.state == RaceState::Running { r.launch_from_gate(); }
-        let held = r.in_gate();
+        // the race's state the sitting start waits for (4 racing; STANDIN: 0 before, where only 4 is read, row G1w)
+        r.race_state = if race.0.state == RaceState::Countdown { 0 } else { 4 };
+        let held = r.held_at_start();
         let input = r.finish_input(input);
         // (pressed for the frame's first tick only; none in the app's own start gate, and none once finished:
         // `Boarder_RequestReset` asks none past the finish, +0x418)
@@ -2362,7 +2368,8 @@ fn ride(
         }
         r.finish_after(dt);
         if r.apply_pads(&world.0, dt) { race.0.snap_player_follow(r.pos); }
-        if held { r.vel = Vec3::new(0.0, r.vel.y.min(0.0), 0.0); }
+        // (still held after the tick: the tick that pushes off out of the gate or up from sitting keeps its push)
+        if held && r.held_at_start() { r.vel = Vec3::new(0.0, r.vel.y.min(0.0), 0.0); }
         if let Some(t) = &race.0.tube { if t.apply(r, race.0.laps_left(0), dt) { race.0.snap_player_follow(r.pos); if let Some(d) = auto.as_mut() { d.reroute(); } } }
         if waiting { r.vel = Vec3::new(0.0, r.vel.y.min(0.0), 0.0); }
         // the game mode the event bits act on (0x32de8c: `courses::Mode` for the app's event)
@@ -2497,7 +2504,8 @@ fn ride(
                 ai = Input { tuck: y > 0, brake: y < 0, ..Input::default() };
             }
             if race.0.state == RaceState::Running { o.rider.launch_from_gate(); }
-            let held = o.rider.in_gate();
+            o.rider.race_state = if race.0.state == RaceState::Countdown { 0 } else { 4 };
+            let held = o.rider.held_at_start();
             let ai = o.rider.finish_input(ai);
             let o_reset_adv = o.rider.reset.map(|s| s.advance);
             o.rider.step(&world.0, &rails.0, ai, dt * o.driver.time_scale);
@@ -2510,7 +2518,7 @@ fn ride(
             }
             o.rider.finish_after(dt);
             if o.rider.apply_pads(&world.0, dt) { o.driver.reroute(); }
-            if held { o.rider.vel = Vec3::new(0.0, o.rider.vel.y.min(0.0), 0.0); }
+            if held && o.rider.held_at_start() { o.rider.vel = Vec3::new(0.0, o.rider.vel.y.min(0.0), 0.0); }
             if let Some(t) = &race.0.tube { if t.apply(&mut o.rider, race.0.laps_left(oi + 1), dt) { o.driver.reroute(); } }
             if waiting { o.rider.vel = Vec3::new(0.0, o.rider.vel.y.min(0.0), 0.0); }
             else if race.0.state != RaceState::Countdown && o.driver.finished.is_none() {
