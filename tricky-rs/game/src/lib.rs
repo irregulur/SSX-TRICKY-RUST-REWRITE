@@ -287,3 +287,4 @@ pub mod libsnd_voice;
 pub mod libsnd_iop;
 pub mod libsnd_alloc;
 pub mod libsnd_core;
+pub mod libsnd_stream;

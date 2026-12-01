@@ -2380,3 +2380,27 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   matching `mask` at `layer+0x18` and runs `SndLayer_SetSampleAddr` + `SndLayer_RunCallbacks(..., 0)`.
 - Checked bit-for-bit across all 27 functions in `tests/libsnd_core_tail.rs` (reducing `lib-snd` and total
   `not started` from 92 to **65**).
+
+## `lib-snd` high-level `SndStream_*` manager & format rates (row G10z7, `libsnd_stream.rs`, checked: `tests/libsnd_stream_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Format & sizing (`SndFormat_BytesPerSecond` `0x2d1840`, `SndStream_{CalcSize,CalcMemSize}`
+  `0x2d2a88`/`0x2d2ac0`)**: `BytesPerSecond` maps codecs `{5: 0x92, 10: 0x88, 4: 0x33, 8: 0x200}` as
+  `(rate * nch * factor) >> 8`, `14 -> nch * 12`, `15 -> nch << 3`, else `0`.
+- **Stream lifecycle (`SndStream_{Get,CountOpen,Create,Open,OpenEx,Close,CloseAll,Stop,QueueFile,QueueHandle,
+  SetPrebufferMs,SetPan,SetLowWater}` `0x2d18c8..0x2d2f50`)**: `G_STREAMS` (`0x350768`, up to `gSnd+0x3a` slots)
+  holds `0x124`-byte stream records followed by `max_reqs * 0x2c` request entries, `SndStreamVoice` memory, and
+  `Strm_Create` ring buffer. `Create` registers `SndStream_UpdateAll` (`0x2d2270`) as a stream task and sets
+  `gSnd+0x23c = SndStream_CloseAll` on the first open stream (preserving the original `Create` quirk passing
+  `s->strm_handle` to `SndStream_SetLowWater`), and `Close` removes them when the last stream closes.
+- **Chunk parser & playback state machine (`SndStream_{StartVoice,RemoveQueued,ReleasePacketCb,ConsumeBytes,
+  OnHeaderChunk,OnCountChunk,OnEndChunk,ParseChunk,IsPrebuffering,UpdateAll}` `0x2d17b0..0x2d2270`)**:
+  `ParseChunk` dispatches EA `SCHl` (returns 0), `SCDl`, `SCCl`, `SCEl` (increments `s+0x17`), and unknown
+  chunks. `OnHeaderChunk` calls `SndSound_ParseHeader`, drains `s+0xd4`/`s+0xe4` callbacks (`kind = 3`), and
+  either starts the voice (`state = 1`) or defers a format switch (`state = 2`) until `UpdateAll` sees
+  `GetQueuedBytes == 0`. `IsPrebuffering` clamps buffered bytes to `0x3d0900` (`4_000_000`), clearing `req+0x28`
+  once buffered ms reaches the target or `Strm_GetState == 2`. `ConsumeBytes` advances `req+0x14`/`+0x1c`,
+  removing completed requests and spilling leftover bytes into the next queued request (capped at 200 iterations).
+- Checked bit-for-bit across all 26 functions in `tests/libsnd_stream_tail.rs` (clearing all non-DTS `lib-snd`
+  `not started` functions; reducing `lib-snd` and total `not started` from 65 to **39**).
