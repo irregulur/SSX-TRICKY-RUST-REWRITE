@@ -3103,17 +3103,17 @@ address,size,name,system,status
 0x1e4e20,148,Gfx_LoadImageToFrame,render,checked
 0x1e4eb8,536,Gfx_LoadImage,render,not started
 0x1e50d8,5120,PS2Render_ClipLine,render,not started
-0x1e64d8,404,PS2GridMesh_Init,render,not started
+0x1e64d8,404,PS2GridMesh_Init,render,checked
 0x1e6670,36,cGridMesh::~cGridMesh,render,checked
 0x1e6698,80,cPS2GridMesh::~cPS2GridMesh,render,checked
-0x1e66e8,312,cPS2GridMesh::vf2_1e66e8,render,not started
-0x1e6820,300,cPS2GridMesh::vf3_1e6820,render,not started
-0x1e6950,392,cPS2GridMesh::vf4_1e6950,render,not started
-0x1e6ad8,800,cPS2GridMesh::vf5_1e6ad8,render,not started
+0x1e66e8,312,cPS2GridMesh::vf2_1e66e8,render,checked
+0x1e6820,300,cPS2GridMesh::vf3_1e6820,render,checked
+0x1e6950,392,cPS2GridMesh::vf4_1e6950,render,checked
+0x1e6ad8,800,cPS2GridMesh::vf5_1e6ad8,render,checked
 0x1e6df8,48,cPS2GridMesh::vf6_1e6df8,render,checked
-0x1e6e28,1132,cPS2GridMesh::vf7_1e6e28,render,not started
-0x1e7298,592,PS2GridMesh_SplitBatches,render,not started
-0x1e74e8,1480,PS2GridMesh_BuildPacket,render,not started
+0x1e6e28,1132,cPS2GridMesh::vf7_1e6e28,render,checked
+0x1e7298,592,PS2GridMesh_SplitBatches,render,checked
+0x1e74e8,1480,PS2GridMesh_BuildPacket,render,checked
 0x1e7ab0,12,cPS2GraphicsMan::vf98_1e7ab0,render,checked
 0x1e7ac0,564,cPS2GraphicsMan::vf97_1e7ac0,render,checked
 0x1e7cf8,64,GridMesh_PackUV,render,checked

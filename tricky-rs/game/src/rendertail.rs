@@ -3,6 +3,7 @@
 //! - Row G7s (`tests/render_misc_tail.rs`): boarder-effects, tex-flip, model/mesh-anim, particle helpers,
 //!   mesh position scaling, owned buffers, masked sphere-list draw, and sphere-tree cache / RLE encoder.
 
+use crate::copies;
 use crate::eamem;
 use crate::pf::Mem;
 use crate::ps2f::F;
@@ -2252,4 +2253,517 @@ pub fn ps2_gfx_mat_rotate_axis(
     ];
     write_m4(m, mat_ptr, out);
     m.w32(this + 0x17d0, 0);
+}
+
+// ---- Row G7x: cPS2GridMesh init, batch split, DMA/VIF packet build, attribute pack & draw virtuals ----
+
+pub const STR_GRID_MESH_BUF: u32 = 0x0039_35b8;
+
+pub const PS2DRAW_SELECT_MATRIX_SET: u32 = 0x001c_4650;
+pub const PS2DRAW_SELECT_VIEWPORT: u32 = 0x001c_4c38;
+
+fn r64(m: &Mem, at: u32) -> u64 {
+    (m.r32(at) as u64) | ((m.r32(at.wrapping_add(4)) as u64) << 32)
+}
+
+fn mul_m4(lhs: &[V4; 4], rhs: &[V4; 4]) -> [V4; 4] {
+    [
+        transform_v4(lhs, rhs[0]),
+        transform_v4(lhs, rhs[1]),
+        transform_v4(lhs, rhs[2]),
+        transform_v4(lhs, rhs[3]),
+    ]
+}
+
+/// `PS2GridMesh_SplitBatches` 0x1e7298(this, strips, strip_verts): partition `strips` into VU1 batches fitting
+/// under 0xde quadwords (`+4/+8/+c` per batch, count at `+0x1c`), compute total DMA packet quadwords at `+0x30`,
+/// and return byte size `*(this+0x30) << 4`.
+pub fn ps2_grid_mesh_split_batches(m: &mut Mem, this: u32, strips: u32, strip_verts: u32) -> u32 {
+    let strip_cost = strip_verts.wrapping_mul(3).wrapping_add(1);
+    m.w32(this + 0x1c, 0);
+    m.w32(this + 8, 0);
+    m.w32(this + 0xc, 0);
+    let mut rem = strips;
+    loop {
+        let b = m.r32(this + 0x1c);
+        if b == 0 {
+            m.w32(this + 4, 12);
+        } else {
+            m.w32(this + 4 + b.wrapping_mul(12), 1);
+        }
+        let b = m.r32(this + 0x1c);
+        let off = b.wrapping_mul(12);
+        let q = m.r32(this + 4 + off).wrapping_add(m.r32(this + 8 + off));
+        m.w32(this + 4 + off, q);
+        let b = m.r32(this + 0x1c);
+        let off = b.wrapping_mul(12);
+        let vc = m.r32(this + 0xc + off);
+        let q = m.r32(this + 4 + off).wrapping_add(vc.wrapping_mul(3));
+        m.w32(this + 4 + off, q);
+        let b = m.r32(this + 0x1c);
+        let off = b.wrapping_mul(12);
+        let cand = m.r32(this + 4 + off).wrapping_add(strip_cost);
+        if (cand as i32) < 0xde {
+            m.w32(this + 4 + off, cand);
+            rem = rem.wrapping_sub(1);
+            let b = m.r32(this + 0x1c);
+            let sc_addr = this + 8 + b.wrapping_mul(12);
+            m.w32(sc_addr, m.r32(sc_addr).wrapping_add(1));
+            let b = m.r32(this + 0x1c);
+            let vc_addr = this + 0xc + b.wrapping_mul(12);
+            m.w32(vc_addr, m.r32(vc_addr).wrapping_add(strip_verts));
+            if rem == 0 {
+                m.w32(this + 0x1c, m.r32(this + 0x1c).wrapping_add(1));
+            }
+        } else {
+            let nb = b.wrapping_add(1);
+            m.w32(this + 0x1c, nb);
+            m.w32(this + 8 + nb.wrapping_mul(12), 0);
+            let b2 = m.r32(this + 0x1c);
+            m.w32(this + 0xc + b2.wrapping_mul(12), 0);
+        }
+        if (rem as i32) <= 0 {
+            break;
+        }
+    }
+    m.w32(this + 0x30, 1);
+    let nb = m.r32(this + 0x1c) as i32;
+    for i in 0..nb {
+        let off = (i as u32).wrapping_mul(12);
+        let sc = m.r32(this + 8 + off) as i32;
+        let vc = m.r32(this + 0xc + off) as i32;
+        let q1 = (sc / 8) + 4 + if ((sc << 1) & 0xf) != 0 { 1 } else { 0 };
+        let q2 = (vc / 4) + 3 + if ((vc << 2) & 0xf) != 0 { 1 } else { 0 };
+        let nb6 = vc.wrapping_mul(6);
+        let q3 = (nb6 / 16) + 3 + if (nb6 & 0xf) != 0 { 1 } else { 0 };
+        let pb6 = vc.wrapping_mul(6);
+        let q4 = (pb6 / 16) + 1 + if (pb6 & 0xf) != 0 { 1 } else { 0 };
+        let sum = (q1 + q2 + q3 + q4 + 1) as u32;
+        m.w32(this + 0x30, m.r32(this + 0x30).wrapping_add(sum));
+    }
+    let total = m.r32(this + 0x30).wrapping_add(2);
+    m.w32(this + 0x30, total);
+    total << 4
+}
+
+/// `PS2GridMesh_BuildPacket` 0x1e74e8(this, _strips, strip_verts, strip_tbl, pkt_buf): zero-fill `pkt_buf`, emit
+/// the DMAcnt/VIF1 UNPACK/MSCAL/DMAret packet for every batch, and populate the 16-byte strip-pointer table at
+/// `strip_tbl`.
+pub fn ps2_grid_mesh_build_packet(
+    m: &mut Mem,
+    this: u32,
+    _strips: u32,
+    strip_verts: u32,
+    strip_tbl: u32,
+    pkt_buf: u32,
+) {
+    let mscal0 = 0x130u32 >> 3;
+    let mscal1 = 0x1e0u32 >> 3;
+    eamem::set(m, pkt_buf, 0, m.r32(this + 0x30) << 4);
+    let mut p = pkt_buf;
+    let qwc_hdr = m.r32(this + 0x30).wrapping_sub(3) as i32 as i64 as u64;
+    w64(m, p, qwc_hdr | 0x1000_0000);
+    w64(m, p + 8, 0);
+    p = p.wrapping_add(0x10);
+
+    let nb = m.r32(this + 0x1c) as i32;
+    let mut strip_idx = 0u32;
+    for b in 0..nb {
+        let base_vu = if b == 0 { 0xbu32 } else { 0u32 };
+        let off = (b as u32).wrapping_mul(12);
+        let sc = m.r32(this + 8 + off);
+        let vc = m.r32(this + 0xc + off);
+
+        // Batch header + GIFtag + strip-length unpack header.
+        w64(m, p, 0x0100_0101u64 << 32);
+        w64(m, p + 8, ((0x6c02_8000u32 | base_vu) as u64) << 32);
+        let gif_lo = (vc as i32 as i64 as u64) | 0x8000u64 | 0x302e_4000_0000_0000u64;
+        w64(m, p + 0x10, gif_lo);
+        w64(m, p + 0x18, 0x412u64);
+        w64(m, p + 0x20, sc as i32 as i64 as u64);
+        w64(m, p + 0x28, vc as i32 as i64 as u64);
+        w64(m, p + 0x30, 0x0100_0101u64 << 32);
+        w64(
+            m,
+            p + 0x38,
+            ((0x6600_8000u32 | (base_vu + 2) | (sc << 16)) as u64) << 32,
+        );
+        p = p.wrapping_add(0x40);
+
+        // Strip length pairs: ((strip_verts & 0xff) * 3, 0).
+        let sc_i = sc as i32;
+        if sc_i > 0 {
+            let len_byte = ((strip_verts & 0xff).wrapping_mul(3)) as u8;
+            let mut cur = p;
+            for _ in 0..sc_i {
+                m.w8(cur, len_byte);
+                m.w8(cur + 1, 0);
+                cur = cur.wrapping_add(2);
+            }
+        }
+        let sc_q = (sc_i / 8) + if ((sc_i << 1) & 0xf) != 0 { 1 } else { 0 };
+        p = p.wrapping_add((sc_q as u32) << 4);
+
+        // UV block.
+        let vu_off = sc.wrapping_add(2);
+        let uv_vu = base_vu.wrapping_add(vu_off);
+        let norm_vu = base_vu.wrapping_add(1).wrapping_add(vu_off);
+        let pos_vu = base_vu.wrapping_add(2).wrapping_add(vu_off);
+        let vc_i = vc as i32;
+
+        w64(m, p, 0x3000_0000_0500_0000u64);
+        w64(m, p + 8, 0);
+        w64(m, p + 0x10, 0x0000_1000_0000_1000u64);
+        w64(m, p + 0x18, 0x5050_5050_2000_0000u64);
+        w64(m, p + 0x20, 0x0100_0103u64 << 32);
+        w64(m, p + 0x28, ((0x7500_8000u32 | uv_vu | (vc << 16)) as u64) << 32);
+        let uv_base = p.wrapping_add(0x30);
+        let uv_q = (vc_i / 4) + if ((vc_i << 2) & 0xf) != 0 { 1 } else { 0 };
+        p = uv_base.wrapping_add((uv_q as u32) << 4);
+
+        // Normal block.
+        w64(m, p, 0x3000_0000_0500_0000u64);
+        w64(m, p + 8, 0);
+        w64(m, p + 0x10, 0x0000_8000_0000_0000u64);
+        w64(m, p + 0x18, 0x4040_4040_2000_0000u64);
+        w64(m, p + 0x20, 0x0100_0103u64 << 32);
+        w64(m, p + 0x28, ((0x7900_8000u32 | norm_vu | (vc << 16)) as u64) << 32);
+        let norm_base = p.wrapping_add(0x30);
+        let nb6 = vc_i.wrapping_mul(6);
+        let norm_q = (nb6 / 16) + if (nb6 & 0xf) != 0 { 1 } else { 0 };
+        p = norm_base.wrapping_add((norm_q as u32) << 4);
+
+        // Position block.
+        w64(m, p, 0x0100_0103u64 << 32);
+        w64(m, p + 8, ((0x7900_8000u32 | pos_vu | (vc << 16)) as u64) << 32);
+        let pos_base = p.wrapping_add(0x10);
+        let pb6 = vc_i.wrapping_mul(6);
+        let pos_q = (pb6 / 16) + if (pb6 & 0xf) != 0 { 1 } else { 0 };
+        p = pos_base.wrapping_add((pos_q as u32) << 4);
+
+        // MSCAL qword.
+        w64(m, p, 0);
+        let mscal = if b == 0 { mscal0 } else { mscal1 };
+        w64(m, p + 8, ((0x1400_0000u32 | mscal) as u64) << 32);
+        p = p.wrapping_add(0x10);
+
+        // Populate strip table entries for this batch.
+        for s in 0..sc_i {
+            let e = strip_tbl.wrapping_add(strip_idx << 4);
+            let voff = (s as u32).wrapping_mul(strip_verts);
+            m.w32(e, strip_verts);
+            m.w32(e + 4, pos_base.wrapping_add(voff.wrapping_mul(6)));
+            m.w32(e + 8, uv_base.wrapping_add(voff << 2));
+            m.w32(e + 0xc, norm_base.wrapping_add(voff.wrapping_mul(6)));
+            strip_idx = strip_idx.wrapping_add(1);
+        }
+    }
+
+    // DMAret + STCYCL(1,1) trailer.
+    w64(m, p, 0x6000_0001u64);
+    w64(m, p + 8, 0);
+    w64(m, p + 0x10, 0);
+    w64(m, p + 0x18, 0x0100_0101u64 << 32);
+}
+
+/// `PS2GridMesh_Init` 0x1e64d8(this, cols, rows, gfx, flags): set `cPS2GridMesh` vtable, split batches, allocate
+/// double-buffered DMA packet + strip-table memory, fill with `0` or `0xdeadc0ed`, build both packets, and return
+/// `this`.
+pub fn ps2_grid_mesh_init(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    cols: u32,
+    rows: u32,
+    gfx: u32,
+    flags: u32,
+) -> u32 {
+    let strips = rows.wrapping_sub(1);
+    let strip_verts = cols << 1;
+    m.w32(this, VT_PS2_GRID_MESH);
+    m.w32(this + 0x4c, gfx);
+    m.w16(this + 0x20, cols as u16);
+    m.w16(this + 0x22, rows as u16);
+    m.w32(this + 0x44, strips);
+    m.w32(this + 0x48, strip_verts);
+    let pkt_bytes = ps2_grid_mesh_split_batches(m, this, strips, strip_verts);
+    let alloc_sz = (pkt_bytes << 1).wrapping_add(m.r32(this + 0x44) << 5);
+    let buf = if (flags & 0x4000_0000) != 0 {
+        env.call(m, MEMPOOL_ALLOC, &[G_SCRIPT_POOL, alloc_sz, flags, STR_GRID_MESH_BUF, 0, 0])
+    } else {
+        env.call(m, EAMEM_ALLOC, &[STR_GRID_MESH_BUF, alloc_sz, flags & 0x03ff_ffff])
+    };
+    if buf == 0 {
+        m.w32(this + 0x24, 0);
+        m.w32(this + 0x50, 0);
+        return this;
+    }
+    let fill = if (flags as i32) < 0 { 0 } else { 0xdead_c0ed };
+    eamem::set(m, buf, fill, alloc_sz);
+    m.w32(this + 0x24, buf);
+    let buf1 = buf.wrapping_add(pkt_bytes);
+    let strips_now = m.r32(this + 0x44);
+    let tbl0 = buf1.wrapping_add(pkt_bytes);
+    let tbl1 = tbl0.wrapping_add(strips_now << 4);
+    m.w32(this + 0x34, buf);
+    m.w32(this + 0x38, buf1);
+    m.w32(this + 0x3c, tbl0);
+    m.w32(this + 0x40, tbl1);
+    m.w32(this + 0x50, 1);
+    ps2_grid_mesh_build_packet(m, this, strips_now, m.r32(this + 0x48), tbl0, buf);
+    ps2_grid_mesh_build_packet(
+        m,
+        this,
+        m.r32(this + 0x44),
+        m.r32(this + 0x48),
+        m.r32(this + 0x40),
+        m.r32(this + 0x38),
+    );
+    m.w32(this + 0x2c, 0);
+    m.w32(this + 0x28, 0xffff_ffff);
+    this
+}
+
+/// `cPS2GridMesh::vf2_1e66e8` 0x1e66e8(this, pos_array): pack grid vertex positions into the back-buffer DMA
+/// packet via `Vec3_PackShort` (`0x1e7da0`) and mark dirty (`+0x2c = 1`).
+pub fn ps2_grid_mesh_set_positions(m: &mut Mem, this: u32, pos_array: u32) {
+    let strips = m.r32(this + 0x44) as i32;
+    let back_off = if m.r32(this + 0x28) < 1 { 4u32 } else { 0u32 };
+    if strips > 0 {
+        let mut cols = m.r16(this + 0x20) as u32;
+        for row in 0..strips {
+            let tbl = m.r32(this + 0x3c + back_off);
+            let entry = tbl.wrapping_add((row as u32) << 4);
+            let mut i0 = (row as u32).wrapping_mul(cols);
+            let mut i1 = i0.wrapping_add(cols);
+            let mut v_idx = 0u32;
+            if cols != 0 {
+                let mut c = 0u32;
+                loop {
+                    copies::vec3_pack_short(m, m.r32(entry + 4), v_idx, pos_array.wrapping_add(i0.wrapping_mul(12)));
+                    i0 = i0.wrapping_add(1);
+                    copies::vec3_pack_short(
+                        m,
+                        m.r32(entry + 4),
+                        v_idx.wrapping_add(1),
+                        pos_array.wrapping_add(i1.wrapping_mul(12)),
+                    );
+                    v_idx = v_idx.wrapping_add(2);
+                    i1 = i1.wrapping_add(1);
+                    c += 1;
+                    cols = m.r16(this + 0x20) as u32;
+                    if (c as i32) >= (cols as i32) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    m.w32(this + 0x2c, 1);
+}
+
+/// `cPS2GridMesh::vf3_1e6820` 0x1e6820(this, uv_array): pack grid UVs into the back-buffer DMA packet via
+/// `GridMesh_PackUV` (`0x1e7cf8`) and mark dirty (`+0x2c = 1`).
+pub fn ps2_grid_mesh_set_uvs(m: &mut Mem, this: u32, uv_array: u32) {
+    let strips = m.r32(this + 0x44) as i32;
+    let back_off = if m.r32(this + 0x28) < 1 { 4u32 } else { 0u32 };
+    if strips > 0 {
+        let mut cols = m.r16(this + 0x20) as u32;
+        for row in 0..strips {
+            let tbl = m.r32(this + 0x3c + back_off);
+            let entry = tbl.wrapping_add((row as u32) << 4);
+            let mut i0 = (row as u32).wrapping_mul(cols);
+            let mut i1 = i0.wrapping_add(cols);
+            let mut v_idx = 0u32;
+            if cols != 0 {
+                let mut c = 0u32;
+                loop {
+                    grid_mesh_pack_uv(m, m.r32(entry + 8), v_idx, uv_array.wrapping_add(i0 << 3));
+                    i0 = i0.wrapping_add(1);
+                    grid_mesh_pack_uv(
+                        m,
+                        m.r32(entry + 8),
+                        v_idx.wrapping_add(1),
+                        uv_array.wrapping_add(i1 << 3),
+                    );
+                    v_idx = v_idx.wrapping_add(2);
+                    i1 = i1.wrapping_add(1);
+                    c += 1;
+                    cols = m.r16(this + 0x20) as u32;
+                    if (c as i32) >= (cols as i32) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    m.w32(this + 0x2c, 1);
+}
+
+/// `cPS2GridMesh::vf4_1e6950` 0x1e6950(this, pos_array, norm_array): pack grid normals and positions into the
+/// back-buffer DMA packet and mark dirty (`+0x2c = 1`).
+pub fn ps2_grid_mesh_set_pos_norm(m: &mut Mem, this: u32, pos_array: u32, norm_array: u32) {
+    let strips = m.r32(this + 0x44) as i32;
+    let back_off = if m.r32(this + 0x28) < 1 { 4u32 } else { 0u32 };
+    if strips > 0 {
+        let mut cols = m.r16(this + 0x20) as u32;
+        for row in 0..strips {
+            let tbl = m.r32(this + 0x3c + back_off);
+            let entry = tbl.wrapping_add((row as u32) << 4);
+            let mut i0 = (row as u32).wrapping_mul(cols);
+            let mut i1 = i0.wrapping_add(cols);
+            let mut v_idx = 0u32;
+            if cols != 0 {
+                let mut c = 0u32;
+                loop {
+                    let s0 = i0.wrapping_mul(12);
+                    grid_mesh_pack_normal(m, m.r32(entry + 0xc), v_idx, norm_array.wrapping_add(s0));
+                    copies::vec3_pack_short(m, m.r32(entry + 4), v_idx, pos_array.wrapping_add(s0));
+                    i0 = i0.wrapping_add(1);
+                    let s1 = i1.wrapping_mul(12);
+                    grid_mesh_pack_normal(
+                        m,
+                        m.r32(entry + 0xc),
+                        v_idx.wrapping_add(1),
+                        norm_array.wrapping_add(s1),
+                    );
+                    copies::vec3_pack_short(
+                        m,
+                        m.r32(entry + 4),
+                        v_idx.wrapping_add(1),
+                        pos_array.wrapping_add(s1),
+                    );
+                    v_idx = v_idx.wrapping_add(2);
+                    i1 = i1.wrapping_add(1);
+                    c += 1;
+                    cols = m.r16(this + 0x20) as u32;
+                    if (c as i32) >= (cols as i32) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    m.w32(this + 0x2c, 1);
+}
+
+fn pack_all_grid_attrs(m: &mut Mem, this: u32, back_off: u32, pos_array: u32, norm_array: u32, uv_array: u32) {
+    let strips = m.r32(this + 0x44) as i32;
+    if strips <= 0 {
+        return;
+    }
+    let mut cols = m.r16(this + 0x20) as u32;
+    for row in 0..strips {
+        let tbl = m.r32(this + 0x3c + back_off);
+        let entry = tbl.wrapping_add((row as u32) << 4);
+        let mut i0 = (row as u32).wrapping_mul(cols);
+        let mut i1 = i0.wrapping_add(cols);
+        let mut v_idx = 0u32;
+        if cols != 0 {
+            let mut c = 0u32;
+            loop {
+                let s0 = i0.wrapping_mul(12);
+                grid_mesh_pack_uv(m, m.r32(entry + 8), v_idx, uv_array.wrapping_add(i0 << 3));
+                grid_mesh_pack_normal(m, m.r32(entry + 0xc), v_idx, norm_array.wrapping_add(s0));
+                copies::vec3_pack_short(m, m.r32(entry + 4), v_idx, pos_array.wrapping_add(s0));
+                i0 = i0.wrapping_add(1);
+                let s1 = i1.wrapping_mul(12);
+                grid_mesh_pack_uv(m, m.r32(entry + 8), v_idx.wrapping_add(1), uv_array.wrapping_add(i1 << 3));
+                grid_mesh_pack_normal(m, m.r32(entry + 0xc), v_idx.wrapping_add(1), norm_array.wrapping_add(s1));
+                copies::vec3_pack_short(m, m.r32(entry + 4), v_idx.wrapping_add(1), pos_array.wrapping_add(s1));
+                v_idx = v_idx.wrapping_add(2);
+                i1 = i1.wrapping_add(1);
+                c += 1;
+                cols = m.r16(this + 0x20) as u32;
+                if (c as i32) >= (cols as i32) {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/// `cPS2GridMesh::vf5_1e6ad8` 0x1e6ad8(this, pos_array, norm_array, uv_array): pack UVs, normals, and positions
+/// into the back buffer (initializing `+0x28 = 0` and running a second pass on offset `+4` when `+0x28 < 0`) and
+/// mark dirty (`+0x2c = 1`).
+pub fn ps2_grid_mesh_set_all(m: &mut Mem, this: u32, pos_array: u32, norm_array: u32, uv_array: u32) {
+    let mut cur = m.r32(this + 0x28) as i32;
+    let first_fill = if cur < 0 {
+        m.w32(this + 0x28, 0);
+        cur = 0;
+        true
+    } else {
+        false
+    };
+    let back_off = if (cur as u32) < 1 { 4u32 } else { 0u32 };
+    pack_all_grid_attrs(m, this, back_off, pos_array, norm_array, uv_array);
+    if first_fill {
+        pack_all_grid_attrs(m, this, 4, pos_array, norm_array, uv_array);
+    }
+    m.w32(this + 0x2c, 1);
+}
+
+/// `cPS2GridMesh::vf7_1e6e28` 0x1e6e28(this, mat_ptr, tex_id, light_ptr): stamp frame counter on mesh cache node,
+/// flip double-buffer index if dirty, update cached graphics matrices if `gfx+0x17d0 == 0`, set draw state mode 5,
+/// bind shader/texture via virtuals `+0x1e4`/`+0x1f4`, build the 0xf0-byte DMAcnt/DMAcall header packet, and
+/// submit via `PS2Render_Submit`.
+pub fn ps2_grid_mesh_draw(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    mat_ptr: u32,
+    tex_id: u32,
+    light_ptr: u32,
+) {
+    let mut gfx = m.r32(this + 0x4c);
+    let node = m.r32(this + 0x54);
+    m.w32(node + 0x10, m.r32(gfx + 0x6c4));
+    if m.r32(this + 0x2c) != 0 {
+        m.w32(this + 0x2c, 0);
+        m.w32(this + 0x28, m.r32(this + 0x28).wrapping_add(1) & 1);
+    }
+    if m.r32(gfx + 0x17d0) == 0 {
+        m.w32(gfx + 0x17d0, 1);
+        let cur_m = read_m4(m, m.r32(gfx + 0x3f4));
+        let m1770 = mul_m4(&read_m4(m, gfx + 0x1730), &cur_m);
+        write_m4(m, gfx + 0x1770, m1770);
+        let cur_m2 = read_m4(m, m.r32(gfx + 0x3f4));
+        write_m4(m, gfx + 0x490, cur_m2);
+        let m510 = mul_m4(&read_m4(m, gfx + 0x4d0), &cur_m2);
+        write_m4(m, gfx + 0x510, m510);
+        let m5b0 = mul_m4(&read_m4(m, gfx + 0x570), &cur_m2);
+        write_m4(m, gfx + 0x5b0, m5b0);
+        env.call(m, PS2DRAW_SELECT_MATRIX_SET, &[m.r32(gfx + 0x480)]);
+        env.call(m, PS2DRAW_SELECT_VIEWPORT, &[m.r32(gfx + 0x480), gfx + 0x610]);
+        gfx = m.r32(this + 0x4c);
+    }
+    let st = m.r32(gfx + 0x470);
+    if m.r8(st + 0x10) != 5 || m.r32(st) != 0 {
+        m.w8(st + 0x10, 5);
+        m.w32(st, 0);
+        m.w32(gfx + 0x474, 1);
+    }
+    call_gfx_vf(m, env, gfx, 0x1e0, &[3]);
+    let gfx2 = m.r32(this + 0x4c);
+    call_gfx_vf(m, env, gfx2, 0x1f0, &[tex_id, 0]);
+    let gfx3 = m.r32(this + 0x4c);
+    let p = m.r32(gfx3 + 0x680);
+    w64(m, p, 0x1000_000cu64);
+    w64(m, p + 8, 0);
+    w64(m, p + 0x10, 0);
+    w64(m, p + 0x18, 0xd817u64 << 47);
+    for i in 0..8u32 {
+        w64(m, p + 0x20 + i * 8, r64(m, mat_ptr + i * 8));
+    }
+    for i in 0..6u32 {
+        w64(m, p + 0x60 + i * 8, r64(m, light_ptr + i * 8));
+    }
+    for i in 0..8u32 {
+        w64(m, p + 0x90 + i * 8, r64(m, light_ptr + 0x40 + i * 8));
+    }
+    let buf_ptr = m.r32(this + 0x34 + (m.r32(this + 0x28) << 2));
+    m.w32(gfx3 + 0x680, p.wrapping_add(0xf0));
+    w64(m, p + 0xd0, ((buf_ptr as u64) << 32) | 0x5000_0000u64);
+    w64(m, p + 0xd8, 0);
+    env.call(m, PS2_RENDER_SUBMIT, &[gfx3, p, p.wrapping_add(0xe0), 0]);
 }

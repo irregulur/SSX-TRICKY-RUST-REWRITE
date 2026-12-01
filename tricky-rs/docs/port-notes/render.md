@@ -130,3 +130,35 @@ Proven (`SLUS_203.26` disassembly + runner):
   fields; `vf34` builds an axis-angle rotation via `Math_SinCos` and post-multiplies `*(this+0x3f4)`.
 - Checked bit-for-bit across all 12 functions in `tests/render_strippacket_tail.rs` (reducing `render`
   `not started` from 46 to 34).
+
+## `cPS2GridMesh` init, batch split, DMA/VIF packet build, attribute pack & draw (row G7x, `rendertail.rs`, checked: `tests/render_gridmesh_tail.rs`)
+
+Proven (`SLUS_203.26` disassembly + runner):
+
+- **Batch splitting (`PS2GridMesh_SplitBatches` `0x1e7298`)**: partitions `strips` into VU1 batches fitting
+  under `0xde` quadwords (batch 0 header costs 12 qw, subsequent batches cost 1 qw, each strip costs
+  `strip_verts * 3 + 1` qw), storing `(qwc, strip_count, vert_count)` triples at `+4/+8/+c` (stride 12) and
+  batch count at `+0x1c`. Sums DMA packet quadwords at `+0x30` (`1 + sum(q1+q2+q3+q4+1) + 2`) and returns
+  `*(this+0x30) << 4`.
+- **DMA/VIF packet builder (`PS2GridMesh_BuildPacket` `0x1e74e8`)**: zero-fills `pkt_buf`, writes the DMAcnt
+  header (`(total_qwc - 3) | 0x1000_0000`), emits per-batch `STCYCL(1,1)` + VU1 header UNPACK (`0x6c02_8000 |
+  base_vu`, GIFtag `0x302e_4000_0000_0000 | 0x8000 | vc`, `REGS = 0x412`), strip-length pairs (`(strip_verts &
+  0xff) * 3, 0`), UV (`0x7500_8000` with `STROW` `0x1000`), normal (`0x7900_8000` with `STROW` `0x8000`), and
+  position (`0x7900_8000`) UNPACK blocks, `MSCAL` (`0x130 >> 3` for batch 0, `0x1e0 >> 3` otherwise), populates
+  16-byte strip-pointer entries `(strip_verts, pos_ptr, uv_ptr, norm_ptr)` at `strip_tbl`, and terminates with
+  `DMAret` (`0x6000_0001`) + `STCYCL(1,1)`.
+- **Init (`PS2GridMesh_Init` `0x1e64d8`)**: sets `cPS2GridMesh` vtable (`0x3293f0`), splits batches for
+  `rows - 1` strips of `cols * 2` vertices, allocates `2 * pkt_bytes + strips * 32` bytes via `MemPool_Alloc`
+  (when `flags & 0x4000_0000`) or `EAMem_Alloc` (`"GridMeshBuf"` `0x3935b8`), fills with `0` (`flags < 0`) or
+  `0xdeadc0ed`, builds both double-buffered packets/strip tables, and sets `+0x2c = 0`, `+0x28 = -1`.
+- **Attribute packing virtuals (`vf2_1e66e8`, `vf3_1e6820`, `vf4_1e6950`, `vf5_1e6ad8`)**: select the back
+  buffer (`+0x28 < 1 ? 4 : 0`), interleave rows `r` and `r+1` across `cols` vertices via `Vec3_PackShort`
+  (`0x1e7da0`), `GridMesh_PackUV` (`0x1e7cf8`), and `GridMesh_PackNormal` (`0x1e7d38`), and set dirty `+0x2c = 1`
+  (`vf5_1e6ad8` resets `+0x28 = 0` and runs a second pass on offset `+4` when `+0x28 < 0`).
+- **Draw virtual (`cPS2GridMesh::vf7_1e6e28`)**: stamps `*(gfx+0x6c4)` on `node+0x10`, flips `+0x28` if dirty,
+  recomputes cached matrices (`+0x1770`, `+0x490`, `+0x510`, `+0x5b0`) and selects matrix set / viewport when
+  `gfx+0x17d0 == 0`, switches draw state to mode 5, calls `gfx` virtuals `+0x1e4` (shader 3) and `+0x1f4`
+  (`tex_id, 0`), builds the `0xf0`-byte `DMAcnt` + `DMAcall` header packet with material + light data, and
+  submits via `PS2Render_Submit`.
+- Checked bit-for-bit across all 8 functions in `tests/render_gridmesh_tail.rs` (reducing `render` `not started`
+  from 34 to 26).
