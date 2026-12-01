@@ -771,14 +771,14 @@ impl Rider {
     }
 
     /// One tick on the snow: `GroundMotion_Update` 0x10a0d8 (`crate::ground_motion::update`). `boost_level` is
-    /// rider+0x130. Returns true when the rider left the snow (`Boarder_TakeOff` ran). The port's position, velocity,
-    /// yaw, normal, height, surface, switch and steer are written back.
-    pub fn ground_tick(&mut self, world: &CollisionWorld, dt: f32, boost_level: f32) -> bool {
+    /// rider+0x130. Returns the take-off when the rider left the snow (`Boarder_TakeOff` ran). The port's position,
+    /// velocity, yaw, normal, height, surface, switch and steer are written back.
+    pub fn ground_tick(&mut self, world: &CollisionWorld, dt: f32, boost_level: f32) -> Option<TakeOff> {
         let mut g = self.ground_input(dt, boost_level);
         let state_in = g.state;
         let st = &self.stats;
         let jump_stat = st.bytes[stats::JUMP];
-        let mut env = GroundEnv { r: self, world, left: false, jump_stat };
+        let mut env = GroundEnv { r: self, world, left: None, jump_stat };
         gm::update(&mut g, &SURFACE_TABLE, &mut env);
         let left = env.left;
 
@@ -1347,12 +1347,22 @@ pub(super) fn air_instance_collisions(
     body
 }
 
+/// What `Boarder_TakeOff` 0x128470 did, for the port to go on with in the air.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TakeOff {
+    /// it left from the jump state 0xa (`cJumpControl`, the crouch being let out): `Takeoff_SetSpinRates` 0x126e30
+    /// follows and the state is 0x10; otherwise the state is 0xd (natural air)
+    pub jump: bool,
+    /// `Jump_ApplyImpulse` 0x1284e0's steep lip, which it hands to `Score_StartTrickChain` 0x156618
+    pub steep: bool,
+}
+
 /// What the ground tick calls, answered by the port.
 struct GroundEnv<'a> {
     r: &'a mut Rider,
     world: &'a CollisionWorld,
     /// `Boarder_TakeOff` ran
-    left: bool,
+    left: Option<TakeOff>,
     /// the jump stat byte (stats+0x17)
     jump_stat: u8,
 }
@@ -1466,12 +1476,16 @@ impl gm::Env for GroundEnv<'_> {
         })
     }
 
-    /// `Boarder_TakeOff` 0x128470 (`crate::orient::take_off`).
+    /// `Boarder_TakeOff` 0x128470 (`crate::orient::take_off`): the crouch +0x1c8 is `Rider::jump_c` (the jump
+    /// state's kept crouch), +0x208 the crouch record; out of any other state +0x1c8 := +0x208 first, so the impulse
+    /// has no strength and only a steep lip changes the velocity.
     fn take_off(&mut self, g: &mut gm::Rider) {
-        self.left = true;
-        let mut tr = TakeOffRider { state: g.state, crouch: g.crouch, x208: g.crouch };
-        let mut glue = TakeOffGlue { g, jump_stat: self.jump_stat };
+        let mut tr = TakeOffRider { state: g.state, crouch: self.r.jump_c, x208: g.crouch };
+        let mut glue = TakeOffGlue { g, jump_stat: self.jump_stat, steep: false };
         orient::take_off(&mut tr, &mut glue);
+        let steep = glue.steep;
+        self.r.jump_c = tr.crouch;
+        self.left = Some(TakeOff { jump: tr.state == 0xa, steep });
     }
 
     /// `cPlayer::vf11` 0x1532c0: `cBoarder::EmitBrakeSpray` 0x11a798 (`crash_spray`) and `Rumble_Impact` 0x150a80
@@ -1537,6 +1551,8 @@ impl gm::Env for GroundEnv<'_> {
 struct TakeOffGlue<'a> {
     g: &'a mut gm::Rider,
     jump_stat: u8,
+    /// the steep-lip flag `Jump_ApplyImpulse` returned
+    steep: bool,
 }
 
 impl TakeOffEnv for TakeOffGlue<'_> {
@@ -1555,10 +1571,13 @@ impl TakeOffEnv for TakeOffGlue<'_> {
             normal: self.g.p.normal,
             forward: self.g.p.plane_fwd,
         };
-        self.g.vel = jump::jump_impulse(min, &js).0;
+        let (vel, steep) = jump::jump_impulse(min, &js);
+        self.g.vel = vel;
+        self.steep = steep;
     }
 
-    /// Not reached from here (state 0xa, the jump control, is the port's own jump).
+    /// `Takeoff_SetSpinRates` 0x126e30 (out of the jump state 0xa): the port's `spin_enter_game` after the tick, with
+    /// the score chain `Jump_ApplyImpulse` starts (`TakeOff`).
     fn takeoff_spin_rates(&mut self, _r: &mut TakeOffRider) {}
 
     /// STANDIN: nothing, for `Boarder_SetState` 0x11f608's body (row G18).
@@ -1789,4 +1808,92 @@ pub(super) fn accumulate_impact(impact: &mut f32, last: &mut V4, n: V4) {
     let d = dot(n, *last);
     *impact += if 0.0 < d { 1.0 - d } else { 1.0 };
     *last = n;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rails::Rails;
+    use crate::rider::control_tick::{CRUISE, JUMP, NATURAL_AIR, PREWIND, SPIN};
+    use crate::rider::Input;
+
+    /// A rider on the snow (motion 2) whose next ground tick finds no ground: `Boarder_TakeOff` runs in it.
+    fn at_the_edge(ctl: u32, jump_c: f32, crouch: f32) -> Rider {
+        let x = gm::Rider {
+            p: probe::Rider {
+                pos: [0.0, 0.0, 5000.0, 1.0],
+                fwd: [0.0, 1.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0, 0.0],
+                plane_fwd: [0.0, 1.0, 0.0, 0.0],
+                side: [1.0, 0.0, 0.0, 0.0],
+                ..Default::default()
+            },
+            vel: [0.0, 1200.0, -100.0, 0.0],
+            up: [0.0, 0.0, 1.0, 0.0],
+            board_up: [0.0, 0.0, 1.0, 0.0],
+            quat: [1.0, 0.0, 0.0, 0.0],
+            board_side: [1.0, 0.0, 0.0, 0.0],
+            yaw: HALF_PI,
+            timescale: 1.0,
+            ..Default::default()
+        };
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.grounded = true;
+        r.set_motion(2);
+        r.pos = to_port(x.p.pos, 0.01);
+        r.vel = to_port(x.vel, 0.01);
+        r.yaw = wrap(x.yaw - HALF_PI);
+        r.gm = Some(GroundCache { g: x, pos: r.pos, vel: r.vel, yaw: r.yaw });
+        r.att = None;
+        r.ctl = ctl;
+        r.jump_c = jump_c;
+        r.crouch_v = crouch;
+        r
+    }
+
+    /// `Boarder_TakeOff` 0x128470: out of the jump state 0xa the kept crouch +0x1c8 less the crouch +0x208 still held
+    /// jumps (`Jump_ApplyImpulse` with min 0) and the spin state follows; out of any other, +0x1c8 := +0x208 and the
+    /// impulse has no strength (natural air). Riding off with the jump button held and letting go in the air does
+    /// not jump (the port's own late jump, row G20c3i, is gone).
+    #[test]
+    fn take_off_jumps_only_out_of_the_jump_state() {
+        let world = CollisionWorld::default();
+        let mut plain = at_the_edge(CRUISE, 0.8, 0.3);
+        let off = plain.ground_tick(&world, 1.0 / 60.0, 0.0).expect("off the snow");
+        assert_eq!(off, TakeOff { jump: false, steep: false });
+        assert_eq!(plain.jump_c, 0.3, "+0x1c8 := +0x208");
+        let g = plain.gm.as_ref().unwrap().g;
+
+        let mut jumping = at_the_edge(JUMP, 0.8, 0.3);
+        let off = jumping.ground_tick(&world, 1.0 / 60.0, 0.0).expect("off the snow");
+        assert_eq!(off, TakeOff { jump: true, steep: false });
+        assert_eq!(jumping.jump_c, 0.8, "the jump state keeps +0x1c8");
+        let js = JumpState {
+            crouch: 0.8,
+            x208: 0.3,
+            vel: g.vel,
+            jump_stat: jumping.stats.bytes[stats::JUMP],
+            motion: 0,
+            up: g.board_up,
+            normal: g.p.normal,
+            forward: g.p.plane_fwd,
+        };
+        let want = jump::jump_impulse(0.0, &js).0;
+        assert_ne!(want, g.vel);
+        assert_eq!(jumping.gm.as_ref().unwrap().g.vel, want, "Jump_ApplyImpulse(0) on the crouch 0.8 - 0.3");
+
+        // through the motion: the jump state leaves into the spin state, any other into natural air (crouched past
+        // half, so `NaturalAirControl_Update` does not go on to the spin state on its own)
+        let rails = Rails::default();
+        let mut r = at_the_edge(JUMP, 0.9, 0.6);
+        r.step(&world, &rails, Input::default(), 1.0 / 60.0);
+        assert!(!r.grounded && r.ctl == SPIN && r.spin_st.is_some(), "ctl {:#x}", r.ctl);
+
+        let mut r = at_the_edge(PREWIND, 0.0, 0.6);
+        r.step(&world, &rails, Input { jump: true, ..Input::default() }, 1.0 / 60.0);
+        assert!(!r.grounded && r.ctl == NATURAL_AIR, "ctl {:#x}", r.ctl);
+        let up = r.vel.y;
+        r.step(&world, &rails, Input::default(), 1.0 / 60.0);
+        assert!(r.ctl == NATURAL_AIR && r.vel.y <= up, "no jump in the air: ctl {:#x}, {} -> {}", r.ctl, up, r.vel.y);
+    }
 }

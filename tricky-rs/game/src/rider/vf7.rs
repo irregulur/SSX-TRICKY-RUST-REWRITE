@@ -87,7 +87,7 @@ impl TickEnv for Glue<'_> {
     /// `Instance_OnPlayerContact` -> `TriggerScript_ExecOp` 0x13c3b4, row E1b2g7d3b4h2b)
     fn update_motion(&mut self, t: &mut TickRider) {
         self.with(t, |g| {
-            g.r.motion_update(g.world, g.rails, g.ctl_input, g.dt);
+            g.r.motion_update(g.world, g.rails, g.dt);
             g.r.apply_script_reset(g.world);
         });
     }

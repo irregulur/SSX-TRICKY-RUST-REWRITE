@@ -363,7 +363,7 @@ fn the_take_off_attitude_is_kept_through_the_air() {
             continue;
         };
         // the port's tick: off the snow, `Boarder_TakeOff` ran, the port's take-off keeps the attitude
-        assert!(r.ground_tick(&world, DT, 0.0), "case {cases}: the tick left the snow");
+        assert!(r.ground_tick(&world, DT, 0.0).is_some(), "case {cases}: the tick left the snow");
         r.take_off();
         let kept = r.att.as_ref().map(|(o, _)| attitude_words(o.q, o.fwd, o.side, o.up, o.yaw));
         assert_eq!(kept.as_ref(), Some(&game), "case {cases}: the attitude the take-off tick left");
@@ -400,7 +400,7 @@ fn the_rebuild_was_not_the_originals_and_a_spin_is_not_kept() {
         let mut r = riding(x);
         let g_in = r.clone().ground_input(DT, 0.0);
         let Ok((game, ..)) = ground.tick(&g_in) else { continue };
-        assert!(r.ground_tick(&world, DT, 0.0));
+        assert!(r.ground_tick(&world, DT, 0.0).is_some());
         r.take_off();
         // the rebuild: no kept attitude
         let mut rebuilt = r.clone();

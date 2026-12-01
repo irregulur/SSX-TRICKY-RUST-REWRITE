@@ -607,14 +607,7 @@ impl Rider {
             GATE2BASE => {}
             // `BumpControl_Enter` 0x104190, `CruiseControl_Enter` 0x102fb0, `PrewindControl_Enter` 0x105070 through
             // `states::run_routine` (checked)
-            BUMP | PREWIND => self.run_state_routine(s, true, old),
-            CRUISE => {
-                self.run_state_routine(s, true, old);
-                // STANDIN: the game keeps +0x1c8 (only `Jump_ApplyImpulse` 0x1284e0 and the gate's launch read it);
-                // cleared for the port's own late jump in the air (`Rider::air_motion_update`), which reads it and
-                // would jump with the gate's launch speed after the start (row G20c3i)
-                self.jump_c = 0.0;
-            }
+            BUMP | CRUISE | PREWIND => self.run_state_routine(s, true, old),
             // `NaturalAirControl_Enter` 0x1000b8 (the brake record's rate 4, target 0; the state's +8 the steer)
             NATURAL_AIR => {
                 self.records_from_port();
@@ -1206,7 +1199,7 @@ impl Rider {
             self.set_control(s);
         }
         self.port_from_records();
-        // (the port's crouch kept for the jump: its prewind pose and the air's late release read it)
+        // (the port's crouch kept for the jump: the app's prewind pose reads it)
         self.charge = if self.ctl == PREWIND { self.crouch_v } else { 0.0 };
         if jumped {
             // `Takeoff_SetSpinRates` clears the wind-ups once their rates are taken (`Rider::take_off` keeps them)

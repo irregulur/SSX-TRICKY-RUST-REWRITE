@@ -2557,3 +2557,26 @@ Proven (read from the code, `states::run_routine` checked on the runner):
   the stance for the rail kind, which the port's rail enter does not do through the routine.
 - Test: `control_enters_write_the_games_records` (`rider/control_tick.rs`); it fails with the enters or the +0x1f0
   write-back taken out.
+
+## G20c3i: no late jump; the take-off's jump out of the jump state (irregulur/lynx, 2026-12-01)
+
+Proven (disassembly of `Boarder_TakeOff` 0x128470 and `Jump_ApplyImpulse` 0x1284e0):
+- The game has no jump in the air. Leaving the snow in the ground motion runs `Boarder_TakeOff`: `Boarder_SetMotion`(1),
+  then on the control state +0x428: out of the jump state 0xa (`cJumpControl`, the crouch being let out after the
+  button came up) `Jump_ApplyImpulse`(min 0) on the kept crouch +0x1c8 less the crouch +0x208 still held, then tail
+  call `Takeoff_SetSpinRates` 0x126e30 (state 0x10); out of any other state +0x1c8 := +0x208 (0x1284c4), so the
+  impulse has no strength (only a steep lip changes the velocity), then `Boarder_SetState`(0xd).
+- Every path of `Jump_ApplyImpulse` ends in `Score_StartTrickChain` 0x156618 (0x1289d8) and `Boarder_AddMeter`
+  0x11b018: a ride off an edge starts a chain too (scoring.md said it did not; fixed).
+
+Port: `GroundEnv::take_off` hands `orient::take_off` +0x1c8 = `Rider::jump_c` and +0x208 = the crouch record, writes
++0x1c8 back, and returns `TakeOff { jump, steep }` from `Rider::ground_tick` (was a bool). `motion_update` then runs
+the port's take-off, `begin_chain(0, steep)`, the air enter, and out of 0xa `SPIN` with `spin_enter_game` (the
+wind-up records cleared), else `NATURAL_AIR`. Removed: the port's own late jump in `air_motion_update` (a jump fired
+when the button came up within 0.15 s of leaving the snow, from `charge` or `jump_c`), its `release_windup`, the
+natural air's `charge` write, and the cruise enter's STANDIN `jump_c = 0` (the game keeps +0x1c8; nothing reads it
+until the next take-off or jump writes it). `charge` stays for the app's prewind pose only.
+Test: `take_off_jumps_only_out_of_the_jump_state` (`rider/ground_tick.rs`): the impulse against `jump::jump_impulse`
+(checked), +0x1c8 kept or set, the states after, no jump on letting go in the air; it fails with the old crouch
+(+0x1c8 = +0x208 always) or without the spin-state branch.
+

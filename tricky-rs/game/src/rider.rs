@@ -1753,15 +1753,6 @@ impl Rider {
         slew(&mut self.wind, input.wind.unwrap_or(input.steer));
         slew(&mut self.wind_flip, input.flip);
     }
-    /// Letting go of the jump button: tiny wind-ups count for nothing, and a wind-up that is
-    /// nearly all spin or all flip is made pure.
-    pub fn release_windup(&mut self) {
-        if self.wind.abs() < 0.2 { self.wind = 0.0; }
-        if self.wind_flip.abs() < 0.2 { self.wind_flip = 0.0; }
-        let a = self.wind_flip.abs().atan2(self.wind.abs());
-        if a > 1.3962 { self.wind = 0.0; } else if a < 0.17457 { self.wind_flip = 0.0; }
-    }
-
     /// The trick row the held shoulder buttons select, if any.
     pub fn grab_row(&self) -> Option<&'static crate::trickdata::Row> { (self.grab as usize).checked_sub(1).and_then(|i| self.data.rows.get(i)) }
 
@@ -1918,21 +1909,29 @@ impl Rider {
     /// `Boarder_UpdateMotion` 0x11c770: dispatches on `rider+0x424` (`self.motion`):
     /// 1 `AirMotion_Update` 0x108378, 2 `GroundMotion_Update` 0x10a0d8, 3 `RailSlideMotion_Update` 0x10b0d0,
     /// 4 stationary/reset (0x10afe0), 5 `WipeoutMotion_Update` 0x10c2f0, 6 `GetUpMotion_Update` 0x1102c8.
-    pub(super) fn motion_update(&mut self, world: &CollisionWorld, rails: &Rails, input: Input, dt: f32) {
+    pub(super) fn motion_update(&mut self, world: &CollisionWorld, rails: &Rails, dt: f32) {
         match self.motion {
-            1 => self.air_motion_update(world, rails, input, dt),
+            1 => self.air_motion_update(world, rails, dt),
             2 => {
                 let lvl = if self.speed_timer > 0.0 { 1.0 } else { self.boost_lvl };
                 self.boosting = 0.0 < lvl;
-                let left = self.ground_tick(world, dt, lvl);
-                if left {
-                    // off the snow (`Boarder_TakeOff` ran inside the tick): `AirMotion_Enter` then `NATURAL_AIR` (0xd)
-                    let c = self.charge;
+                if let Some(off) = self.ground_tick(world, dt, lvl) {
+                    // off the snow (`Boarder_TakeOff` 0x128470 ran inside the tick, with `Jump_ApplyImpulse`):
+                    // `AirMotion_Enter`, the chain `Jump_ApplyImpulse` starts (`Score_StartTrickChain` 0x1289d8), then
+                    // out of the jump state 0xa `Takeoff_SetSpinRates` (state 0x10), out of any other `NATURAL_AIR` 0xd
                     let kind = (self.ctl == control_tick::NATURAL_AIR) as u32;
                     self.take_off();
+                    self.begin_chain(0, off.steep);
                     self.air_enter(world, kind);
-                    self.set_control(control_tick::NATURAL_AIR);
-                    self.charge = c;
+                    if off.jump {
+                        self.set_control(control_tick::SPIN);
+                        self.spin_enter_game();
+                        // `Takeoff_SetSpinRates` clears the wind-ups once their rates are taken
+                        self.rec.spin = [0.0; 3];
+                        self.rec.flip = [0.0; 3];
+                    } else {
+                        self.set_control(control_tick::NATURAL_AIR);
+                    }
                 } else if self.grounded && self.crashed <= 0.0 && self.rail.is_none() {
                     // surface 6 (bounce / unskiable) and 10 (wall) put the rider down
                     match self.surface {
@@ -1954,7 +1953,7 @@ impl Rider {
 
     /// `AirMotion_Update` 0x108378: RK4 integration, `AirPredict_Tick` 0x123ec8, down ray & landing (row E8r),
     /// `Rail_TryCapture` (0x1089f0), and air walls (`Boarder_InstanceCollisions` 0x1089f8 + wall ray 0x108a2c).
-    fn air_motion_update(&mut self, world: &CollisionWorld, rails: &Rails, input: Input, dt: f32) {
+    fn air_motion_update(&mut self, world: &CollisionWorld, rails: &Rails, dt: f32) {
         self.boost_lvl = 0.0;
         self.boosting = false;
         // Board frame (`rider+0x4aa0`, with position at pivot bone `frame_where`) as `Boarder_UpdatePose` left it
@@ -1989,25 +1988,9 @@ impl Rider {
                 self.air_surface_ticks = 0x8000_0001u32 as i32;
             }
         }
-        let mut jumped = false;
-        if !input.jump && self.air_time < 0.15 && (self.charge > 0.0 || self.jump_c > 0.0) {
-            let c = if self.jump_c > 0.0 { self.jump_c } else { self.charge };
-            if self.jump_c <= 0.0 { self.release_windup(); }
-            let n = self.normal;
-            let f = self.forward();
-            let steep = self.apply_jump(c, n, f, self.board_up(), false);
-            self.jump_c = 0.0;
-            self.jump_delay = 0.0;
-            self.take_off();
-            self.begin_chain(0, steep);
-            self.air_enter(world, 0);
-            self.set_control(control_tick::SPIN);
-            self.spin_enter_game();
-            jumped = true;
-        }
         // `AirMotion_Update` 0x108378 order (rows E8o, E8r): integration -> down ray & probe (landing) -> rail capture -> air walls
         let s = self.vel.length();
-        if !jumped {
+        {
             if world.course.is_some() {
                 if let Some(hit) = self.course_landing(world, pre_frame, bone, &mut gp, gv) {
                     p = ground_tick::port_dir(gp) * 0.01;
@@ -2062,7 +2045,7 @@ impl Rider {
         }
         // `Rail_TryCapture` 0x125cb8 (call at 0x1089f0) before air walls (row E8o)
         let game_capture = match &world.course {
-            Some(course) if !self.grounded && self.crashed <= 0.0 && !jumped => {
+            Some(course) if !self.grounded && self.crashed <= 0.0 => {
                 let f = self.board_bone_frame();
                 let ci = ground_tick::CaptureIn { vel: ground_tick::to_game(self.vel, 100.0, 0.0), board_pos: f[3], frame: [f[0], f[1], f[2]], blend: self.rail_blend };
                 let gated = self.capture_gated();
@@ -2105,7 +2088,7 @@ impl Rider {
                 self.rail_halves = 0;
             }
         }
-        if game_capture.is_none() && !self.grounded && self.crashed <= 0.0 && !jumped && self.rail_cooldown <= 0.0 && self.air_time > 0.08 && self.vel.y < 2.5 && !self.capture_gated() {
+        if game_capture.is_none() && !self.grounded && self.crashed <= 0.0 && self.rail_cooldown <= 0.0 && self.air_time > 0.08 && self.vel.y < 2.5 && !self.capture_gated() {
             if let Some((ri, d, _)) = rails.nearest(self.pos, RAIL_REACH) {
                 let (rp, tan) = rails.0[ri].at(d);
                 let along = self.vel.dot(tan);
@@ -2227,7 +2210,6 @@ impl Rider {
                     self.request_reset(flag);
                     return;
                 }
-                if ctl_input.jump { self.charge = self.crouch_v; }
             }
             control_tick::SPIN => {
                 if self.spin_st.is_some() {
@@ -2248,7 +2230,6 @@ impl Rider {
                     self.sc.update_spin((-(self.spin - self.spin_base) * m * 57.295776) as i32);
                     self.sc.update_flip(((self.flip - self.flip_base) * 57.295776) as i32);
                 }
-                if ctl_input.jump { self.charge = self.crouch_v; }
             }
             _ => {}
         }

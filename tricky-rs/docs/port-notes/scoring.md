@@ -70,7 +70,9 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
 ## Who calls the score functions (board row G2d; wired in `Rider`, `tricky-rs/game/src/rider.rs`)
 
 - `Jump_ApplyImpulse` 0x1284e0: `Score_StartTrickChain`(stance ≠ stats+0x40, rider+0x1dc, steep lip, 0) and the
-  share to `Boarder_AddMeter`. Riding off an edge starts no chain (no air-time count).
+  share to `Boarder_AddMeter`. Every path of it ends there (0x1289b8..0x1289e4), so riding off an edge
+  (`Boarder_TakeOff` 0x128470, `Jump_ApplyImpulse` with min 0) starts a chain too (row G20c3i; this line said it did
+  not).
 - `SpinState_Update` 0x100908 each tick: `Score_UpdateSpin`(rider+0x1d0 in degrees, negated for stats+0x40),
   `Score_UpdateFlip`(rider+0x1d4 in degrees).
 - `SpinState_UpdateTrickClips` 0x1272e8 (ported 1:1 as `spin::update_trick_clips`, F4b3d2): `Score_StartGrab`(clip)
