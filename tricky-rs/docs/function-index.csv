@@ -6629,18 +6629,18 @@ address,size,name,system,status
 0x2daa20,188,Vu0_RestoreRegs,lib-snd,not started
 0x2daae0,168,SND_SaveScratchpad,lib-snd,not started
 0x2dab88,176,SND_RestoreScratchpad,lib-snd,not started
-0x2dac38,120,SND_IopRpc,lib-snd,not started
-0x2dacb0,48,SoftVoice_OnEnd,lib-snd,not started
-0x2dace0,120,SND_GetVoiceRange,lib-snd,not started
-0x2dad58,400,SND_SetDefaultConfig,lib-snd,not started
-0x2daee8,1228,SND_ApplyConfig,lib-snd,not started
-0x2db3b8,724,SndVoice_ReapFinished,lib-snd,not started
-0x2db690,96,SND_OnIopReply,lib-snd,not started
-0x2db6f0,68,Str_Cat,lib-snd,not started
-0x2db738,896,SndIop_BuildSharedBlock,lib-snd,not started
-0x2dbab8,344,SND_MixThread,lib-snd,not started
-0x2dbc10,1500,SND_LoadIopDriver,lib-snd,not started
-0x2dc1f0,324,SND_StopDriver,lib-snd,not started
+0x2dac38,120,SND_IopRpc,lib-snd,checked
+0x2dacb0,48,SoftVoice_OnEnd,lib-snd,checked
+0x2dace0,120,SND_GetVoiceRange,lib-snd,checked
+0x2dad58,400,SND_SetDefaultConfig,lib-snd,checked
+0x2daee8,1228,SND_ApplyConfig,lib-snd,checked
+0x2db3b8,724,SndVoice_ReapFinished,lib-snd,checked
+0x2db690,96,SND_OnIopReply,lib-snd,checked
+0x2db6f0,68,Str_Cat,lib-snd,checked
+0x2db738,896,SndIop_BuildSharedBlock,lib-snd,checked
+0x2dbab8,344,SND_MixThread,lib-snd,checked
+0x2dbc10,1500,SND_LoadIopDriver,lib-snd,checked
+0x2dc1f0,324,SND_StopDriver,lib-snd,checked
 0x2dc338,8,SND_NoOpHook,lib-snd,checked
 0x2dc340,420,SndVoice_StopChannels,lib-snd,checked
 0x2dc4e8,520,SndVoice_UpdatePitch,lib-snd,checked
@@ -6659,13 +6659,13 @@ address,size,name,system,status
 0x2dd278,268,SndFxBus_Apply,lib-snd,checked
 0x2dd388,100,SndFxBus_Configure,lib-snd,checked
 0x2dd3f0,24,SndIop_SetFxLevel,lib-snd,checked
-0x2dd408,344,SndPan_ApplyQuadrantSigns,lib-snd,not started
-0x2dd560,1068,SndVoice_UpdatePan,lib-snd,not started
-0x2dd990,56,SndLayer_SetSampleAddr,lib-snd,not started
-0x2dd9c8,1024,SndVoice_Start,lib-snd,not started
+0x2dd408,344,SndPan_ApplyQuadrantSigns,lib-snd,checked
+0x2dd560,1068,SndVoice_UpdatePan,lib-snd,checked
+0x2dd990,56,SndLayer_SetSampleAddr,lib-snd,checked
+0x2dd9c8,1024,SndVoice_Start,lib-snd,checked
 0x2dddc8,28,SND_Upload,lib-snd,checked
 0x2ddde8,28,SND_IsUploadDone,lib-snd,checked
-0x2dde08,172,SndVoice_GetPosition,lib-snd,not started
+0x2dde08,172,SndVoice_GetPosition,lib-snd,checked
 0x2ddeb8,464,SndXfer_StartNext,lib-snd,checked
 0x2de088,124,SndXfer_Kick,lib-snd,checked
 0x2de108,336,SndXfer_Queue,lib-snd,checked

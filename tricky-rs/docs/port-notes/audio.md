@@ -2294,3 +2294,32 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   and `0x10` (soft reverb setup/free gated by `gSnd+0x37`) inside `SND_Lock`/`SND_Unlock`.
 - Checked bit-for-bit across all 18 functions in `tests/libsnd_voice_tail.rs` (reducing `lib-snd` and total
   `not started` from 145 to **127**).
+
+## `lib-snd` IOP driver, config, voice reaper & voice pan/start/pos (row G10z4, `libsnd_iop.rs`, checked: `tests/libsnd_iop_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Pan, start & position (`SndPan_ApplyQuadrantSigns` `0x2dd408`, `SndVoice_UpdatePan` `0x2dd560`,
+  `SndLayer_SetSampleAddr` `0x2dd990`, `SndVoice_Start` `0x2dd9c8`, `SndVoice_GetPosition` `0x2dde08`)**:
+  `UpdatePan` handles mono (`0x6000` L/R, zeroing LFE channel 5), single-channel (Dolby Surround phase flip via
+  `ApplyQuadrantSigns` + `pan_row+0x10/+0x12` history, or 5.1 SPU rear lookup at `angle - 0x8000`), and
+  multi-channel mixing tables (`0x358bc8/be0/bf8/c10/c20`) before calling `SndVoice_UpdateVolume`. `Start`
+  dispatches SPU (`& 8`, sequence high bits `+0x0080_0000` at `gSndIop+0xad8`, mirroring `hw+0x18` when
+  `gSnd+0x3d == 2`, stereo ch1 offset `(len << 4) / 28`), IOP (`& 0x100`), and soft voices (calling
+  `SoftVoice_Start`, then updating via `first_hw = *(i16*)(vrec+4)`, then `SoftVoice_SetPlaying`).
+- **Config & voice reaper (`SND_IopRpc` `0x2dac38`, `SoftVoice_OnEnd` `0x2dacb0`, `SND_GetVoiceRange` `0x2dace0`,
+  `SND_SetDefaultConfig` `0x2dad58`, `SND_ApplyConfig` `0x2daee8`, `SndVoice_ReapFinished` `0x2db3b8`,
+  `SND_OnIopReply` `0x2db690`, `Str_Cat` `0x2db6f0`)**: `ApplyConfig` clamps `soft_sr`/`iop_sr` to
+  `{24000, 36000, 48000}`, enforces DTS (`& 2` -> `spu=24, ch=4`) and stereo (`& 1` -> `ch <= 2`) rules, aligns
+  user scratchpad buffer up to 16B, and re-pans active voices (`vrec+0x65 == 1 && vrec+0x28 < 0`) on live
+  channel-mode change. `ReapFinished` releases SPU (`pos == 0`) and IOP (`pos == -1`) voices once `tick > start+5`.
+- **Shared IOP block & driver lifecycle (`SndIop_BuildSharedBlock` `0x2db738`, `SND_MixThread` `0x2dbab8`,
+  `SND_LoadIopDriver` `0x2dbc10`, `SND_StopDriver` `0x2dc1f0`)**: `BuildSharedBlock` lays out typed sections
+  `0..7` in the uncached `0x2035_5f80` (`0x2c00`B) block (`+0x154` shared voice block padded to 16B, optional
+  reverb section 2, PCM channel buffers at `+0xadc`, FX-bus config `+0xb1c`, optional DTS 0x800B output `+0xb10`,
+  and SIF DMA descriptor at `+0xb20..+0xb2c`). `MixThread` waits on `gSndIop+0xac8`, runs ticks/reaper/`SoftMix_Mix`,
+  optionally encodes DTS (with VU0/scratchpad save/restore) or copies mono L->R, flushes cache, and kicks SIF DMA.
+  `LoadIopDriver` allocates SPU/DTS/ring buffers, loads `libsd.irx`/`snddrv.irx` (with `host0:` fallbacks), spawns
+  `SND_MixThread` (priority 6, stack `0x353f60`), binds RPC `0x00534e44`, and sends init RPC `0x00072300`.
+- Checked bit-for-bit across all 17 functions in `tests/libsnd_iop_tail.rs` (clearing all `lib-snd` `not started`
+  functions `>= 0x2dac38`; reducing `lib-snd` and total `not started` from 127 to **110**).

@@ -284,3 +284,4 @@ pub mod libsnd_softmix;
 pub mod libsnd_streamvoice;
 pub mod libsnd_xfer;
 pub mod libsnd_voice;
+pub mod libsnd_iop;
