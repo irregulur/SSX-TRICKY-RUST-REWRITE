@@ -6663,25 +6663,25 @@ address,size,name,system,status
 0x2dd560,1068,SndVoice_UpdatePan,lib-snd,not started
 0x2dd990,56,SndLayer_SetSampleAddr,lib-snd,not started
 0x2dd9c8,1024,SndVoice_Start,lib-snd,not started
-0x2dddc8,28,SND_Upload,lib-snd,not started
-0x2ddde8,28,SND_IsUploadDone,lib-snd,not started
+0x2dddc8,28,SND_Upload,lib-snd,checked
+0x2ddde8,28,SND_IsUploadDone,lib-snd,checked
 0x2dde08,172,SndVoice_GetPosition,lib-snd,not started
-0x2ddeb8,464,SndXfer_StartNext,lib-snd,not started
-0x2de088,124,SndXfer_Kick,lib-snd,not started
-0x2de108,336,SndXfer_Queue,lib-snd,not started
-0x2de258,268,SndXfer_Upload,lib-snd,not started
-0x2de368,80,SndXfer_IsDone,lib-snd,not started
-0x2de3b8,96,SndXfer_OnDone,lib-snd,not started
-0x2de418,140,Sif_SendDma,lib-snd,not started
-0x2de4c8,128,SndDma_ToScratchpad,lib-snd,not started
-0x2de548,128,SndDma_FromScratchpad,lib-snd,not started
-0x2de5c8,120,SpuMem_ClampRange,lib-snd,not started
-0x2de640,516,SpuMem_Alloc,lib-snd,not started
-0x2de848,212,SpuMem_Free,lib-snd,not started
-0x2de920,120,SpuMem_SetRange,lib-snd,not started
-0x2de998,416,SpuMem_GetLargestFree,lib-snd,not started
-0x2deb38,192,SndVoice_AddFx,lib-snd,not started
-0x2debf8,180,SndVoice_RemoveFx,lib-snd,not started
+0x2ddeb8,464,SndXfer_StartNext,lib-snd,checked
+0x2de088,124,SndXfer_Kick,lib-snd,checked
+0x2de108,336,SndXfer_Queue,lib-snd,checked
+0x2de258,268,SndXfer_Upload,lib-snd,checked
+0x2de368,80,SndXfer_IsDone,lib-snd,checked
+0x2de3b8,96,SndXfer_OnDone,lib-snd,checked
+0x2de418,140,Sif_SendDma,lib-snd,checked
+0x2de4c8,128,SndDma_ToScratchpad,lib-snd,checked
+0x2de548,128,SndDma_FromScratchpad,lib-snd,checked
+0x2de5c8,120,SpuMem_ClampRange,lib-snd,checked
+0x2de640,516,SpuMem_Alloc,lib-snd,checked
+0x2de848,212,SpuMem_Free,lib-snd,checked
+0x2de920,120,SpuMem_SetRange,lib-snd,checked
+0x2de998,416,SpuMem_GetLargestFree,lib-snd,checked
+0x2deb38,192,SndVoice_AddFx,lib-snd,checked
+0x2debf8,180,SndVoice_RemoveFx,lib-snd,checked
 0x2decac,272,Snd_MemCopy,lib-snd,checked
 0x2dedc0,40,SND_AddStreamTask,lib-snd,checked
 0x2dede8,156,SND_RemoveStreamTask,lib-snd,checked

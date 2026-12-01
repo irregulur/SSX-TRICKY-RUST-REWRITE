@@ -129,7 +129,7 @@ impl Mem {
         self.slice(addr, data.len())?.copy_from_slice(data);
         // a DMA channel started (STR, bit 8 of its CHCR at 0x1000_8000 + 0x1000 × channel) is done at once: the
         // bit clears (nothing is moved; a test puts what the transfer would bring)
-        if (0x1000_8000..0x1000_f000).contains(&addr) && addr & 0xfff == 0 && !data.is_empty() {
+        if (0x1000_8000..0x1000_f000).contains(&addr) && (addr & 0xfff == 0 || addr == 0x1000_d400) && !data.is_empty() {
             let o = (addr - IO_REGS) as usize;
             if data.len() >= 2 {
                 self.io[o + 1] &= !1;

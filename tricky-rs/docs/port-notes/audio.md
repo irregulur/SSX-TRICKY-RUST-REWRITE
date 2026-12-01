@@ -2241,3 +2241,28 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   invokes `+0x38`.
 - Checked bit-for-bit across all 26 functions in `tests/libsnd_streamvoice_tail.rs` (clearing all `lib-snd`
   `not started` functions `>= 0x2decac`; reducing `lib-snd` and total `not started` from 189 to **163**).
+
+## `lib-snd` `SndXfer`, `SpuMem`, scratchpad/SIF DMA & voice-FX dispatch (row G10z2, `libsnd_xfer.rs`, checked: `tests/libsnd_xfer_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Transfer queue (`SND_Upload` `0x2dddc8`, `SND_IsUploadDone` `0x2ddde8`, `SndXfer_{StartNext,Kick,Queue,Upload,IsDone,OnDone}`
+  `0x2ddeb8..0x2de3b8`)**: 28-slot priority queue at `gSndIop+0x168` (`0x3531c0 + 0x168`, stride `0x10`, count
+  `+0x164`, active index `+0x165`, busy `+0x166`, seq `+0x160`). `Queue` rounds size up to 64B, bypasses directly
+  via `sceSifSetDma` for IOP heap `kind == 0x100`, else inserts and calls `Kick(0)`. `Upload` splits into
+  `<= 0x1000` chunks and waits while `< 5` slots remain free; `StartNext` picks highest-priority / lowest-ID slot,
+  flushes cache, DMAs to `*(gSndIop+0x32c)`, and sends the `0x24`-byte SIF command. Added COP0 `mfc0` (Status = 0)
+  in `tools/r5900/src/exec.rs` for the `di; sync.p; mfc0 $12` spin-wait.
+- **SIF & Scratchpad DMA (`Sif_SendDma` `0x2de418`, `SndDma_{To,From}Scratchpad` `0x2de4c8`/`0x2de548`)**:
+  `ToScratchpad`/`FromScratchpad` drive EE DMAC channels 9 (`0x1000_d400`) and 8 (`0x1000_d000`) and optionally
+  spin on CHCR bit 8 when `flags & 0x10000 != 0`; updated `tools/r5900/src/lib.rs` to auto-clear DMAC ch9 STR at
+  `0x1000_d400`.
+- **SPU heap (`SpuMem_{ClampRange,Alloc,Free,SetRange,GetLargestFree}` `0x2de5c8..0x2de998`)**: sorted 64B-block
+  table at `*(gSndIop+0xac0)` (count `+0xab8`, range `[+0xaba, +0xabc]`, hard limit `+0xabe`, `kind == 0x100`
+  forwards to `sceSifAllocIopHeap`/`sceSifFreeIopHeap`). Preserves the original `SpuMem_GetLargestFree` `i == 0`
+  quirk storing `block[0].start` with length `block[0].start - 0x141` before clamping.
+- **Voice FX dispatch (`SndVoice_{AddFx,RemoveFx}` `0x2deb38`/`0x2debf8`)**: checks soft-voice bit `0x4` at
+  `voice+0x24` (`AddFx` returns `-7` when clear, `RemoveFx` returns `0`), translating each channel's HW voice ID
+  by subtracting `gSnd+0x2b + gSnd+0x2c` and calling `SoftVoice_{Add,Remove}Fx`.
+- Checked bit-for-bit across all 18 functions in `tests/libsnd_xfer_tail.rs` (reducing `lib-snd` and total
+  `not started` from 163 to **145**).
