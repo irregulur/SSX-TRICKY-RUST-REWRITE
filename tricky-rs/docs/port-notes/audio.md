@@ -2266,3 +2266,31 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   by subtracting `gSnd+0x2b + gSnd+0x2c` and calling `SoftVoice_{Add,Remove}Fx`.
 - Checked bit-for-bit across all 18 functions in `tests/libsnd_xfer_tail.rs` (reducing `lib-snd` and total
   `not started` from 163 to **145**).
+
+## `lib-snd` voice control, lock semaphore & FX-bus config (row G10z3, `libsnd_voice.rs`, checked: `tests/libsnd_voice_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Voice control (`SND_NoOpHook` `0x2dc338`, `SndVoice_{StopChannels,UpdatePitch,UpdateFxSend,UpdateVolume}`
+  `0x2dc340..0x2dc8e8`)**: dispatches on `vrec+0x24` mask (`& 8` SPU, `& 0x100` IOP, else soft voice; stride
+  `0x88` at `*(gSnd+0x240)`). SPU voices write shared IOP block (`*(gSndIop+0x154)`) at `hw*8+0x10..0x17` and
+  64-bit FX bitmask at `shared+0`, mirroring to `hw+0x18` when `gSnd+0x3d == 2` (with quad `gSnd+0x3b == 4`
+  pan offsets `(6,0,4,2)` vs 5.1 `(8,2,6,4)` from `G_SND_PAN_TABLE` `0x3534f8`, stride `0x14`), and clamp pitch
+  to `0x3fff`. IOP voices write `shared + (hw - gSnd+0x2c)*0xc + 0x190..0x19b` (expanding `ch_mode == 1` to 2
+  volume channels). Soft voices subtract `gSnd+0x2b + gSnd+0x2c` and invoke `SoftVoice_{Stop,SetPitch,SetFxSend,
+  SetVolume}`.
+- **Soft-voice FX setters (`SndVoice_{SetFxA,SetDistortion,SetLowpassHz,SetFirHz}` `0x2dcc88..0x2dced0`)**:
+  guard on `vrec+0x24 & 4`; `SetLowpassHz` computes `(hz as f32) * (1.0f32 / (soft_sr as f32 * 0.5f32))` and
+  passes it in `$f12` to `SoftVoice_SetLowpass`.
+- **Recursive lock semaphore (`SND_{Init,Delete}LockSema` `0x2dcf80`/`0x2dcfd8`, `SndSema_{Lock,Unlock}`
+  `0x2dd000`/`0x2dd060`)**: initializes `G_SEMA_PARAM` (`0x403b70`, `+4 = 0x14`, `+8 = 1`) and stores sema id /
+  owner thread / recursion count at `gSndIop+0xb30/+0xb34/+0xb38`; `Unlock` clears owner at count 0 and signals
+  whenever count `<= 0`.
+- **FX-bus & SPU reverb (`SndFxBus_{SendConfig,Apply,Configure}` `0x2dd0d0`/`0x2dd278`/`0x2dd388`,
+  `SndSpu_SetReverbMode` `0x2dd188`, `SndIop_SetFxLevel` `0x2dd3f0`)**: `SetReverbMode` remaps modes
+  `{0,1}->0, 5->1, 10->2, 20->3, 30->4, 40->5, 50->6, 100->9, 110->8, 120->7`, updates `gSndIop+0xabe` from
+  `0x358b98`, and writes `shared+8..+0xa`. `SendConfig` increments `0x358bc0`, sets softmix reverb hooks, and
+  copies `(n0+n1+n2)*4 + 8` bytes to `*(gSndIop+0xb1c)+4`. `Apply` handles flag bits `0x40` (SPU), `0x20` (IOP),
+  and `0x10` (soft reverb setup/free gated by `gSnd+0x37`) inside `SND_Lock`/`SND_Unlock`.
+- Checked bit-for-bit across all 18 functions in `tests/libsnd_voice_tail.rs` (reducing `lib-snd` and total
+  `not started` from 145 to **127**).

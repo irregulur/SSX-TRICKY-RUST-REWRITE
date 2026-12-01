@@ -6641,24 +6641,24 @@ address,size,name,system,status
 0x2dbab8,344,SND_MixThread,lib-snd,not started
 0x2dbc10,1500,SND_LoadIopDriver,lib-snd,not started
 0x2dc1f0,324,SND_StopDriver,lib-snd,not started
-0x2dc338,8,SND_NoOpHook,lib-snd,not started
-0x2dc340,420,SndVoice_StopChannels,lib-snd,not started
-0x2dc4e8,520,SndVoice_UpdatePitch,lib-snd,not started
-0x2dc6f0,500,SndVoice_UpdateFxSend,lib-snd,not started
-0x2dc8e8,928,SndVoice_UpdateVolume,lib-snd,not started
-0x2dcc88,180,SndVoice_SetFxA,lib-snd,not started
-0x2dcd40,176,SndVoice_SetDistortion,lib-snd,not started
-0x2dcdf0,224,SndVoice_SetLowpassHz,lib-snd,not started
-0x2dced0,176,SndVoice_SetFirHz,lib-snd,not started
-0x2dcf80,88,SND_InitLockSema,lib-snd,not started
-0x2dcfd8,40,SND_DeleteLockSema,lib-snd,not started
-0x2dd000,96,SndSema_Lock,lib-snd,not started
-0x2dd060,112,SndSema_Unlock,lib-snd,not started
-0x2dd0d0,184,SndFxBus_SendConfig,lib-snd,not started
-0x2dd188,236,SndSpu_SetReverbMode,lib-snd,not started
-0x2dd278,268,SndFxBus_Apply,lib-snd,not started
-0x2dd388,100,SndFxBus_Configure,lib-snd,not started
-0x2dd3f0,24,SndIop_SetFxLevel,lib-snd,not started
+0x2dc338,8,SND_NoOpHook,lib-snd,checked
+0x2dc340,420,SndVoice_StopChannels,lib-snd,checked
+0x2dc4e8,520,SndVoice_UpdatePitch,lib-snd,checked
+0x2dc6f0,500,SndVoice_UpdateFxSend,lib-snd,checked
+0x2dc8e8,928,SndVoice_UpdateVolume,lib-snd,checked
+0x2dcc88,180,SndVoice_SetFxA,lib-snd,checked
+0x2dcd40,176,SndVoice_SetDistortion,lib-snd,checked
+0x2dcdf0,224,SndVoice_SetLowpassHz,lib-snd,checked
+0x2dced0,176,SndVoice_SetFirHz,lib-snd,checked
+0x2dcf80,88,SND_InitLockSema,lib-snd,checked
+0x2dcfd8,40,SND_DeleteLockSema,lib-snd,checked
+0x2dd000,96,SndSema_Lock,lib-snd,checked
+0x2dd060,112,SndSema_Unlock,lib-snd,checked
+0x2dd0d0,184,SndFxBus_SendConfig,lib-snd,checked
+0x2dd188,236,SndSpu_SetReverbMode,lib-snd,checked
+0x2dd278,268,SndFxBus_Apply,lib-snd,checked
+0x2dd388,100,SndFxBus_Configure,lib-snd,checked
+0x2dd3f0,24,SndIop_SetFxLevel,lib-snd,checked
 0x2dd408,344,SndPan_ApplyQuadrantSigns,lib-snd,not started
 0x2dd560,1068,SndVoice_UpdatePan,lib-snd,not started
 0x2dd990,56,SndLayer_SetSampleAddr,lib-snd,not started
