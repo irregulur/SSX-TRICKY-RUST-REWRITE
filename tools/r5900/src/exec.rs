@@ -502,9 +502,11 @@ fn cop2(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, _sa: u
         match rs {
             1 => c.gpr[rt] = u128::from_le_bytes(vf_to_quad(c.vf[rd])), // qmfc2
             2 => {
-                // cfc2: VI0-15, the clip flags (18), Q (22), CMSAR0 (27); the other flags are not modelled yet
+                // cfc2: VI0-15, status (16), MAC flags (17), clip flags (18), Q (22), CMSAR0 (27)
                 let v = match rd {
                     0..=15 => c.vi[rd] as u32,
+                    16 => c.status,
+                    17 => c.mac & 0xffff,
                     18 => c.clip,
                     22 => c.q.to_bits(),
                     27 => c.cmsar0 as u32,
@@ -517,11 +519,12 @@ fn cop2(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, _sa: u
                 set_vf(c, rd, 0b1111, quad_to_vf(&q));
             }
             6 => {
-                // ctc2: VI1-15, the clip flags (18), CMSAR0 (27)
+                // ctc2: VI1-15, status (16), clip flags (18), CMSAR0 (27)
                 let v = c.gpr(rt) as u32;
                 match rd {
                     1..=15 => c.vi[rd] = v as u16,
-                    0 => {}
+                    0 | 17 => {}
+                    16 => c.status = v & 0xfff,
                     18 => c.clip = v & 0xff_ffff,
                     27 => c.cmsar0 = v as u16,
                     _ => return unimpl(format!("ctc2 to control register {rd}")),
@@ -537,79 +540,178 @@ fn cop2(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, _sa: u
         vu0_micro(r, pc, start * 8)?;
         return Ok(Next::Seq);
     }
-    vu_upper(c, w).map_err(|what| Error::Unimplemented { pc, word: w, what })?;
+    if let Some(mac) = vu_upper_mac(c, w).map_err(|what| Error::Unimplemented { pc, word: w, what })? {
+        c.mac = mac;
+        let cur = ((mac & 0x000f != 0) as u32)
+            | (((mac & 0x00f0 != 0) as u32) << 1)
+            | (((mac & 0x0f00 != 0) as u32) << 2)
+            | (((mac & 0xf000 != 0) as u32) << 3);
+        c.status = (c.status & !0x000f) | cur | (cur << 6);
+    }
     Ok(Next::Seq)
+}
+
+fn lane_mac(dest: u32, res: [f32; 4], exact: [f64; 4]) -> u32 {
+    let mut f = 0u32;
+    for i in 0..4 {
+        if dest & (8 >> i) == 0 {
+            continue;
+        }
+        let sh = 3 - i;
+        let b = res[i].to_bits();
+        if b >> 31 != 0 {
+            f |= 0x10 << sh;
+        }
+        let a = exact[i].abs();
+        if (b & 0x7fff_ffff) == 0 {
+            f |= 1 << sh;
+            if a != 0.0 && a < f32::MIN_POSITIVE as f64 {
+                f |= 0x100 << sh;
+            }
+        } else if a > f32::MAX as f64 {
+            f |= 0x1000 << sh;
+        }
+    }
+    f
 }
 
 /// A VU upper op (macro mode's special1 / special2; micro mode's upper word has the same fields): dest bits
 /// 24..21 (x..w), ft 20..16, fs 15..11, fd 10..6, broadcast in the low two bits
 pub(crate) fn vu_upper(c: &mut crate::Cpu, w: u32) -> Result<(), String> {
+    vu_upper_mac(c, w).map(|_| ())
+}
+
+fn vu_upper_mac(c: &mut crate::Cpu, w: u32) -> Result<Option<u32>, String> {
     let (rt, rd, sa, fun) = (((w >> 16) & 31) as usize, ((w >> 11) & 31) as usize, (w >> 6) & 31, w & 63);
     let dest = (w >> 21) & 15;
     let (ft, fs, fd) = (rt, rd, sa as usize);
     let (s, t) = (c.vf[fs], c.vf[ft]);
     let bc = t[(fun & 3) as usize];
     let lanes = |f: &dyn Fn(usize) -> f32| [f(0), f(1), f(2), f(3)];
+    let exacts = |f: &dyn Fn(usize) -> f64| [f(0), f(1), f(2), f(3)];
+    let ld = |x: f32| pf::load(x) as f64;
     if fun < 60 {
-        let v = match fun {
-            0..=3 => lanes(&|i| pf::add(s[i], bc)),                                     // vaddbc
-            4..=7 => lanes(&|i| pf::sub(s[i], bc)),                                     // vsubbc
-            8..=11 => lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], bc))),                 // vmaddbc
-            12..=15 => lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], bc))),                // vmsubbc
-            29 => lanes(&|i| vu_max(s[i], c.i)),                                        // vmaxi
-            30 => lanes(&|i| pf::mul(s[i], c.i)),                                       // vmuli
-            31 => lanes(&|i| vu_min(s[i], c.i)),                                        // vminii
-            32 => lanes(&|i| pf::add(s[i], c.q)),                                       // vaddq
-            33 => lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], c.q))),                    // vmaddq
-            34 => lanes(&|i| pf::add(s[i], c.i)),                                       // vaddi
-            35 => lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], c.i))),                    // vmaddi
-            36 => lanes(&|i| pf::sub(s[i], c.q)),                                       // vsubq
-            37 => lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], c.q))),                    // vmsubq
-            38 => lanes(&|i| pf::sub(s[i], c.i)),                                       // vsubi
-            39 => lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], c.i))),                    // vmsubi
-            41 => lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], t[i]))),                   // vmadd
-            43 => lanes(&|i| vu_max(s[i], t[i])),                                       // vmax
-            45 => lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], t[i]))),                   // vmsub
-            47 => lanes(&|i| vu_min(s[i], t[i])),                                       // vmini
-            24..=27 => lanes(&|i| pf::mul(s[i], bc)),                                   // vmulbc
-            28 => lanes(&|i| pf::mul(s[i], c.q)),                                       // vmulq
-            40 => lanes(&|i| pf::add(s[i], t[i])),                                      // vadd
-            42 => lanes(&|i| pf::mul(s[i], t[i])),                                      // vmul
-            44 => lanes(&|i| pf::sub(s[i], t[i])),                                      // vsub
-            16..=19 => lanes(&|i| vu_max(s[i], bc)),                                    // vmaxbc
-            20..=23 => lanes(&|i| vu_min(s[i], bc)),                                    // vminibc
+        let (v, mac) = match fun {
+            0..=3 => {
+                let v = lanes(&|i| pf::add(s[i], bc));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) + ld(bc)))))
+            } // vaddbc
+            4..=7 => {
+                let v = lanes(&|i| pf::sub(s[i], bc));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) - ld(bc)))))
+            } // vsubbc
+            8..=11 => {
+                let v = lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], bc)));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) + ld(s[i]) * ld(bc)))))
+            } // vmaddbc
+            12..=15 => {
+                let v = lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], bc)));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) - ld(s[i]) * ld(bc)))))
+            } // vmsubbc
+            29 => (lanes(&|i| vu_max(s[i], c.i)), None),                                // vmaxi
+            30 => {
+                let v = lanes(&|i| pf::mul(s[i], c.i));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) * ld(c.i)))))
+            } // vmuli
+            31 => (lanes(&|i| vu_min(s[i], c.i)), None),                                // vminii
+            32 => {
+                let v = lanes(&|i| pf::add(s[i], c.q));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) + ld(c.q)))))
+            } // vaddq
+            33 => {
+                let v = lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], c.q)));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) + ld(s[i]) * ld(c.q)))))
+            } // vmaddq
+            34 => {
+                let v = lanes(&|i| pf::add(s[i], c.i));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) + ld(c.i)))))
+            } // vaddi
+            35 => {
+                let v = lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], c.i)));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) + ld(s[i]) * ld(c.i)))))
+            } // vmaddi
+            36 => {
+                let v = lanes(&|i| pf::sub(s[i], c.q));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) - ld(c.q)))))
+            } // vsubq
+            37 => {
+                let v = lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], c.q)));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) - ld(s[i]) * ld(c.q)))))
+            } // vmsubq
+            38 => {
+                let v = lanes(&|i| pf::sub(s[i], c.i));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) - ld(c.i)))))
+            } // vsubi
+            39 => {
+                let v = lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], c.i)));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) - ld(s[i]) * ld(c.i)))))
+            } // vmsubi
+            41 => {
+                let v = lanes(&|i| pf::add(c.acc[i], pf::mul(s[i], t[i])));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) + ld(s[i]) * ld(t[i])))))
+            } // vmadd
+            43 => (lanes(&|i| vu_max(s[i], t[i])), None),                               // vmax
+            45 => {
+                let v = lanes(&|i| pf::sub(c.acc[i], pf::mul(s[i], t[i])));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(c.acc[i]) - ld(s[i]) * ld(t[i])))))
+            } // vmsub
+            47 => (lanes(&|i| vu_min(s[i], t[i])), None),                               // vmini
+            24..=27 => {
+                let v = lanes(&|i| pf::mul(s[i], bc));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) * ld(bc)))))
+            } // vmulbc
+            28 => {
+                let v = lanes(&|i| pf::mul(s[i], c.q));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) * ld(c.q)))))
+            } // vmulq
+            40 => {
+                let v = lanes(&|i| pf::add(s[i], t[i]));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) + ld(t[i])))))
+            } // vadd
+            42 => {
+                let v = lanes(&|i| pf::mul(s[i], t[i]));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) * ld(t[i])))))
+            } // vmul
+            44 => {
+                let v = lanes(&|i| pf::sub(s[i], t[i]));
+                (v, Some(lane_mac(dest, v, exacts(&|i| ld(s[i]) - ld(t[i])))))
+            } // vsub
+            16..=19 => (lanes(&|i| vu_max(s[i], bc)), None),                            // vmaxbc
+            20..=23 => (lanes(&|i| vu_min(s[i], bc)), None),                            // vminibc
             // vopmsub: fd = ACC − (fs.y·ft.z, fs.z·ft.x, fs.x·ft.y) (with vopmula, the cross product)
             46 => {
                 let p = [pf::mul(s[1], t[2]), pf::mul(s[2], t[0]), pf::mul(s[0], t[1])];
-                [pf::sub(c.acc[0], p[0]), pf::sub(c.acc[1], p[1]), pf::sub(c.acc[2], p[2]), c.acc[3]]
+                let v = [pf::sub(c.acc[0], p[0]), pf::sub(c.acc[1], p[1]), pf::sub(c.acc[2], p[2]), c.acc[3]];
+                let ex = [ld(c.acc[0]) - ld(s[1]) * ld(t[2]), ld(c.acc[1]) - ld(s[2]) * ld(t[0]), ld(c.acc[2]) - ld(s[0]) * ld(t[1]), ld(c.acc[3])];
+                (v, Some(lane_mac(dest & 0xe, v, ex)))
             }
             _ => return Err(format!("vu0 funct {fun}")),
         };
         set_vf(c, fd, dest, v);
-        return Ok(());
+        return Ok(mac);
     }
     let fsf = ((w >> 21) & 3) as usize;
     let ftf = ((w >> 23) & 3) as usize;
     let acc = c.acc;
-    let to_acc = match (sa << 2) | (fun & 3) {
-        0..=3 => Some(lanes(&|i| pf::add(s[i], bc))),                   // vaddabc
-        4..=7 => Some(lanes(&|i| pf::sub(s[i], bc))),                   // vsubabc
-        8..=11 => Some(lanes(&|i| pf::add(acc[i], pf::mul(s[i], bc)))), // vmaddabc
-        12..=15 => Some(lanes(&|i| pf::sub(acc[i], pf::mul(s[i], bc)))), // vmsubabc
-        28 => Some(lanes(&|i| pf::mul(s[i], c.q))),                     // vmulaq
-        30 => Some(lanes(&|i| pf::mul(s[i], c.i))),                     // vmulai
-        32 => Some(lanes(&|i| pf::add(s[i], c.q))),                     // vaddaq
-        33 => Some(lanes(&|i| pf::add(acc[i], pf::mul(s[i], c.q)))),    // vmaddaq
-        34 => Some(lanes(&|i| pf::add(s[i], c.i))),                     // vaddai
-        35 => Some(lanes(&|i| pf::add(acc[i], pf::mul(s[i], c.i)))),    // vmaddai
-        36 => Some(lanes(&|i| pf::sub(s[i], c.q))),                     // vsubaq
-        37 => Some(lanes(&|i| pf::sub(acc[i], pf::mul(s[i], c.q)))),    // vmsubaq
-        38 => Some(lanes(&|i| pf::sub(s[i], c.i))),                     // vsubai
-        39 => Some(lanes(&|i| pf::sub(acc[i], pf::mul(s[i], c.i)))),    // vmsubai
-        40 => Some(lanes(&|i| pf::add(s[i], t[i]))),                    // vadda
-        41 => Some(lanes(&|i| pf::add(acc[i], pf::mul(s[i], t[i])))),   // vmadda
-        44 => Some(lanes(&|i| pf::sub(s[i], t[i]))),                    // vsuba
-        45 => Some(lanes(&|i| pf::sub(acc[i], pf::mul(s[i], t[i])))),   // vmsuba
+    let to_acc: Option<([f32; 4], [f64; 4], u32)> = match (sa << 2) | (fun & 3) {
+        0..=3 => Some((lanes(&|i| pf::add(s[i], bc)), exacts(&|i| ld(s[i]) + ld(bc)), dest)),                   // vaddabc
+        4..=7 => Some((lanes(&|i| pf::sub(s[i], bc)), exacts(&|i| ld(s[i]) - ld(bc)), dest)),                   // vsubabc
+        8..=11 => Some((lanes(&|i| pf::add(acc[i], pf::mul(s[i], bc))), exacts(&|i| ld(acc[i]) + ld(s[i]) * ld(bc)), dest)), // vmaddabc
+        12..=15 => Some((lanes(&|i| pf::sub(acc[i], pf::mul(s[i], bc))), exacts(&|i| ld(acc[i]) - ld(s[i]) * ld(bc)), dest)), // vmsubabc
+        28 => Some((lanes(&|i| pf::mul(s[i], c.q)), exacts(&|i| ld(s[i]) * ld(c.q)), dest)),                    // vmulaq
+        30 => Some((lanes(&|i| pf::mul(s[i], c.i)), exacts(&|i| ld(s[i]) * ld(c.i)), dest)),                    // vmulai
+        32 => Some((lanes(&|i| pf::add(s[i], c.q)), exacts(&|i| ld(s[i]) + ld(c.q)), dest)),                    // vaddaq
+        33 => Some((lanes(&|i| pf::add(acc[i], pf::mul(s[i], c.q))), exacts(&|i| ld(acc[i]) + ld(s[i]) * ld(c.q)), dest)),    // vmaddaq
+        34 => Some((lanes(&|i| pf::add(s[i], c.i)), exacts(&|i| ld(s[i]) + ld(c.i)), dest)),                    // vaddai
+        35 => Some((lanes(&|i| pf::add(acc[i], pf::mul(s[i], c.i))), exacts(&|i| ld(acc[i]) + ld(s[i]) * ld(c.i)), dest)),    // vmaddai
+        36 => Some((lanes(&|i| pf::sub(s[i], c.q)), exacts(&|i| ld(s[i]) - ld(c.q)), dest)),                    // vsubaq
+        37 => Some((lanes(&|i| pf::sub(acc[i], pf::mul(s[i], c.q))), exacts(&|i| ld(acc[i]) - ld(s[i]) * ld(c.q)), dest)),    // vmsubaq
+        38 => Some((lanes(&|i| pf::sub(s[i], c.i)), exacts(&|i| ld(s[i]) - ld(c.i)), dest)),                    // vsubai
+        39 => Some((lanes(&|i| pf::sub(acc[i], pf::mul(s[i], c.i))), exacts(&|i| ld(acc[i]) - ld(s[i]) * ld(c.i)), dest)),    // vmsubai
+        40 => Some((lanes(&|i| pf::add(s[i], t[i])), exacts(&|i| ld(s[i]) + ld(t[i])), dest)),                  // vadda
+        41 => Some((lanes(&|i| pf::add(acc[i], pf::mul(s[i], t[i]))), exacts(&|i| ld(acc[i]) + ld(s[i]) * ld(t[i])), dest)),   // vmadda
+        44 => Some((lanes(&|i| pf::sub(s[i], t[i])), exacts(&|i| ld(s[i]) - ld(t[i])), dest)),                  // vsuba
+        45 => Some((lanes(&|i| pf::sub(acc[i], pf::mul(s[i], t[i]))), exacts(&|i| ld(acc[i]) - ld(s[i]) * ld(t[i])), dest)),   // vmsuba
         // vitof0 / 4 / 12 / 15 ft, fs: each lane's integer bits to a float (÷ 1, 16, 4096, 32768)
         16..=19 => {
             let scale = [1.0f32, 16.0, 4096.0, 32768.0][(fun & 3) as usize];
@@ -633,9 +735,13 @@ pub(crate) fn vu_upper(c: &mut crate::Cpu, w: u32) -> Result<(), String> {
             set_vf(c, ft, dest, [v; 4]);
             None
         }
-        24..=27 => Some(lanes(&|i| pf::mul(s[i], bc))),                 // vmulabc
-        42 => Some(lanes(&|i| pf::mul(s[i], t[i]))),                    // vmula
-        46 => Some([pf::mul(s[1], t[2]), pf::mul(s[2], t[0]), pf::mul(s[0], t[1]), acc[3]]), // vopmula
+        24..=27 => Some((lanes(&|i| pf::mul(s[i], bc)), exacts(&|i| ld(s[i]) * ld(bc)), dest)),                 // vmulabc
+        42 => Some((lanes(&|i| pf::mul(s[i], t[i])), exacts(&|i| ld(s[i]) * ld(t[i])), dest)),                  // vmula
+        46 => Some((
+            [pf::mul(s[1], t[2]), pf::mul(s[2], t[0]), pf::mul(s[0], t[1]), acc[3]],
+            [ld(s[1]) * ld(t[2]), ld(s[2]) * ld(t[0]), ld(s[0]) * ld(t[1]), ld(acc[3])],
+            dest & 0xe,
+        )), // vopmula
         48 => {
             set_vf(c, ft, dest, s); // vmove ft, fs
             None
@@ -712,14 +818,15 @@ pub(crate) fn vu_upper(c: &mut crate::Cpu, w: u32) -> Result<(), String> {
         }
         x => return Err(format!("vu0 special2 {x}")),
     };
-    if let Some(v) = to_acc {
+    if let Some((v, exact, mdest)) = to_acc {
         for (i, x) in v.into_iter().enumerate() {
             if dest & (8 >> i) != 0 {
                 c.acc[i] = x;
             }
         }
+        return Ok(Some(lane_mac(mdest, v, exact)));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// VU0 micro mode (`vcallms` / `vcallmsr`): the program in `Runner::vu0_micro` from byte `start` until the

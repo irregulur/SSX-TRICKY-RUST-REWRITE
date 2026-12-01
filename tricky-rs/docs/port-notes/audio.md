@@ -2404,3 +2404,35 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   removing completed requests and spilling leftover bytes into the next queued request (capped at 200 iterations).
 - Checked bit-for-bit across all 26 functions in `tests/libsnd_stream_tail.rs` (clearing all non-DTS `lib-snd`
   `not started` functions; reducing `lib-snd` and total `not started` from 65 to **39**).
+
+## `lib-snd` DTS 5.1 / Quad encoder control, bitstream & VU0 / scratchpad save-restore (row G10z8, `libsnd_dts.rs`, checked: `tests/libsnd_dts_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Encoder vtable & DMA (`Dts_InstallEncoder` `0x2d6ad0`, `Dma_{To,From}Scratchpad` `0x2d6b08`/`0x2d6b88`,
+  `SND_{Save,Restore}Scratchpad` `0x2daae0`/`0x2dab88`)**: installs `Dts_GetWorkSize`/`Dts_Init`/`Dts_EncodeFrame`
+  at `0x353d40..+8`. `Dma_{To,From}Scratchpad` program EE DMAC ch9 (`0x1000d400`) / ch8 (`0x1000d000`) with
+  optional sync wait (`flags & 0x10000`). `SND_{Save,Restore}Scratchpad` save/restore 7 ch8/ch9 registers at
+  `gSndIop+0xb3c..+0xb54` around `SndDma_{From,To}Scratchpad` (`*(0x35100c)`, `*(gSndIop+0xb58)`,
+  `(*(u16*)(gSndIop+0xace)) >> 4`, `0x10000`).
+- **Sizing, init & frame header (`Dts_GetWorkSize` `0x2d8de8`, `Dts_Init` `0x2d8e78`, `SndBits_Write` `0x2d6c08`,
+  `Dts_WriteFrameHeader` `0x2d6cc0`)**: maps `opt` (`[0..33] -> 0xe0`, `[34..66] -> 0x160`, `[67..100] -> 0x1e0`,
+  else `-2`) and `mode` (`1 -> 4ch Quad`, `2 -> 5ch+LFE 5.1`, else `-1`). `Dts_Init` 16-byte-aligns `DtsCtx` at
+  `0x403b00`, allocates per-channel state + history buffers, zeros 6 LFE history words (`+0x6c..+0x80`), and
+  populates `ctx+0x0c[0..24]` thresholds and `0x351e40[0..24]` scaled filterbank outputs from `0x351b00[0..24]`.
+  `SndBits_Write` packs big-endian bitfields into 16-bit byte-swapped (`byte_idx ^ 1`) output bytes.
+- **Frame encode, analysis, quantization & scale packing (`Dts_EncodeFrame` `0x2d9220`, `Dts_AnalyzeChannel`
+  `0x2d7350`, `Dts_EncodeLfe` `0x2d7198`, `Dts_QuantizeChannel{Quad,51}` `0x2d76d0`/`0x2d7f38`,
+  `Dts_PackScales{Quad,51}` `0x2d7af0`/`0x2d8828`)**: rejects odd `out_buf` or non-16-byte-aligned channel PCM
+  with `-3`; detects scratchpad `work_mem` (`& 0x70000000 == 0x70000000`) to DMA window/twiddle tables and
+  history buffers via ch8/ch9. Preserves the original `Dts_PackScales51` signed shift quirk (`sll 24; sra 29; or`)
+  on negative 8-bit LFE samples and EE `cvt.s.w` chop rounding in scale-index lookup.
+- **VU0 register & flag save/restore (`Vu0_RestoreFlags` `0x2da8d8`, `Vu0_SaveRegs` `0x2da980`,
+  `Vu0_RestoreRegs` `0x2daa20`)**: `Vu0_RestoreFlags` synthesizes read-only VU0 MAC flags (`vi17`) via
+  `vmul.xyzw vf1, vf1, vf2` using `0.0`, `1.0`, `0x0da24260` (underflow), and `0x7149f2ca` (overflow) with
+  sign-negated `vf2` lanes. `Vu0_SaveRegs` saves `vf1..vf31`, `vi17`, `ACC` (`vmaddx vf1, vf0, vf0`), and
+  preserves the original `ctc2 $t1, vi16` quirk (`0x2da99c`); `Vu0_RestoreRegs` restores `ACC`, `vf1..vf6`,
+  calls `Vu0_RestoreFlags` (clobbering `vf1`/`vf2` as in the original), then restores `vf7..vf31` and `vi16`.
+  Added VU0 `vi16`/`vi17` (`cfc2`/`ctc2`) and macro-mode MAC/status updates to `tools/r5900`.
+- Checked bit-for-bit across all 19 functions in `tests/libsnd_dts_tail.rs` (reducing `lib-snd` and total
+  `not started` in `SLUS_203.26` from 39 to **20**).

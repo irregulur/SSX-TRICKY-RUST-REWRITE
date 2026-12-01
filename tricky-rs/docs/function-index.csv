@@ -6590,20 +6590,20 @@ address,size,name,system,status
 0x2d6910,24,Snd_MidiPanToPan,lib-snd,checked
 0x2d6928,236,Snd_Rand,lib-snd,checked
 0x2d6a18,180,SndHandle_SetPitchBend,lib-snd,ported
-0x2d6ad0,52,Dts_InstallEncoder,lib-snd,not started
-0x2d6b08,128,Dma_ToScratchpad,lib-snd,not started
-0x2d6b88,128,Dma_FromScratchpad,lib-snd,not started
-0x2d6c08,180,SndBits_Write,lib-snd,not started
-0x2d6cc0,1240,Dts_WriteFrameHeader,lib-snd,not started
-0x2d7198,436,Dts_EncodeLfe,lib-snd,not started
-0x2d7350,892,Dts_AnalyzeChannel,lib-snd,not started
-0x2d76d0,1056,Dts_QuantizeChannelQuad,lib-snd,not started
-0x2d7af0,1096,Dts_PackScalesQuad,lib-snd,not started
-0x2d7f38,2288,Dts_QuantizeChannel51,lib-snd,not started
-0x2d8828,1468,Dts_PackScales51,lib-snd,not started
-0x2d8de8,140,Dts_GetWorkSize,lib-snd,not started
-0x2d8e78,932,Dts_Init,lib-snd,not started
-0x2d9220,752,Dts_EncodeFrame,lib-snd,not started
+0x2d6ad0,52,Dts_InstallEncoder,lib-snd,checked
+0x2d6b08,128,Dma_ToScratchpad,lib-snd,checked
+0x2d6b88,128,Dma_FromScratchpad,lib-snd,checked
+0x2d6c08,180,SndBits_Write,lib-snd,checked
+0x2d6cc0,1240,Dts_WriteFrameHeader,lib-snd,checked
+0x2d7198,436,Dts_EncodeLfe,lib-snd,checked
+0x2d7350,892,Dts_AnalyzeChannel,lib-snd,checked
+0x2d76d0,1056,Dts_QuantizeChannelQuad,lib-snd,checked
+0x2d7af0,1096,Dts_PackScalesQuad,lib-snd,checked
+0x2d7f38,2288,Dts_QuantizeChannel51,lib-snd,checked
+0x2d8828,1468,Dts_PackScales51,lib-snd,checked
+0x2d8de8,140,Dts_GetWorkSize,lib-snd,checked
+0x2d8e78,932,Dts_Init,lib-snd,checked
+0x2d9220,752,Dts_EncodeFrame,lib-snd,checked
 0x2d9510,92,Dts_CopyBlocks,lib-snd,not started
 0x2d9570,124,Dts_Pcm16ToFloat,lib-snd,not started
 0x2d95f0,216,Dts_Window224,lib-snd,not started
@@ -6624,11 +6624,11 @@ address,size,name,system,status
 0x2da710,96,Dts_Quantize8Bit,lib-snd,not started
 0x2da770,112,Dts_Quantize5Bit,lib-snd,not started
 0x2da7e0,244,Dts_DecimateLfe,lib-snd,not started
-0x2da8d8,164,Vu0_RestoreFlags,lib-snd,not started
-0x2da980,160,Vu0_SaveRegs,lib-snd,not started
-0x2daa20,188,Vu0_RestoreRegs,lib-snd,not started
-0x2daae0,168,SND_SaveScratchpad,lib-snd,not started
-0x2dab88,176,SND_RestoreScratchpad,lib-snd,not started
+0x2da8d8,164,Vu0_RestoreFlags,lib-snd,checked
+0x2da980,160,Vu0_SaveRegs,lib-snd,checked
+0x2daa20,188,Vu0_RestoreRegs,lib-snd,checked
+0x2daae0,168,SND_SaveScratchpad,lib-snd,checked
+0x2dab88,176,SND_RestoreScratchpad,lib-snd,checked
 0x2dac38,120,SND_IopRpc,lib-snd,checked
 0x2dacb0,48,SoftVoice_OnEnd,lib-snd,checked
 0x2dace0,120,SND_GetVoiceRange,lib-snd,checked

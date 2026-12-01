@@ -193,6 +193,8 @@ pub struct Cpu {
     /// VU1's MAC flags as the next pair sees them (zero, sign, underflow, overflow: four lanes each, x highest);
     /// above 0xffff when the latest came from a result put in vf0, which the runner does not keep
     pub mac: u32,
+    /// VU0's status register (VI16: instantaneous Z/S/U/O/I/D in bits 0..5, sticky ZS/SS/US/OS/IS/DS in bits 6..11)
+    pub status: u32,
     /// VU0's clip flags (four tests of six bits, the latest lowest) and CMSAR0 (`vcallmsr`'s start, in 8 bytes)
     pub clip: u32,
     pub cmsar0: u16,
@@ -203,7 +205,7 @@ impl Cpu {
     fn new() -> Cpu {
         let mut vf = [[0.0; 4]; 32];
         vf[0] = [0.0, 0.0, 0.0, 1.0];
-        Cpu { gpr: [0; 32], hi: 0, lo: 0, fpr: [0; 32], fcc: false, facc: 0.0, vf, vi: [0; 16], acc: [0.0; 4], q: 0.0, i: 0.0, r: 0x3f80_0000, mac: 0, clip: 0, cmsar0: 0, pc: 0 }
+        Cpu { gpr: [0; 32], hi: 0, lo: 0, fpr: [0; 32], fcc: false, facc: 0.0, vf, vi: [0; 16], acc: [0.0; 4], q: 0.0, i: 0.0, r: 0x3f80_0000, mac: 0, status: 0, clip: 0, cmsar0: 0, pc: 0 }
     }
 
     pub fn gpr(&self, r: usize) -> u64 {
