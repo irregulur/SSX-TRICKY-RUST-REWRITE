@@ -1015,6 +1015,35 @@ impl AnimHost {
         self.mem.w32(Self::ctl_addr(slot) + 0x1c, mask);
     }
 
+    /// A clip on its layer under a mask of the pivot bone's part's layers: the controller's mask (`ctl + 0x1c`,
+    /// rider+0x46dc) set to the bits (the part's +0x3b4 base, rider+0x79c + +0x44d8 × 0x394, plus each of `bits`;
+    /// none when +0x44d8 is negative), the clip played (frame 0, marker 5), the mask back to all set. As
+    /// `Boarder_PlayWindUpMasked` 0x127d08 and `LandNormalControl_Enter` 0x1049f8 do it inline.
+    pub fn play_clip_masked(&mut self, slot: usize, clip: u32, bits: &[u32], rand_game: &mut dyn FnMut() -> u32) -> u32 {
+        let base = Self::rider_addr(slot);
+        let ix = self.mem.r32(base + 0x44d8);
+        let mut mask = 0u32;
+        if (ix as i32) >= 0 {
+            let b = self.mem.r32(base + 0x79c + ix.wrapping_mul(0x394) + 0x3b4);
+            for &k in bits {
+                mask |= 1u32 << (b.wrapping_add(k) & 0x1f);
+            }
+        }
+        let ctl = Self::ctl_addr(slot);
+        self.mem.w32(ctl + 0x1c, mask);
+        let got = self.play_clip(slot, clip, 0, 5, rand_game);
+        self.mem.w32(ctl + 0x1c, 0xffff_ffff);
+        got
+    }
+
+    /// `Boarder_PlayWindUpMasked` 0x127d08: with a clip of type 8 on layer 1, clip 0x216 under the mask of the pivot
+    /// part's layers +10, +8, +6, +12, +11, +7
+    pub fn play_wind_up_masked(&mut self, slot: usize, rand_game: &mut dyn FnMut() -> u32) {
+        if self.clip_type(slot, 1) == 8 {
+            self.play_clip_masked(slot, 0x216, &[10, 8, 6, 12, 11, 7], rand_game);
+        }
+    }
+
     /// Set the facing (`ctl + 0x20`) that subsequent `play_clip` calls inherit.
     pub fn set_facing(&mut self, slot: usize, facing: f32) {
         self.mem.w32(Self::ctl_addr(slot) + 0x20, facing.to_bits());
@@ -1394,6 +1423,12 @@ impl RiderAnim {
     }
     pub fn set_bone_mask(&self, mask: u32) {
         self.lock().set_bone_mask(self.slot, mask);
+    }
+    pub fn play_clip_masked(&self, clip: u32, bits: &[u32], rand_game: &mut dyn FnMut() -> u32) -> u32 {
+        self.lock().play_clip_masked(self.slot, clip, bits, rand_game)
+    }
+    pub fn play_wind_up_masked(&self, rand_game: &mut dyn FnMut() -> u32) {
+        self.lock().play_wind_up_masked(self.slot, rand_game);
     }
     pub fn turn_all_layers(&self, angle: f32) {
         self.lock().turn_all_layers(self.slot, angle);

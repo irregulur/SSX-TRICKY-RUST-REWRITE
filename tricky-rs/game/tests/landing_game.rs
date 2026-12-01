@@ -197,6 +197,16 @@ fn landings_are_the_games() {
             assert_eq!(live.ctl, tricky_game::rider::control_tick::LAND_NORMAL, "Landing_ChooseState -> LAND_NORMAL (0xc)");
             assert_eq!(anim.clip(0), 0x1ff, "Landing_ChooseState plays clip 0x1ff");
             assert!(live.land_fall > 0.0, "recorded landing fall speed");
+            // G5f: `LandNormalControl_Enter` 0x1049f8, crouched past a quarter: the arms clip on layer 1 (straight)
+            println!("land crouch {} layer 1 {:#x}", live.land_normal_ctl.crouch, anim.clip(1));
+            assert!(live.land_normal_ctl.crouch <= 0.25 || anim.clip(1) == 0x20c, "the arms clip 0x20c on layer 1");
+            let firm = drop_full(&world, at, 0.0, 0.0, 900.0, &|r| {
+                r.data = &tricky_game::trickdata::RIDERS[2];
+                r.stats.kind = 1;
+                r.attach_anim(anim.clone());
+            });
+            println!("firm: ctl {:#x} crouch {} layer 1 {:#x}", firm.ctl, firm.land_normal_ctl.crouch, anim.clip(1));
+            assert!(firm.ctl != tricky_game::rider::control_tick::LAND_NORMAL || anim.clip(1) == 0x20c, "the arms clip 0x20c after a firm landing");
 
             // G20c3f: landing backward, the first ground tick reverts (state 4, clip 0x200); the clip runs on into
             // 0x1ff (the disc's clip chain), so `ChangeFakieControl_Update` goes to cruise 3 (5 only after clip 0x202)

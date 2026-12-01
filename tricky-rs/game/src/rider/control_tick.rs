@@ -364,7 +364,12 @@ impl ControlEnv for Env<'_> {
     }
     fn play_celebrate(&mut self, _r: &mut control::Rider) {}
     fn play_disappointed(&mut self, _r: &mut control::Rider) {}
-    fn play_wind_up(&mut self, _r: &mut control::Rider) {}
+    /// `Boarder_PlayWindUpMasked` 0x127d08
+    fn play_wind_up(&mut self, _r: &mut control::Rider) {
+        if let Some(a) = self.anim {
+            a.play_wind_up_masked(&mut crate::rand::rand_game);
+        }
+    }
     fn play_takeoff(&mut self, _r: &mut control::Rider) {}
     fn ai_taunt_check(&mut self, _r: &mut control::Rider) {}
     fn random_flourish(&mut self, _r: &mut control::Rider) {}
@@ -463,6 +468,7 @@ impl Rider {
                 crate::gate::launch_enter(&mut g);
                 self.from_gate_rider(&g);
             }
+            LAND_NORMAL => self.land_normal_enter(),
             // `Gate2BaseControl_Enter` 0x105d80: a player's camera script (0x175de0, the name at 0x360630);
             // STANDIN: the app's camera follows the rider (row E11)
             GATE2BASE => {}
@@ -1106,6 +1112,34 @@ impl Rider {
             crate::orient::rotate_about_axis(&mut o, angle, up);
             self.att = Some((o, self.yaw));
         }
+    }
+
+    /// `LandNormalControl_Enter` 0x1049f8 (checked: `states::run_routine`): landing crouched past a quarter (the
+    /// state's +8, `land_normal_ctl.crouch`), the arms clip on its layer under the mask of the pivot part's layers
+    /// +3, +6, +10, +12, +4, +9, +11, +5, +7, +8, +1, +2: straight (0x20c) when the board points within 30° of the
+    /// travel flattened onto its up, else to the side the travel goes (0x20d, 0x20e; mirrored riding switch)
+    fn land_normal_enter(&mut self) {
+        if self.land_normal_ctl.crouch <= 0.25 {
+            return;
+        }
+        let Some(a) = self.anim.clone() else { return };
+        use crate::jump::{dot, normalize, scale, sub};
+        let o = match &self.att {
+            Some((o, _)) => *o,
+            None => crate::orient::placed_attitude(crate::rider::placed_heading(self.yaw), None),
+        };
+        let v = normalize(ground_tick::to_game(self.vel, 100.0, 0.0));
+        let h = normalize(sub(v, scale(o.up, dot(v, o.up))));
+        let clip = if dot(o.fwd, h).abs() <= 0.866 {
+            let mut side = dot(o.side, h);
+            if self.stance() != 0 {
+                side = -side;
+            }
+            if side <= 0.0 { 0x20e } else { 0x20d }
+        } else {
+            0x20c
+        };
+        a.play_clip_masked(clip, &[3, 6, 10, 12, 4, 9, 11, 5, 7, 8, 1, 2], &mut crate::rand::rand_game);
     }
 
     /// The gate's fields as `crate::gate` takes them: the lean record rider+0x238..+0x240, the body offset +0x1c0, the

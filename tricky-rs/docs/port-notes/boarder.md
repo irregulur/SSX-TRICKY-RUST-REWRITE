@@ -2406,3 +2406,19 @@ Recorded in PCSX2 (`pine.py record`, windows 4aa0:40 the pose frame, 46c0:80 the
   none (row G5f). Layer 2: the idle cycles 0x2f0..0x2f8 exist only for some characters (the table at 0x3c2fc8: Eddie,
   Kaori, Luther, JP, Psymon, Brodi, Marisol; none for Mac, Moby, Zoe, Elise, Seeiah, so `AnimClip_ResolveAnmIndex`
   answers 0x585 and nothing plays), as in the game.
+
+## G5f: the masked layer-1 clips (irregulur/lynx, 2026-11-30)
+
+Proven (disassembly):
+- `Boarder_PlayWindUpMasked` 0x127d08 (called from `NaturalAirControl_Update`): when layer 1's clip is of type 8,
+  the controller's mask (ctl+0x1c, rider+0x46dc) is set to the bits of the pivot part's layers (the part at
+  rider+0x79c + +0x44d8 × 0x394, its +0x3b4 base, plus 10, 8, 6, 12, 11, 7; 0 when +0x44d8 is negative), clip 0x216
+  (`frA_LANDBOBBLE`) is played (frame 0, marker 5) and the mask goes back to all set.
+- `LandNormalControl_Enter` 0x1049f8: with the state's +8 (the landing crouch) above 0.25, the same with the bits
+  +3, +6, +10, +12, +4, +9, +11, +5, +7, +8, +1, +2 and the arms clip 0x20c / 0x20d / 0x20e (`frL_ARMS`...), the
+  choice as `states::run_routine` (checked) has it.
+
+Port: `AnimHost::play_clip_masked`, `AnimHost::play_wind_up_masked`; `control_tick::Env::play_wind_up` and
+`Rider::land_normal_enter` (run by `set_control` entering 0xc). Checked in the app's tests (`tests/landing_game.rs`,
+live AnimHost, Luther): 0x216 on layer 1 in the air, 0x20c after a firm landing (crouch 0.456), none after a soft one
+(0.25), as the running game's recording showed.
