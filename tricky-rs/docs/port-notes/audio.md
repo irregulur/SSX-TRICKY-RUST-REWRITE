@@ -2352,3 +2352,31 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   by `0x102`.
 - Checked bit-for-bit across all 18 functions in `tests/libsnd_alloc_tail.rs` (reducing `lib-snd` and total
   `not started` from 110 to **92**).
+
+## `lib-snd` timers, init/shutdown/config, tick callbacks, `SndMem` heap & `SndBank` (row G10z6, `libsnd_core.rs`, checked: `tests/libsnd_core_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **FPU & hardware Timer 2 (`Fpu_RestoreRegs` `0x2cf8e8`, `Timer_{IrqHandler,GetTicks,Delta,SetAlarm,WaitAlarm,
+  AlarmExpired}` `0x2cf9f0..0x2cfb80`)**: `Fpu_RestoreRegs` restores 32 FPRs from 8B-strided slots; `Timer_IrqHandler`
+  saves FPU regs, re-arms EE Timer 2 (`T2_COMP = T2_COMP + period - T2_COUNT`, `T2_COUNT = 0`, `T2_MODE |= 0x400`),
+  increments `gp-0x7e64`/`gp-0x7e60` (`0x3bba8c`/`0x3bba90`), invokes up to 8 callbacks at `0x350688`, and restores
+  FPU regs. `AlarmExpired` uses signed wrap-safe `(now - alarm) >= 0`.
+- **Lifecycle, config & callbacks (`Snd_Printf` `0x2cfe90`, `SND_{GetConfig,SetConfig,Init,Shutdown}`
+  `0x2cfeb0..0x2d0430`, `SND_{StreamPollTask,StartStreamPoll,AddTickCallback,RemoveTickCallback,SetSpuRange,
+  GetLargestSpuFree}` `0x2d0520..0x2d0aa0`)**: `SND_Init` touches `*(0x358c34)` (`"SNDAUTHOR"`), zeroes and
+  initializes the `SndMem` pool, loads defaults if `gSnd+0x1e0 == 0`, allocates voice (`n*0x88`) and bank (`n*16`)
+  arrays, installs `SND_Tick` (`0x2d0698`), loads the IOP driver (stopping/cleaning up on failure), initializes the
+  2/3/4/5/6-channel speaker angle tables at `gSnd+0x268..+0x2a2`, and calls `SND_BuildPanTable`. `SND_Shutdown`
+  clears FX bus 0, calls subsystem teardown hooks (`+0x22c/+0x238/+0x23c/+0x234/+0x230`), stops voices & IOP driver,
+  frees voice/bank arrays, deletes the lock sema, and returns `SndMem_UsedPercent()`.
+- **`SndMem` pool allocator (`SndMem_{ClampSize,Init,UsedPercent,Alloc,Free}` `0x2d0ac0..0x2d0dd0`)**: 16B-aligned
+  payload growing upward from `((pool+0x18)+15)&!15` with sorted 8B `[offset, len]` descriptors growing downward
+  from `pool + size - 8` (negative count at `hdr+0x14`, available bytes `hdr+0x0c`, minimum-free watermark `hdr+0x10`).
+- **Layer callbacks & banks (`SndLayer_RunCallbacks` `0x2d0e98`, `SndBank_{Check,GetSoundInfo,FixLayerAddrs}`
+  `0x2d13d8..0x2d1680`)**: `RunCallbacks` drains `layer+0x17` from back to front, dispatching `[kind, +0x34[i],
+  +0x44[i]]` to all `gSnd+0x1de` callbacks at `gSnd+0x21c`; `GetSoundInfo` validates bank/sound, runs
+  `SndSound_ParseHeader`, and frees/zeroes temporary `aux+0x18[0..n]` allocations; `FixLayerAddrs` walks PT layers
+  matching `mask` at `layer+0x18` and runs `SndLayer_SetSampleAddr` + `SndLayer_RunCallbacks(..., 0)`.
+- Checked bit-for-bit across all 27 functions in `tests/libsnd_core_tail.rs` (reducing `lib-snd` and total
+  `not started` from 92 to **65**).

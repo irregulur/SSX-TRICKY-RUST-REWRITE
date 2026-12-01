@@ -6463,45 +6463,45 @@ address,size,name,system,status
 0x2cf648,332,Timer_Init,lib-eamem,ported
 0x2cf798,68,Timer_Shutdown,lib-eamem,host
 0x2cf7e0,264,Fpu_SaveRegs,lib-eamem,host
-0x2cf8e8,264,Fpu_RestoreRegs,lib-snd,not started
-0x2cf9f0,204,Timer_IrqHandler,lib-snd,not started
-0x2cfac0,12,Timer_GetTicks,lib-snd,not started
-0x2cfad0,48,Timer_Delta,lib-snd,not started
-0x2cfb18,44,Timer_SetAlarm,lib-snd,not started
-0x2cfb48,48,Timer_WaitAlarm,lib-snd,not started
-0x2cfb80,44,Timer_AlarmExpired,lib-snd,not started
+0x2cf8e8,264,Fpu_RestoreRegs,lib-snd,checked
+0x2cf9f0,204,Timer_IrqHandler,lib-snd,checked
+0x2cfac0,12,Timer_GetTicks,lib-snd,checked
+0x2cfad0,48,Timer_Delta,lib-snd,checked
+0x2cfb18,44,Timer_SetAlarm,lib-snd,checked
+0x2cfb48,48,Timer_WaitAlarm,lib-snd,checked
+0x2cfb80,44,Timer_AlarmExpired,lib-snd,checked
 0x2cfbb0,72,Timer_WaitTicks,lib-snd,ported
 0x2cfc00,396,Sort_Radix16,lib-snd,ported
 0x2cfd90,252,Sort_ShellPairs,lib-snd,checked
-0x2cfe90,28,Snd_Printf,lib-snd,not started
-0x2cfeb0,460,SND_GetConfig,lib-snd,not started
-0x2d0080,476,SND_SetConfig,lib-snd,not started
-0x2d0260,464,SND_Init,lib-snd,not started
-0x2d0430,224,SND_Shutdown,lib-snd,not started
-0x2d0520,32,SND_StreamPollTask,lib-snd,not started
-0x2d0548,88,SND_StartStreamPoll,lib-snd,not started
+0x2cfe90,28,Snd_Printf,lib-snd,checked
+0x2cfeb0,460,SND_GetConfig,lib-snd,checked
+0x2d0080,476,SND_SetConfig,lib-snd,checked
+0x2d0260,464,SND_Init,lib-snd,checked
+0x2d0430,224,SND_Shutdown,lib-snd,checked
+0x2d0520,32,SND_StreamPollTask,lib-snd,checked
+0x2d0548,88,SND_StartStreamPoll,lib-snd,checked
 0x2d05a0,248,SND_RunTicks,lib-snd,ported
 0x2d0698,624,SND_Tick,lib-snd,ported
 0x2d0908,48,SND_Lock,lib-snd,ported
 0x2d0938,48,SND_Unlock,lib-snd,ported
-0x2d0968,56,SND_AddTickCallback,lib-snd,not started
-0x2d09a0,220,SND_RemoveTickCallback,lib-snd,not started
-0x2d0a80,28,SND_SetSpuRange,lib-snd,not started
-0x2d0aa0,28,SND_GetLargestSpuFree,lib-snd,not started
-0x2d0ac0,48,SndMem_ClampSize,lib-snd,not started
-0x2d0af0,112,SndMem_Init,lib-snd,not started
-0x2d0b60,52,SndMem_UsedPercent,lib-snd,not started
-0x2d0b98,568,SndMem_Alloc,lib-snd,not started
-0x2d0dd0,200,SndMem_Free,lib-snd,not started
-0x2d0e98,252,SndLayer_RunCallbacks,lib-snd,not started
+0x2d0968,56,SND_AddTickCallback,lib-snd,checked
+0x2d09a0,220,SND_RemoveTickCallback,lib-snd,checked
+0x2d0a80,28,SND_SetSpuRange,lib-snd,checked
+0x2d0aa0,28,SND_GetLargestSpuFree,lib-snd,checked
+0x2d0ac0,48,SndMem_ClampSize,lib-snd,checked
+0x2d0af0,112,SndMem_Init,lib-snd,checked
+0x2d0b60,52,SndMem_UsedPercent,lib-snd,checked
+0x2d0b98,568,SndMem_Alloc,lib-snd,checked
+0x2d0dd0,200,SndMem_Free,lib-snd,checked
+0x2d0e98,252,SndLayer_RunCallbacks,lib-snd,checked
 0x2d0f98,616,SndBank_Register,lib-snd,ported
 0x2d1200,472,SndBank_Unregister,lib-snd,ported
-0x2d13d8,80,SndBank_Check,lib-snd,not started
+0x2d13d8,80,SndBank_Check,lib-snd,checked
 0x2d1428,28,SndBank_GetResidentSize,lib-snd,ported
 0x2d1448,136,SndBank_Relocate,lib-snd,ported
 0x2d14d0,160,SndBank_IsPlaying,lib-snd,ported
-0x2d1570,268,SndBank_GetSoundInfo,lib-snd,not started
-0x2d1680,152,SndBank_FixLayerAddrs,lib-snd,not started
+0x2d1570,268,SndBank_GetSoundInfo,lib-snd,checked
+0x2d1680,152,SndBank_FixLayerAddrs,lib-snd,checked
 0x2d1718,152,SND_PlayBankSound,lib-snd,ported
 0x2d17b0,140,SndStream_StartVoice,lib-snd,not started
 0x2d1840,136,SndFormat_BytesPerSecond,lib-snd,not started
