@@ -862,7 +862,10 @@ impl Rider {
         // and flip wind-ups at 5 and 11)
         let six = |a: f32| ((a.clamp(-1.0, 1.0) * 31.0) as i32 as u32) & 0x3f;
         let put = |w: &mut u32, shift: u32, v: u32| *w = *w & !(0x3f << shift) | v << shift;
+        // (a player on the host's pad: the word is the game's own, `GetControls` on the bound map; the keys reach it
+        // as the pad, `padhost::pack_record`)
         match self.ctl {
+            _ if self.pad_from_host => {}
             CRUISE | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE => put(&mut pad, 5, six(-input.steer)),
             PREWIND => {
                 put(&mut pad, 17, six(-input.steer));

@@ -1086,6 +1086,7 @@ mod tests {
             taunt_wait: 1.0,
             port: Default::default(),
             draw: Default::default(),
+            gate: 1,
         };
 
         let race = Race::new(vec![]);

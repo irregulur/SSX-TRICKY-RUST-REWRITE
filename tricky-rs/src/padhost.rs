@@ -58,8 +58,11 @@ fn stick_byte(v: f32) -> u32 {
 /// button word + `[lx, ly, rx, ry]` stick bytes with right/down positive).
 pub fn pack_record(raw: &RawHostInput) -> Record {
     let mut buttons = raw.pad_buttons | raw.key_buttons;
-    // Left stick: keyboard overrides its axis when held, else physical gamepad analog stick passes through untouched.
-    let lx = if raw.key_steer != 0 { raw.key_steer as f32 } else { raw.pad_left[0] };
+    // Left stick: the physical gamepad's stick passes through untouched. STANDIN (our key binding): the steer keys
+    // are the d-pad (below), not the stick's x as well: BTNMAP0.DAT's `PrewindTurn` (axis 0xc) is the stick's x alone,
+    // so keys on both turned the rider while winding up (`PrewindState_Update` 0x1050e8); riding still steers by the
+    // d-pad (`Turn`, axis 4: d-pad or stick)
+    let lx = raw.pad_left[0];
     // Bevy +Y is up; PS2 stick +Y is down (`(byte - 127.5) / 127.5`), so negate Y.
     let ly = if raw.key_tuck_brake != 0 { -(raw.key_tuck_brake as f32) } else { -raw.pad_left[1] };
     // Right stick: shove key pushes right stick X (`ShoveSide` axis 5), else physical right stick.

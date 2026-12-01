@@ -2367,3 +2367,18 @@ off) is not run on the port's side. The bump (2) has no control in the port yet 
   spin or flip moved so they turn about the pivot bone's height. The app drew the body at the rider's position +
   height · up only, so flips turned about the board instead of the hips and the lean's sideways shift was lost; it
   now draws at the frame's own place (`src/main.rs` `animate_visuals`, as an offset from the drawn position).
+
+## The prewind on the player's pad (irregulur/lynx, 2026-11-30)
+
+- `cPlayer::GetControls` 0x151250 in prewind (0xe) packs `PrewindTurn` (axis 0xc) at bit 17, `PrewindSpin` (0xd) at
+  bit 5 and `PrewindFlip` (0xe) at bit 11. `BTNMAP0.DAT` binds them to the left stick's x, the d-pad's x and the d-pad's
+  y. `PrewindState_Update` 0x1050e8 steers by bit 17 (at most ±0.5) while the board goes forward.
+- Proven fault, ours: `ground_control` overwrote those fields with the app's keys (turn = steer as well as the spin
+  wind-up) even for a player on the host's pad, and `padhost::pack_record` put the steer keys on the stick's x as well as
+  the d-pad, so winding up with the keys turned the rider. Now the player's word is `GetControls`' own (the overrides
+  are kept only for riders without the host's pad: the computer riders, the autopilot) and the steer keys are the
+  d-pad only (STANDIN, our key binding). Riding still steers by the d-pad (`Turn`, axis 4: d-pad or stick).
+- Proven from the checked `spin::spin_update`: a flip's launch clip is of type 0xb (spin mode 0), and the first air
+  tick with the stick centred ("let go") sets mode 2 with the lower bands at 0, so the flip settles back upright. The
+  flip has to be held in the air, as the game's (app trace: prewound flip, key released at take-off: 0.09 rad and
+  back; held: a full turn).
