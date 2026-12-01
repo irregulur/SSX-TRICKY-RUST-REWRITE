@@ -289,3 +289,4 @@ pub mod libsnd_alloc;
 pub mod libsnd_core;
 pub mod libsnd_stream;
 pub mod libsnd_dts;
+pub mod libsnd_dts_dsp;

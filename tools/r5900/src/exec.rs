@@ -1000,13 +1000,14 @@ fn mmi(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, fun: u3
                 r.cpu.gpr[rd] = v;
             }
         }
-        // psraw rd, rt, sa: arithmetic right shift of four 32-bit lanes
-        0x3f => {
+        // psrlw / psraw rd, rt, sa: logical / arithmetic right shift of four 32-bit lanes
+        0x3e | 0x3f => {
             let t = r.cpu.gpr[rt];
             let sa = (w >> 6) & 0x1f;
             let v = (0..4).fold(0u128, |acc, i| {
-                let lane = ((t >> (32 * i)) as u32 as i32) >> sa;
-                acc | (lane as u32 as u128) << (32 * i)
+                let w32 = (t >> (32 * i)) as u32;
+                let lane = if fun == 0x3e { w32 >> sa } else { ((w32 as i32) >> sa) as u32 };
+                acc | (lane as u128) << (32 * i)
             });
             if rd != 0 {
                 r.cpu.gpr[rd] = v;
@@ -1030,7 +1031,7 @@ fn mmi(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, fun: u3
             }
         }
         // the 128-bit shuffles (MMI0 / MMI1 / MMI2 / MMI3 groups, the operation in the sa field)
-        0x08 | 0x28 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08, 0x16 | 0x17) | (0x08 | 0x28, 0x12) | (0x09 | 0x29, 0x0e) | (0x29, 0x1b)) => {
+        0x08 | 0x28 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08, 0x16 | 0x17 | 0x1b) | (0x08 | 0x28, 0x12) | (0x09 | 0x29, 0x0e) | (0x29, 0x1b)) => {
             let (s, t) = (r.cpu.gpr[rs], r.cpu.gpr[rt]);
             let word = |v: u128, i: u32| (v >> (32 * i)) as u32 as u128;
             let half = |v: u128, i: u32| (v >> (16 * i)) as u16 as u128;
@@ -1043,6 +1044,12 @@ fn mmi(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, fun: u3
                 (0x08, 0x17) => {
                     let lo = (0..4).fold(0u128, |acc, i| acc | (word(t, i) & 0xffff) << (16 * i));
                     let hi = (0..4).fold(0u128, |acc, i| acc | (word(s, i) & 0xffff) << (64 + 16 * i));
+                    lo | hi
+                }
+                // ppacb: low 8 bits of rt's 8 halfwords into bytes 0..7, rs's 8 halfwords into bytes 8..15
+                (0x08, 0x1b) => {
+                    let lo = (0..8).fold(0u128, |acc, i| acc | (half(t, i) & 0xff) << (8 * i));
+                    let hi = (0..8).fold(0u128, |acc, i| acc | (half(s, i) & 0xff) << (64 + 8 * i));
                     lo | hi
                 }
                 // pcpyh: rt's halfword 0 into the low four, its halfword 4 into the high four

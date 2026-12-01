@@ -2436,3 +2436,29 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   Added VU0 `vi16`/`vi17` (`cfc2`/`ctc2`) and macro-mode MAC/status updates to `tools/r5900`.
 - Checked bit-for-bit across all 19 functions in `tests/libsnd_dts_tail.rs` (reducing `lib-snd` and total
   `not started` in `SLUS_203.26` from 39 to **20**).
+
+## `lib-snd` DTS VU0-macro DSP kernels & zero-stub end-to-end DTS 5.1 / Quad encoding (row G10z9, `libsnd_dts_dsp.rs`, checked: `tests/libsnd_dts_dsp_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Block copy & PCM16-to-float (`Dts_CopyBlocks` `0x2d9510`, `Dts_Pcm16ToFloat` `0x2d9570`)**:
+  `Dts_CopyBlocks` copies `count >> 5` blocks of `0x80` bytes (8 quadwords) via `lqc2`/`sqc2`;
+  `Dts_Pcm16ToFloat` converts `count >> 4` blocks of 16 `i16` samples using `pextlh` + `psraw 8` + `vitof0`
+  (scaling each signed 16-bit PCM sample by `256` into 24-bit fixed-point float units).
+- **Polyphase analysis windows (`Dts_Window{224,352,480}` `0x2d95f0`/`0x2d96d0`/`0x2d97e0`)**:
+  16 iterations of 4/6/8-tap VU0 `vmula`/`vmadda`/`vmadd` dot products over history stride `0x80` and coeff
+  stride `0x100`, followed by an EE MMI 4×4 transpose (`pextlw`/`pextuw`/`pcpyld`/`pcpyud`) into `0x400`-byte
+  filterbank scratch.
+- **32-band DCT / QMF filterbank (`Dts_FbPass1..5` `0x2d9930..0x2d9cc0`, `Dts_FbTwiddle1..4`
+  `0x2d9d80..0x2da0d0`, `Dts_FbOutput` `0x2da2d0`)**: 5 vec4 add/sub butterfly passes, 4 twiddle-factor
+  butterfly stages (`0x351d80..0x351e3f`), and 24-band scaled output (`0x351e40..0x351e9f`) written with caller
+  byte stride `0x40` (16 subband samples per band across 4 subframes).
+- **Peak search, quantization & LFE decimation (`Dts_FindPeaks` `0x2da510`, `Dts_Quantize{10,8,5}Bit`
+  `0x2da694`/`0x2da710`/`0x2da770`, `Dts_DecimateLfe` `0x2da7e0`)**: `Dts_FindPeaks` clears sign bits via
+  `pand 0x7fffffff` and reduces 24×16 bands with `pmaxw` + MMI 4×4 transpose; `Dts_Quantize{10,8,5}Bit` run
+  `vmulx` + `vftoi0` + `ppach`/`ppacb` + bitmasks (`0x3ff`, 8-bit, `0x1f`); `Dts_DecimateLfe` runs a 3-stage
+  cascaded COP1 `mula.s`/`madda.s`/`madd.s` biquad IIR filter (`0x353100`, 13 coeffs, 6 state floats) with 64×
+  decimation (512 PCM16 inputs -> 8 LFE floats). Added EE MMI `psrlw` and `ppacb` to `tools/r5900/src/exec.rs`.
+- Checked bit-for-bit across all 20 individual kernels AND full zero-stub end-to-end multi-frame
+  `Dts_EncodeFrame` (Quad & 5.1, all 3 window lengths `224`/`352`/`480`) in `tests/libsnd_dts_dsp_tail.rs` —
+  clearing `lib-snd` and the ENTIRE `SLUS_203.26` binary to **0 `not started` functions**!

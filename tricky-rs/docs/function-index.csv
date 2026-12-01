@@ -6604,26 +6604,26 @@ address,size,name,system,status
 0x2d8de8,140,Dts_GetWorkSize,lib-snd,checked
 0x2d8e78,932,Dts_Init,lib-snd,checked
 0x2d9220,752,Dts_EncodeFrame,lib-snd,checked
-0x2d9510,92,Dts_CopyBlocks,lib-snd,not started
-0x2d9570,124,Dts_Pcm16ToFloat,lib-snd,not started
-0x2d95f0,216,Dts_Window224,lib-snd,not started
-0x2d96d0,272,Dts_Window352,lib-snd,not started
-0x2d97e0,328,Dts_Window480,lib-snd,not started
-0x2d9930,208,Dts_FbPass1,lib-snd,not started
-0x2d9a00,132,Dts_FbPass2,lib-snd,not started
-0x2d9a90,352,Dts_FbPass3,lib-snd,not started
-0x2d9bf0,204,Dts_FbPass4,lib-snd,not started
-0x2d9cc0,188,Dts_FbPass5,lib-snd,not started
-0x2d9d80,268,Dts_FbTwiddle1,lib-snd,not started
-0x2d9e90,276,Dts_FbTwiddle2,lib-snd,not started
-0x2d9fb0,288,Dts_FbTwiddle3,lib-snd,not started
-0x2da0d0,512,Dts_FbTwiddle4,lib-snd,not started
-0x2da2d0,572,Dts_FbOutput,lib-snd,not started
-0x2da510,260,Dts_FindPeaks,lib-snd,not started
-0x2da694,116,Dts_Quantize10Bit,lib-snd,not started
-0x2da710,96,Dts_Quantize8Bit,lib-snd,not started
-0x2da770,112,Dts_Quantize5Bit,lib-snd,not started
-0x2da7e0,244,Dts_DecimateLfe,lib-snd,not started
+0x2d9510,92,Dts_CopyBlocks,lib-snd,checked
+0x2d9570,124,Dts_Pcm16ToFloat,lib-snd,checked
+0x2d95f0,216,Dts_Window224,lib-snd,checked
+0x2d96d0,272,Dts_Window352,lib-snd,checked
+0x2d97e0,328,Dts_Window480,lib-snd,checked
+0x2d9930,208,Dts_FbPass1,lib-snd,checked
+0x2d9a00,132,Dts_FbPass2,lib-snd,checked
+0x2d9a90,352,Dts_FbPass3,lib-snd,checked
+0x2d9bf0,204,Dts_FbPass4,lib-snd,checked
+0x2d9cc0,188,Dts_FbPass5,lib-snd,checked
+0x2d9d80,268,Dts_FbTwiddle1,lib-snd,checked
+0x2d9e90,276,Dts_FbTwiddle2,lib-snd,checked
+0x2d9fb0,288,Dts_FbTwiddle3,lib-snd,checked
+0x2da0d0,512,Dts_FbTwiddle4,lib-snd,checked
+0x2da2d0,572,Dts_FbOutput,lib-snd,checked
+0x2da510,260,Dts_FindPeaks,lib-snd,checked
+0x2da694,116,Dts_Quantize10Bit,lib-snd,checked
+0x2da710,96,Dts_Quantize8Bit,lib-snd,checked
+0x2da770,112,Dts_Quantize5Bit,lib-snd,checked
+0x2da7e0,244,Dts_DecimateLfe,lib-snd,checked
 0x2da8d8,164,Vu0_RestoreFlags,lib-snd,checked
 0x2da980,160,Vu0_SaveRegs,lib-snd,checked
 0x2daa20,188,Vu0_RestoreRegs,lib-snd,checked
