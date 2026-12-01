@@ -3102,7 +3102,7 @@ address,size,name,system,status
 0x1e4288,2964,Gfx_ProgramDisplay,render,checked
 0x1e4e20,148,Gfx_LoadImageToFrame,render,checked
 0x1e4eb8,536,Gfx_LoadImage,render,checked
-0x1e50d8,5120,PS2Render_ClipLine,render,not started
+0x1e50d8,5120,PS2Render_ClipLine,render,checked
 0x1e64d8,404,PS2GridMesh_Init,render,checked
 0x1e6670,36,cGridMesh::~cGridMesh,render,checked
 0x1e6698,80,cPS2GridMesh::~cPS2GridMesh,render,checked

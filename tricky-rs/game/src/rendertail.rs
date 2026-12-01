@@ -4774,3 +4774,140 @@ pub fn ps2_gfx_draw_line_strip(
 
     strip_packet_destroy(m, env, pkt, 2);
 }
+
+// ---- Row G7z3: PS2Render_ClipLine (0x1e50d8) ----
+
+fn clip_lerp_vtx(m: &mut Mem, verts: u32, idx: u32, t: F) {
+    let v_out = verts.wrapping_add(idx.wrapping_mul(0x30));
+    let u0 = F(f32::from_bits(m.r32(verts)));
+    let u1 = F(f32::from_bits(m.r32(verts + 0x30)));
+    m.w32(v_out, (u0 + t * (u1 - u0)).0.to_bits());
+
+    let v0 = F(f32::from_bits(m.r32(verts + 4)));
+    let v1 = F(f32::from_bits(m.r32(verts + 0x34)));
+    m.w32(v_out + 4, (v0 + t * (v1 - v0)).0.to_bits());
+
+    for off in [0x10u32, 0x14, 0x18, 0x1c] {
+        let c0 = m.r32(verts + off);
+        let c1 = m.r32(verts + 0x30 + off);
+        let diff = c1.wrapping_sub(c0);
+        let val = u32_to_ps2f(c0) + t * u32_to_ps2f(diff);
+        m.w32(v_out + off, (crate::ps2f::load(val.0) as i32) as u32);
+    }
+}
+
+/// `PS2Render_ClipLine` 0x1e50d8(this, verts, scr, codes): clip a 2-vertex screen-space line segment (`verts[2]`
+/// stride `0x30`, `scr[2]` stride `0x10`, `codes[2]` stride `4`) against all 6 frustum planes in order
+/// Near (`0x20`), Far (`0x10`), Top (`0x08`), Bottom (`0x04`), Left (`0x02`), Right (`0x01`), updating vertices,
+/// screen coords, and outcodes in place; returns 0 on trivial reject, else 1.
+pub fn ps2_render_clip_line(m: &mut Mem, this: u32, verts: u32, scr: u32, codes: u32) -> u32 {
+    let min_x = F(f32::from_bits(m.r32(this + 0x17b0)));
+    let min_y = F(f32::from_bits(m.r32(this + 0x17b4)));
+    let max_x = F(f32::from_bits(m.r32(this + 0x17c0)));
+    let max_y = F(f32::from_bits(m.r32(this + 0x17c4)));
+
+    let mut c0 = m.r32(codes);
+    let mut c1 = m.r32(codes + 4);
+    let mut or_c = c0 | c1;
+
+    // 1. Near (0x20) & 2. Far (0x10)
+    for &(bit, shift, z_off, w_off) in &[
+        (0x20u32, 5u32, 0x17b8u32, 0x17bcu32),
+        (0x10u32, 4u32, 0x17c8u32, 0x17ccu32),
+    ] {
+        if (or_c & bit) != 0 {
+            let idx = ((c0 >> shift) ^ 1) & 1;
+            let s0 = read_v4(m, scr);
+            let s1 = read_v4(m, scr + 0x10);
+            let z_clip = F(f32::from_bits(m.r32(this + z_off)));
+            let w_clip = F(f32::from_bits(m.r32(this + w_off)));
+            let t = (s0[3] - w_clip) / (s0[3] - s1[3]);
+            let t_attr = (t * s1[3]) / w_clip;
+            let nx = s0[0] - t * (s0[0] - s1[0]);
+            let ny = s0[1] - t * (s0[1] - s1[1]);
+            write_v4(m, scr + (idx << 4), [nx, ny, z_clip, w_clip]);
+            clip_lerp_vtx(m, verts, idx, t_attr);
+
+            let mut nc = 0u32;
+            if crate::ps2f::load(nx.0) < crate::ps2f::load(min_x.0) {
+                nc = 2;
+            }
+            if crate::ps2f::load(max_x.0) < crate::ps2f::load(nx.0) {
+                nc |= 1;
+            }
+            if crate::ps2f::load(ny.0) < crate::ps2f::load(min_y.0) {
+                nc |= 8;
+            }
+            if crate::ps2f::load(max_y.0) < crate::ps2f::load(ny.0) {
+                nc |= 4;
+            }
+            m.w32(codes + (idx << 2), nc);
+            c0 = m.r32(codes);
+            c1 = m.r32(codes + 4);
+            if (c0 & c1) != 0 {
+                return 0;
+            }
+            or_c = c0 | c1;
+        }
+    }
+
+    // 3. Top (0x08) & 4. Bottom (0x04)
+    for &(bit, shift, y_clip) in &[(8u32, 3u32, min_y), (4u32, 2u32, max_y)] {
+        if (or_c & bit) != 0 {
+            let idx = ((c0 >> shift) ^ 1) & 1;
+            let s0 = read_v4(m, scr);
+            let s1 = read_v4(m, scr + 0x10);
+            let t = (s0[1] - y_clip) / (s0[1] - s1[1]);
+            let nx = s0[0] - t * (s0[0] - s1[0]);
+            let nz = s0[2] - t * (s0[2] - s1[2]);
+            let nw = s0[3] - t * (s0[3] - s1[3]);
+            write_v4(m, scr + (idx << 4), [nx, y_clip, nz, nw]);
+            clip_lerp_vtx(m, verts, idx, t);
+
+            let mut nc = 0u32;
+            if crate::ps2f::load(nx.0) < crate::ps2f::load(min_x.0) {
+                nc = 2;
+            }
+            if crate::ps2f::load(max_x.0) < crate::ps2f::load(nx.0) {
+                nc |= 1;
+            }
+            m.w32(codes + (idx << 2), nc);
+            c0 = m.r32(codes);
+            c1 = m.r32(codes + 4);
+            if (c0 & c1) != 0 {
+                return 0;
+            }
+            or_c = c0 | c1;
+        }
+    }
+
+    // 5. Left (0x02)
+    if (or_c & 2) != 0 {
+        let idx = ((c0 >> 1) ^ 1) & 1;
+        let s0 = read_v4(m, scr);
+        let s1 = read_v4(m, scr + 0x10);
+        let t = (s0[0] - min_x) / (s0[0] - s1[0]);
+        let ny = s0[1] - t * (s0[1] - s1[1]);
+        let nz = s0[2] - t * (s0[2] - s1[2]);
+        let nw = s0[3] - t * (s0[3] - s1[3]);
+        write_v4(m, scr + (idx << 4), [min_x, ny, nz, nw]);
+        clip_lerp_vtx(m, verts, idx, t);
+        m.w32(codes + (idx << 2), 0);
+    }
+
+    // 6. Right (0x01)
+    if (or_c & 1) != 0 {
+        let idx = (m.r32(codes) ^ 1) & 1;
+        let s0 = read_v4(m, scr);
+        let s1 = read_v4(m, scr + 0x10);
+        let t = (s0[0] - max_x) / (s0[0] - s1[0]);
+        let ny = s0[1] - t * (s0[1] - s1[1]);
+        let nz = s0[2] - t * (s0[2] - s1[2]);
+        let nw = s0[3] - t * (s0[3] - s1[3]);
+        write_v4(m, scr + (idx << 4), [max_x, ny, nz, nw]);
+        clip_lerp_vtx(m, verts, idx, t);
+        m.w32(codes + (idx << 2), 0);
+    }
+
+    1
+}

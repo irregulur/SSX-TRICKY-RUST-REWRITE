@@ -264,3 +264,17 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   crossing segments via `PS2Render_ClipLine` (`0x1e50d8`), and submits via `StripPacket_Destroy(2)`.
 - Checked bit-for-bit across both functions in `tests/render_gfxman_lines_tail.rs` (reducing `render`
   `not started` from 10 to 8).
+
+## 6-plane screen-space line clipper (row G7z3, `rendertail.rs`, checked: `tests/render_clipline_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **`PS2Render_ClipLine` (`0x1e50d8`, 5120B)**: clips a 2-vertex line segment (`verts[2]` stride `0x30`, `scr[2]`
+  stride `0x10`, `codes[2]`) against all 6 frustum planes in exact order Near (`0x20`, `+0x17b8/+0x17bc`), Far
+  (`0x10`, `+0x17c8/+0x17cc`), Top (`0x08`, `+0x17b4`), Bottom (`0x04`, `+0x17c4`), Left (`0x02`, `+0x17b0`),
+  and Right (`0x01`, `+0x17c0`), returning 0 on trivial reject after Near/Far/Top/Bottom or 1 otherwise.
+- Near/Far compute `t = (s0.w - w_clip) / (s0.w - s1.w)` and perspective-correct `t_attr = (t * s1.w) / w_clip`;
+  Top/Bottom/Left/Right use linear `t`. Preserves the original unsigned-subtraction (`c1.wrapping_sub(c0)` as
+  `u32 -> f32`) color-channel interpolation when `c1 < c0`.
+- Checked bit-for-bit across all 6 planes and ~40 randomized/edge cases in `tests/render_clipline_tail.rs`
+  (reducing `render` `not started` from 8 to 7).
