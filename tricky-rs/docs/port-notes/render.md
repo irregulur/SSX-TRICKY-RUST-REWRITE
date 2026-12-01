@@ -223,3 +223,28 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `Dma_SendGif`.
 - Checked bit-for-bit across all 3 functions in `tests/render_gfxman_display_tail.rs` (reducing `render`
   `not started` from 17 to 14).
+
+## `cPS2GraphicsMan` font string draw, screen projection, 3D circle & frustum clip point (row G7z1, `rendertail.rs`, checked: `tests/render_gfxman_draw_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Font string draw (`cPS2GraphicsMan::vf72_1dd9f8` `0x1dd9f8`)**: calls `PS2Render_UpdateModelMatrices`,
+  emits 32-byte `ST/XYZ2/ST/XYZ2` sprite entries per glyph resolved by `Font_FindGlyph` in either 2D-ortho
+  mode (using `+0x1730/+0x1744/+0x1758/+0x1760..+0x1768`) or 3D-perspective mode (transforming glyph center by
+  `+0x1770`, perspective-dividing, and offsetting by `(half_w * m00 * inv_w, half_h * m11 * inv_w)`), builds
+  the `0x50`-byte `DMAcnt` + `VIF DIRECT` + `PRIM/RGBAQ` (`rgb * 242.25`, `a * 128.0`) + REGLIST `0x5252`
+  header, advances `+0x680`, and submits via `PS2Render_Submit`.
+- **Pixel projection (`cPS2GraphicsMan::vf78_1e1730` `0x1e1730`)**: refreshes cached matrices (`+0x1770`,
+  `+0x490`, `+0x510`, `+0x5b0`) and selects matrix set / viewport when `+0x17d0 == 0`, projects via
+  `PS2Render_ProjectToScreen`, subtracts `(2048 - width/2, 2048 - height/2)` with `i32` truncation, clamps Z
+  to `0..=0x00ffffff`, and returns `out_vec4`.
+- **Billboarded 3D circle (`cPS2GraphicsMan::vf76_1e3a98` `0x1e3a98`)**: transforms center by current modelview
+  (`vf+0xf8`), culls when `z > 3000.0`, selects LOD stride `1/2/4` (`> 750` / `> 2000`) when `step <= 0`,
+  lazily initializes the 16-entry unit circle at `0x3d0f70` (`gCircleInit` `0x33f0ac`), builds a closed
+  line-strip vertex buffer on the stack (`0x30` stride, ARGB→RGBA scaled by `128.0`), and submits via virtual
+  `+0x238`.
+- **Frustum clip outcode (`cPS2GraphicsMan::vf77_1e8210` `0x1e8210`)**: refreshes cached matrices if dirty,
+  transforms by `+0x1770`, computes `sx = x/w`, `sy = y/w`, tests against `(+0x17b0..+0x17c8)` into bits
+  `1/2/4/8/0x10/0x20`, XORing with `0x2f` when `1/w < 0`.
+- Checked bit-for-bit across all 4 functions in `tests/render_gfxman_draw_tail.rs` (reducing `render`
+  `not started` from 14 to 10).

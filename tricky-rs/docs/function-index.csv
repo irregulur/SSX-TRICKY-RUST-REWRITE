@@ -3043,7 +3043,7 @@ address,size,name,system,status
 0x1dd450,156,cPS2GraphicsMan::vf35_1dd450,render,checked
 0x1dd4f0,216,cPS2GraphicsMan::vf15_1dd4f0,render,checked
 0x1dd5c8,1072,cPS2GraphicsMan::vf71_1dd5c8,render,checked
-0x1dd9f8,1764,cPS2GraphicsMan::vf72_1dd9f8,render,not started
+0x1dd9f8,1764,cPS2GraphicsMan::vf72_1dd9f8,render,checked
 0x1de0e0,1764,cPS2GraphicsMan::vf73_1de0e0,render,checked
 0x1de7c8,704,cPS2GraphicsMan::vf67_1de7c8,render,checked
 0x1dea88,180,PS2Render_ResetMeshCache,render,checked
@@ -3079,7 +3079,7 @@ address,size,name,system,status
 0x1e1668,136,cPS2GraphicsMan::vf48_1e1668,render,checked
 0x1e16f0,28,cPS2GraphicsMan::vf49_1e16f0,render,checked
 0x1e1710,28,cPS2GraphicsMan::vf50_1e1710,render,checked
-0x1e1730,988,cPS2GraphicsMan::vf78_1e1730,render,not started
+0x1e1730,988,cPS2GraphicsMan::vf78_1e1730,render,checked
 0x1e1b10,768,cPS2GraphicsMan::CullBox,render,checked
 0x1e1e10,88,cPS2GraphicsMan::vf80_1e1e10,render,checked
 0x1e1e68,92,cPS2GraphicsMan::vf81_1e1e68,render,not started
@@ -3090,7 +3090,7 @@ address,size,name,system,status
 0x1e2a60,1024,cPS2GraphicsMan::vf74_1e2a60,render,checked
 0x1e2e60,1024,cPS2GraphicsMan::vf75_1e2e60,render,checked
 0x1e3260,2100,cPS2GraphicsMan::vf70_1e3260,render,not started
-0x1e3a98,1292,cPS2GraphicsMan::vf76_1e3a98,render,not started
+0x1e3a98,1292,cPS2GraphicsMan::vf76_1e3a98,render,checked
 0x1e3fa8,52,Gfx_VblankStartHandler,render,not started
 0x1e3fe0,68,Gfx_OnVblankStart,render,checked
 0x1e4028,52,Gfx_Vif1DmaHandler,render,not started
@@ -3123,7 +3123,7 @@ address,size,name,system,status
 0x1e7fc0,220,StripPacket_AddVertex,render,checked
 0x1e80a0,340,StripPacket_Destroy,render,checked
 0x1e81f8,20,StripPacket_Init,render,checked
-0x1e8210,924,cPS2GraphicsMan::vf77_1e8210,render,not started
+0x1e8210,924,cPS2GraphicsMan::vf77_1e8210,render,checked
 0x1e85b0,648,PS2Render_UpdateModelMatrices,render,ported
 0x1e8838,140,PS2Render_Submit,render,checked
 0x1e88c8,96,PS2Render_FlushState,render,checked

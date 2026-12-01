@@ -4168,3 +4168,390 @@ pub fn gfx_program_display(m: &mut Mem, env: &mut dyn RenderEnv, this: u32, pmod
     let qwc = p.wrapping_sub(G_DISPLAY_PKT) >> 4;
     env.call(m, DMA_SEND_GIF, &[G_DISPLAY_PKT, qwc, 6])
 }
+
+// ---- Row G7z1: cPS2GraphicsMan::vf72_1dd9f8, vf78_1e1730, vf76_1e3a98, vf77_1e8210 ----
+
+pub const G_CIRCLE_INIT: u32 = 0x0033_f0ac;
+pub const G_CIRCLE_TBL: u32 = 0x003d_0f70;
+pub const FONT_FIND_GLYPH: u32 = 0x0019_cc10;
+pub const PS2RENDER_UPDATE_MODEL_MATRICES: u32 = 0x001e_85b0;
+
+fn update_cached_matrices(m: &mut Mem, env: &mut dyn RenderEnv, gfx: u32) {
+    if m.r32(gfx + 0x17d0) == 0 {
+        m.w32(gfx + 0x17d0, 1);
+        let cur_m = read_m4(m, m.r32(gfx + 0x3f4));
+        let m1770 = mul_m4(&read_m4(m, gfx + 0x1730), &cur_m);
+        write_m4(m, gfx + 0x1770, m1770);
+        let cur_m2 = read_m4(m, m.r32(gfx + 0x3f4));
+        write_m4(m, gfx + 0x490, cur_m2);
+        let m510 = mul_m4(&read_m4(m, gfx + 0x4d0), &cur_m2);
+        write_m4(m, gfx + 0x510, m510);
+        let m5b0 = mul_m4(&read_m4(m, gfx + 0x570), &cur_m2);
+        write_m4(m, gfx + 0x5b0, m5b0);
+        env.call(m, PS2DRAW_SELECT_MATRIX_SET, &[m.r32(gfx + 0x480)]);
+        env.call(m, PS2DRAW_SELECT_VIEWPORT, &[m.r32(gfx + 0x480), gfx + 0x610]);
+    }
+}
+
+/// `cPS2GraphicsMan::vf72_1dd9f8` 0x1dd9f8(this, font, text_ptr, color_ptr, x, y, sx, sy, u_scale, v_scale, z):
+/// update model matrices, emit a 2D-ortho or 3D-perspective REGLIST sprite packet (`ST/XYZ2/ST/XYZ2`) for each
+/// glyph found via `Font_FindGlyph`, prepend the `0x50`-byte DMAcnt/VIF DIRECT/PRIM/RGBAQ header, advance
+/// `this+0x680`, and submit via `PS2Render_Submit`.
+#[allow(clippy::too_many_arguments)]
+pub fn ps2_gfx_draw_font_string(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    font: u32,
+    text_ptr: u32,
+    color_ptr: u32,
+    mut x: F,
+    y: F,
+    sx: F,
+    sy: F,
+    u_scale: F,
+    v_scale: F,
+    z: F,
+) {
+    env.call(m, PS2RENDER_UPDATE_MODEL_MATRICES, &[this]);
+    let slot = m.r32(this + 0xe4);
+    let hdr = m.r32(this + 0x680);
+    let ortho = m.r32(this + slot.wrapping_mul(0x34) + 0x14);
+    let mut p = hdr.wrapping_add(0x50);
+    let mut cur = text_ptr;
+    let mut count = 0u32;
+
+    if ortho != 0 {
+        let z_scr = F(f32::from_bits(m.r32(this + 0x1758))) * z + F(f32::from_bits(m.r32(this + 0x1768)));
+        while m.r8(cur) != 0 {
+            let ch = m.r8(cur) as u32;
+            let g = env.call(m, FONT_FIND_GLYPH, &[font, ch]);
+            if g != 0 {
+                count = count.wrapping_add(1);
+                let m00 = F(f32::from_bits(m.r32(this + 0x1730)));
+                let m11 = F(f32::from_bits(m.r32(this + 0x1744)));
+                let m30 = F(f32::from_bits(m.r32(this + 0x1760)));
+                let m31 = F(f32::from_bits(m.r32(this + 0x1764)));
+
+                let gu = m.r16(g + 4) as u32;
+                let gv = m.r16(g + 6) as u32;
+                let gw = m.r8(g + 2) as u32;
+                let gh = m.r8(g + 3) as u32;
+
+                let u0 = F(gu as i32 as f32) * u_scale;
+                let v0 = F(gv as i32 as f32) * v_scale;
+                let u1 = F(gu.wrapping_add(gw) as i32 as f32) * u_scale;
+                let v1 = F(gv.wrapping_add(gh) as i32 as f32) * v_scale;
+
+                let st0 = (u0.0.to_bits() as i32 as i64 as u64) | ((v0.0.to_bits() as u64) << 32);
+                let st1 = (u1.0.to_bits() as i32 as i64 as u64) | ((v1.0.to_bits() as u64) << 32);
+                let z_i = (crate::ps2f::load(z_scr.0) as i32 as u64) << 32;
+
+                let ox = F((m.r8(g + 9) as i8) as i32 as f32);
+                let oy = F((m.r8(g + 0xa) as i8) as i32 as f32);
+                let x0 = (x + ox * sx) * m00 + m30;
+                let y0 = (y + oy * sy) * m11 + m31;
+                let x1 = x0 + (F(gw as i32 as f32) * sx) * m00;
+                let y1 = y0 + (F(gh as i32 as f32) * sy) * m11;
+
+                let xyz0 = (crate::ps2f::load(x0.0) as i32 as i64 as u64)
+                    | (((crate::ps2f::load(y0.0) as i32 as i64) as u64) << 16)
+                    | z_i;
+                let xyz1 = (crate::ps2f::load(x1.0) as i32 as i64 as u64)
+                    | (((crate::ps2f::load(y1.0) as i32 as i64) as u64) << 16)
+                    | z_i;
+
+                w64(m, p, st0);
+                w64(m, p + 8, xyz0);
+                w64(m, p + 0x10, st1);
+                w64(m, p + 0x18, xyz1);
+                p = p.wrapping_add(0x20);
+
+                let adv = F((m.r8(g + 8) as i8) as i32 as f32);
+                x = x + adv * sx;
+            }
+            cur = cur.wrapping_add(1);
+        }
+    } else {
+        while m.r8(cur) != 0 {
+            let ch = m.r8(cur) as u32;
+            let g = env.call(m, FONT_FIND_GLYPH, &[font, ch]);
+            if g != 0 {
+                count = count.wrapping_add(1);
+                let m00 = F(f32::from_bits(m.r32(this + 0x1730)));
+                let m11 = F(f32::from_bits(m.r32(this + 0x1744)));
+
+                let gu = m.r16(g + 4) as u32;
+                let gv = m.r16(g + 6) as u32;
+                let gw = m.r8(g + 2) as u32;
+                let gh = m.r8(g + 3) as u32;
+
+                let u0 = F(gu as i32 as f32) * u_scale;
+                let v0 = F(gv as i32 as f32) * v_scale;
+                let u1 = F(gu.wrapping_add(gw) as i32 as f32) * u_scale;
+                let v1 = F(gv.wrapping_add(gh) as i32 as f32) * v_scale;
+
+                let hw = (F(gw as i32 as f32) * sx) * F(0.5);
+                let hh = (F(gh as i32 as f32) * sy) * F(0.5);
+                let ox = F((m.r8(g + 9) as i8) as i32 as f32);
+                let oy = F((m.r8(g + 0xa) as i8) as i32 as f32);
+                let cx = (x + ox * sx) + hw;
+                let cy = (y + oy * sy) + hh;
+
+                let mat = read_m4(m, this + 0x1770);
+                let tr = transform_v4(&mat, [cx, cy, z, F(1.0)]);
+                let inv_w = F(1.0) / tr[3];
+                let pc = [tr[0] * inv_w, tr[1] * inv_w, tr[2], inv_w];
+                let delta = [(m00 * hw) * inv_w, (m11 * hh) * inv_w, F(0.0), F(0.0)];
+
+                let v_min = [pc[0] - delta[0], pc[1] - delta[1], pc[2] - delta[2], pc[3] - delta[3]];
+                let v_max = [pc[0] + delta[0], pc[1] + delta[1], pc[2] + delta[2], pc[3] + delta[3]];
+
+                let st0 = (u0.0.to_bits() as i32 as i64 as u64) | ((v0.0.to_bits() as u64) << 32);
+                let st1 = (u1.0.to_bits() as i32 as i64 as u64) | ((v1.0.to_bits() as u64) << 32);
+                let xyz0 = (crate::ps2f::load(v_min[0].0) as i32 as i64 as u64)
+                    | (((crate::ps2f::load(v_min[1].0) as i32 as i64) as u64) << 16)
+                    | (((crate::ps2f::load((v_min[2] * v_min[3]).0) as i32) as u64) << 32);
+                let xyz1 = (crate::ps2f::load(v_max[0].0) as i32 as i64 as u64)
+                    | (((crate::ps2f::load(v_max[1].0) as i32 as i64) as u64) << 16)
+                    | (((crate::ps2f::load((v_max[2] * v_max[3]).0) as i32) as u64) << 32);
+
+                w64(m, p, st0);
+                w64(m, p + 8, xyz0);
+                w64(m, p + 0x10, st1);
+                w64(m, p + 0x18, xyz1);
+                p = p.wrapping_add(0x20);
+
+                let adv = F((m.r8(g + 8) as i8) as i32 as f32);
+                x = x + adv * sx;
+            }
+            cur = cur.wrapping_add(1);
+        }
+    }
+
+    let c242 = F(f32::from_bits(0x4372_4000));
+    let c128 = F(128.0);
+    let ca = (F(f32::from_bits(m.r32(color_ptr))) * c128).0 as i32 as i64 as u64;
+    let cr = (F(f32::from_bits(m.r32(color_ptr + 4))) * c242).0 as i32 as i64 as u64;
+    let cg = (F(f32::from_bits(m.r32(color_ptr + 8))) * c242).0 as i32 as i64 as u64;
+    let cb = (F(f32::from_bits(m.r32(color_ptr + 0xc))) * c242).0 as i32 as i64 as u64;
+    let q_bits = 1.0f32.to_bits() as u64;
+    let rgbaq = cr | (cg << 8) | (cb << 16) | (ca << 24) | (q_bits << 32);
+
+    let g2 = count << 1;
+    let dma_tag = (g2.wrapping_add(4) | 0x1000_0000) as i32 as i64 as u64;
+    let vif_direct = ((g2.wrapping_add(3) | 0x5000_0000) as u64) << 32;
+    let sprite_gif = ((count | 0x8000) as i32 as i64 as u64) | (0x8800u64 << 47);
+
+    w64(m, hdr, dma_tag);
+    w64(m, hdr + 8, 0);
+    w64(m, hdr + 0x10, 0);
+    w64(m, hdr + 0x18, vif_direct);
+    w64(m, hdr + 0x20, 0x2400_0000_0000_0001u64);
+    w64(m, hdr + 0x28, 0x10);
+    w64(m, hdr + 0x30, 0x56);
+    w64(m, hdr + 0x38, rgbaq);
+    w64(m, hdr + 0x40, sprite_gif);
+    w64(m, hdr + 0x48, 0x5252);
+    m.w32(this + 0x680, p.wrapping_add(0x10));
+    env.call(m, PS2_RENDER_SUBMIT, &[this, hdr, p, 0]);
+}
+
+/// `cPS2GraphicsMan::vf78_1e1730` 0x1e1730(out_vec4, this, in_vec4): refresh cached matrices if dirty, project
+/// `in_vec4` via `PS2Render_ProjectToScreen`, convert GS screen coords back to pixel coords centered at
+/// `(2048 - w/2, 2048 - h/2)` truncated to integers, clamp Z to `0..=0x00ffffff`, write `out_vec4`, and return
+/// `out_vec4`.
+pub fn ps2_gfx_project_to_pixel(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    out_vec4: u32,
+    this: u32,
+    in_vec4: u32,
+) -> u32 {
+    update_cached_matrices(m, env, this);
+    ps2_render_project_to_screen(m, out_vec4, this, in_vec4);
+
+    let w_half = u32_to_ps2f(m.r32(this + 0x698) >> 1);
+    let px = F(f32::from_bits(m.r32(out_vec4))) - (F(2048.0) - w_half);
+    m.w32(out_vec4, ((crate::ps2f::load(px.0) as i32) as f32).to_bits());
+
+    let h_half = u32_to_ps2f(m.r32(this + 0x69c) >> 1);
+    let py = F(f32::from_bits(m.r32(out_vec4 + 4))) - (F(2048.0) - h_half);
+    m.w32(out_vec4 + 4, ((crate::ps2f::load(py.0) as i32) as f32).to_bits());
+
+    let pz_i = crate::ps2f::load(f32::from_bits(m.r32(out_vec4 + 8))) as i32;
+    let cz = if pz_i < 0 { 0 } else { pz_i.min(0x00ff_ffff) };
+    m.w32(out_vec4 + 8, (cz as f32).to_bits());
+
+    out_vec4
+}
+
+/// `cPS2GraphicsMan::vf76_1e3a98` 0x1e3a98(this, center_ptr, color_ptr, step_in, radius): transform `center_ptr`
+/// by current modelview matrix (`vf+0xf8`), cull if `z > 3000.0`, pick LOD stride (`1/2/4` when `step_in <= 0`),
+/// lazily populate the 16-entry unit circle at `0x3d0f70`, build a closed billboarded line-strip vertex buffer
+/// at `sp_frame+0x60`, and draw via `this` virtual `+0x238`.
+#[allow(clippy::too_many_arguments)]
+pub fn ps2_gfx_draw_circle(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    center_ptr: u32,
+    color_ptr: u32,
+    step_in: i32,
+    radius: F,
+    sp_frame: u32,
+) {
+    let mv_ptr = call_gfx_vf(m, env, this, 0xf8, &[]);
+    let mv = read_m4(m, mv_ptr);
+    let center = transform_v4(&mv, read_v4(m, center_ptr));
+    if 3000.0f32 < crate::ps2f::load(center[2].0) {
+        return;
+    }
+
+    let step = if step_in > 0 {
+        step_in
+    } else if 2000.0f32 < crate::ps2f::load(center[2].0) {
+        4
+    } else if 750.0f32 < crate::ps2f::load(center[2].0) {
+        2
+    } else {
+        1
+    };
+
+    if m.r32(G_CIRCLE_INIT) == 0 {
+        const P1: u32 = 0x3f80_0000;
+        const N1: u32 = 0xbf80_0000;
+        const PA: u32 = 0x3ec2_8f5c;
+        const NA: u32 = 0xbec2_8f5c;
+        const PB: u32 = 0x3f35_c28f;
+        const NB: u32 = 0xbf35_c28f;
+        const PC: u32 = 0x3f6b_851f;
+        const NC: u32 = 0xbf6b_851f;
+        const PTS: [(u32, u32); 16] = [
+            (0, P1),
+            (PA, PC),
+            (PB, PB),
+            (PC, PA),
+            (P1, 0),
+            (PC, NA),
+            (PB, NB),
+            (PA, NC),
+            (0, N1),
+            (NA, NC),
+            (NB, NB),
+            (NC, NA),
+            (N1, 0),
+            (NC, PA),
+            (NB, PB),
+            (NA, PC),
+        ];
+        for (i, &(cx, cy)) in PTS.iter().enumerate() {
+            let a = G_CIRCLE_TBL.wrapping_add((i as u32) << 4);
+            m.w32(a, cx);
+            m.w32(a + 4, cy);
+            m.w32(a + 8, 0);
+            m.w32(a + 0xc, 0);
+        }
+        m.w32(G_CIRCLE_INIT, 1);
+    }
+
+    call_gfx_vf(m, env, this, 0x1f0, &[0xffff_ffff, 0]);
+    call_gfx_vf(m, env, this, 0x1e0, &[0]);
+    call_gfx_vf(m, env, this, 0xd8, &[]);
+    call_gfx_vf(m, env, this, 0x108, &[]);
+
+    let verts = sp_frame.wrapping_add(0x60);
+    let c128 = F(128.0);
+    let mut count = 0u32;
+    let mut idx = 0i32;
+    while idx < 16 {
+        let v = verts.wrapping_add(count.wrapping_mul(0x30));
+        let ca = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr))) * c128).0) as i32 as u32;
+        let cr = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr + 4))) * c128).0) as i32 as u32;
+        let cg = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr + 8))) * c128).0) as i32 as u32;
+        let cb = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr + 0xc))) * c128).0) as i32 as u32;
+        m.w32(v + 0x10, cr);
+        m.w32(v + 0x14, cg);
+        m.w32(v + 0x18, cb);
+        m.w32(v + 0x1c, ca);
+
+        let pt = read_v4(m, G_CIRCLE_TBL.wrapping_add((idx as u32) << 4));
+        let pos = [
+            center[0] + pt[0] * radius,
+            center[1] + pt[1] * radius,
+            center[2] + pt[2] * radius,
+            center[3] + pt[3] * radius,
+        ];
+        write_v4(m, v + 0x20, pos);
+        count = count.wrapping_add(1);
+        idx += step;
+    }
+
+    // Closing vertex from entry 0.
+    let v = verts.wrapping_add(count.wrapping_mul(0x30));
+    let ca = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr))) * c128).0) as i32 as u32;
+    let cr = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr + 4))) * c128).0) as i32 as u32;
+    let cg = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr + 8))) * c128).0) as i32 as u32;
+    let cb = crate::ps2f::load((F(f32::from_bits(m.r32(color_ptr + 0xc))) * c128).0) as i32 as u32;
+    m.w32(v + 0x10, cr);
+    m.w32(v + 0x14, cg);
+    m.w32(v + 0x18, cb);
+    m.w32(v + 0x1c, ca);
+    let pt0 = read_v4(m, G_CIRCLE_TBL);
+    let pos0 = [
+        center[0] + pt0[0] * radius,
+        center[1] + pt0[1] * radius,
+        center[2] + pt0[2] * radius,
+        center[3] + pt0[3] * radius,
+    ];
+    write_v4(m, v + 0x20, pos0);
+
+    call_gfx_vf(m, env, this, 0x238, &[count.wrapping_add(1), verts, 0]);
+    call_gfx_vf(m, env, this, 0x1e0, &[0]);
+    call_gfx_vf(m, env, this, 0xe0, &[]);
+}
+
+/// `cPS2GraphicsMan::vf77_1e8210` 0x1e8210(this, pt_ptr): refresh cached matrices if dirty, transform `pt_ptr`
+/// by `this+0x1770`, divide `x`/`y` by `w`, and return the 6-bit frustum clip outcode (`1/2/4/8/0x10/0x20`,
+/// XORed with `0x2f` when `1/w < 0`).
+pub fn ps2_gfx_clip_point(m: &mut Mem, env: &mut dyn RenderEnv, this: u32, pt_ptr: u32) -> u32 {
+    update_cached_matrices(m, env, this);
+    let mat = read_m4(m, this + 0x1770);
+    let tr = transform_v4(&mat, read_v4(m, pt_ptr));
+    let inv_w = F(1.0) / tr[3];
+    let sx = tr[0] * inv_w;
+    let sy = tr[1] * inv_w;
+
+    let min_x = f32::from_bits(m.r32(this + 0x17b0));
+    let max_x = f32::from_bits(m.r32(this + 0x17c0));
+    let min_y = f32::from_bits(m.r32(this + 0x17b4));
+    let max_y = f32::from_bits(m.r32(this + 0x17c4));
+    let near_z = f32::from_bits(m.r32(this + 0x17b8));
+    let far_z = f32::from_bits(m.r32(this + 0x17c8));
+
+    let mut code = 0u32;
+    if crate::ps2f::load(sx.0) < crate::ps2f::load(min_x) {
+        code = 2;
+    }
+    if crate::ps2f::load(max_x) < crate::ps2f::load(sx.0) {
+        code |= 1;
+    }
+    if crate::ps2f::load(sy.0) < crate::ps2f::load(min_y) {
+        code |= 8;
+    }
+    if crate::ps2f::load(max_y) < crate::ps2f::load(sy.0) {
+        code |= 4;
+    }
+    if crate::ps2f::load(inv_w.0) < 0.0f32 {
+        code ^= 0x2f;
+    } else {
+        let z = crate::ps2f::load(tr[2].0);
+        if crate::ps2f::load(near_z) < z {
+            code |= 0x20;
+        }
+        if z < crate::ps2f::load(far_z) {
+            code |= 0x10;
+        }
+    }
+    code
+}
