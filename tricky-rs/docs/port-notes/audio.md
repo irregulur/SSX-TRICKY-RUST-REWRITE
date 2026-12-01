@@ -2168,3 +2168,24 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   trims partial tail frames, and buffers overshoot into `+0x3c`.
 - Checked bit-for-bit across all 23 functions in `tests/libsnd_codecs_tail.rs` (reducing `lib-snd` `not started`
   from 243 to 220).
+
+## `lib-snd` `SoftMix` / `SoftVoice` / `SoftReverb` / `SndFxChain` controls & registration (row G10y, `libsnd_softmix.rs`, checked: `tests/libsnd_softmix_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Globals (`gSoftMix` `0x358cb8`, `gSoftReverb` `0x358ec0`)**: `SoftMix_SetDefaultMixer` (`0x2e0610`) sets
+  `mix_fn = 0x2e4af8` (`+0x1cc`) and block size `0x400` (`+0x0c`); `SoftMix_SetResampleQuality` (`0x2e0630`)
+  writes `+0x0e`; `SoftReverb_SetPaused` (`0x2e0ff0`) writes `+0x1c`; `SoftMix_RegisterPcm16`/`Xa`/`MicroTalk`
+  (`0x2e1530`/`0x2e1578`/`0x2e15c0`) populate init fn pointers at `+0x2c..+0x4c` and state sizes at `+0x98..+0xb8`.
+- **Reverb input (`SoftReverb_Clear` `0x2e0c10`, `SoftReverb_AddInput` `0x2e0c40`)**: `Clear` sets idle counter
+  `+0x1800 = 0x7d0` and zeroes `0x800` bytes; `AddInput` skips when `voice+8 == 0`, else invokes `mix_fn(count,
+  gain, src, gSoftReverb + offset*4)` and clears `+0x1800`.
+- **Sorted FX chain & voice controls (`SndFxChain_{Insert,Remove}` `0x2e1480`/`0x2e14e0`, `SoftVoice_CalcGain`
+  `0x2e00e0`, `SetFxSend` `0x2e1000`, `GetPosition` `0x2e1030`, `SetPitch` `0x2e1078`, `SetFxA` `0x2e1130`,
+  `SetDistortion` `0x2e1138`, `SetFirHz` `0x2e11e8`, `SetLowpass` `0x2e12a0`, `AddFx` `0x2e1360`, `RemoveFx`
+  `0x2e13f8`)**: `0x64`-byte voice structs at `*(0x358e80)` keep FX nodes sorted ascending by `i16` priority at
+  `node+0x0c` (`0x28` lowpass, `0x50` FIR, `0x78` distort, `0xa0` resample). `CalcGain` sets `voice+8 = (vol * send
+  >> 15) + (vol * send >> 16)`. `SetPitch` clamps step to `<= 0x40000` and picks linear interpolation when
+  `gSoftMix+0x0e > 0x18`.
+- Checked bit-for-bit across all 21 functions in `tests/libsnd_softmix_tail.rs` (reducing `lib-snd` and total
+  `not started` from 220 to **199**).

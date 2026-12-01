@@ -6711,37 +6711,37 @@ address,size,name,system,status
 0x2dfef0,156,SndVoice_CalcFxSend,lib-snd,not started
 0x2dff90,88,Snd_RandRange,lib-snd,checked
 0x2dffe8,240,SndPT_NextTag,lib-snd,ported
-0x2e00d8,8,SoftMix_ShutdownStub,lib-snd,not started
-0x2e00e0,32,SoftVoice_CalcGain,lib-snd,not started
+0x2e00d8,8,SoftMix_ShutdownStub,lib-snd,checked
+0x2e00e0,32,SoftVoice_CalcGain,lib-snd,checked
 0x2e0100,584,SoftVoice_Mix,lib-snd,not started
 0x2e0348,496,SoftMix_Init,lib-snd,not started
 0x2e0538,212,SoftMix_Shutdown,lib-snd,not started
-0x2e0610,32,SoftMix_SetDefaultMixer,lib-snd,not started
-0x2e0630,12,SoftMix_SetResampleQuality,lib-snd,not started
+0x2e0610,32,SoftMix_SetDefaultMixer,lib-snd,checked
+0x2e0630,12,SoftMix_SetResampleQuality,lib-snd,checked
 0x2e0640,488,SoftVoice_Start,lib-snd,not started
 0x2e0828,128,SoftVoice_SetPlaying,lib-snd,not started
 0x2e08a8,52,SoftVoice_StopAndNotify,lib-snd,not started
 0x2e08e0,160,SoftVoice_Stop,lib-snd,not started
 0x2e0980,104,SoftVoice_SetVolume,lib-snd,not started
 0x2e09e8,552,SoftMix_Mix,lib-snd,not started
-0x2e0c10,48,SoftReverb_Clear,lib-snd,not started
-0x2e0c40,76,SoftReverb_AddInput,lib-snd,not started
+0x2e0c10,48,SoftReverb_Clear,lib-snd,checked
+0x2e0c40,76,SoftReverb_AddInput,lib-snd,checked
 0x2e0c90,864,SoftReverb_Process,lib-snd,not started
-0x2e0ff0,12,SoftReverb_SetPaused,lib-snd,not started
-0x2e1000,48,SoftVoice_SetFxSend,lib-snd,not started
-0x2e1030,68,SoftVoice_GetPosition,lib-snd,not started
-0x2e1078,184,SoftVoice_SetPitch,lib-snd,not started
-0x2e1130,8,SoftVoice_SetFxA,lib-snd,not started
-0x2e1138,176,SoftVoice_SetDistortion,lib-snd,not started
-0x2e11e8,184,SoftVoice_SetFirHz,lib-snd,not started
-0x2e12a0,188,SoftVoice_SetLowpass,lib-snd,not started
-0x2e1360,148,SoftVoice_AddFx,lib-snd,not started
-0x2e13f8,132,SoftVoice_RemoveFx,lib-snd,not started
-0x2e1480,92,SndFxChain_Insert,lib-snd,not started
-0x2e14e0,76,SndFxChain_Remove,lib-snd,not started
-0x2e1530,72,SoftMix_RegisterPcm16,lib-snd,not started
-0x2e1578,72,SoftMix_RegisterXa,lib-snd,not started
-0x2e15c0,52,SoftMix_RegisterMicroTalk,lib-snd,not started
+0x2e0ff0,12,SoftReverb_SetPaused,lib-snd,checked
+0x2e1000,48,SoftVoice_SetFxSend,lib-snd,checked
+0x2e1030,68,SoftVoice_GetPosition,lib-snd,checked
+0x2e1078,184,SoftVoice_SetPitch,lib-snd,checked
+0x2e1130,8,SoftVoice_SetFxA,lib-snd,checked
+0x2e1138,176,SoftVoice_SetDistortion,lib-snd,checked
+0x2e11e8,184,SoftVoice_SetFirHz,lib-snd,checked
+0x2e12a0,188,SoftVoice_SetLowpass,lib-snd,checked
+0x2e1360,148,SoftVoice_AddFx,lib-snd,checked
+0x2e13f8,132,SoftVoice_RemoveFx,lib-snd,checked
+0x2e1480,92,SndFxChain_Insert,lib-snd,checked
+0x2e14e0,76,SndFxChain_Remove,lib-snd,checked
+0x2e1530,72,SoftMix_RegisterPcm16,lib-snd,checked
+0x2e1578,72,SoftMix_RegisterXa,lib-snd,checked
+0x2e15c0,52,SoftMix_RegisterMicroTalk,lib-snd,checked
 0x2e15f8,8,SndMt_GetPosOneShot,lib-snd,checked
 0x2e1600,348,SndMt_PullOneShot,lib-snd,checked
 0x2e1760,108,SndMt_InitOneShot,lib-snd,checked
