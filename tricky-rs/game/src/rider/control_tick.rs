@@ -240,6 +240,25 @@ struct Env<'a> {
     motion: Option<u32>,
     /// `Boarder_RotateAboutAxis` 0x128a60's angles about the board's up, in order
     turn: f32,
+    /// the rider's fields the gestures read and write
+    gest: Gesture,
+}
+
+/// What the gestures (`Boarder_PlayCelebrate`, `_PlayDisappointed`, `_UpdateLeanAnim`, `_PlayTakeoffClip`,
+/// `CruiseControl_RandomFlourish`) read and write of the rider besides the state's fields
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Gesture {
+    /// the tick now and the celebration / disappointment ticks (+0x2c, +0x30, −1 none) with the celebration's amount
+    tick: i32,
+    celebrate: i32,
+    celebrate_amt: f32,
+    disappointed: i32,
+    /// the stance word rider+0x1b4 and the rail kind rider+0x1dc (the take-off clip's row)
+    stance: u32,
+    row: u32,
+    /// the speech they ask for
+    celebrated: Option<f32>,
+    disappointed_line: bool,
 }
 
 /// The brake, crouch and steer of a state's rider as `finish`'s helpers take them
@@ -342,9 +361,12 @@ impl ControlEnv for Env<'_> {
         }
         (*self.meter, *self.boost_level) = (f.meter, f.boost_level);
     }
-    // STANDIN (row G5d): the lean animation, the turn of a bump clip, the celebrations, taunts and flourishes are the
-    // animation's
-    fn update_lean_anim(&mut self, _r: &mut control::Rider, _a: f32, _b: f32) {}
+    /// `Boarder_UpdateLeanAnim` 0x127918
+    fn update_lean_anim(&mut self, _r: &mut control::Rider, a: f32, b: f32) {
+        if let Some(an) = self.anim {
+            an.update_lean_anim(a, b, self.gest.stance, &mut crate::rand::rand_game);
+        }
+    }
     /// `Boarder_RotateAboutAxis` 0x128a60 about the board's up: the port turns its heading after the update
     /// ([`Rider::turn_about_up`])
     fn rotate_about_axis(&mut self, _r: &mut control::Rider, angle: f32) {
@@ -362,17 +384,78 @@ impl ControlEnv for Env<'_> {
     fn takeoff_spin_rates(&mut self, _r: &mut control::Rider) {
         self.state = Some(SPIN);
     }
-    fn play_celebrate(&mut self, _r: &mut control::Rider) {}
-    fn play_disappointed(&mut self, _r: &mut control::Rider) {}
+    /// `Boarder_PlayCelebrate` 0x128150: a celebration started (+0x2c) with layer 1 playing a clip of type 8: within
+    /// 360 ticks clip 0x214 under the mask of the pivot part's layers +3, +6, +10, +12, +4, +9, +11, +5, +7, +8, +2 and
+    /// `Speech_Celebrate` 0x235298(the amount +0x34); then none (−1)
+    fn play_celebrate(&mut self, _r: &mut control::Rider) {
+        let g = &mut self.gest;
+        if g.celebrate < 0 {
+            return;
+        }
+        let Some(a) = self.anim else { return };
+        if a.clip_type(1) != 8 {
+            return;
+        }
+        if g.tick.wrapping_sub(g.celebrate) < 0x168 {
+            a.play_clip_masked(0x214, &[3, 6, 10, 12, 4, 9, 11, 5, 7, 8, 2], &mut crate::rand::rand_game);
+            g.celebrated = Some(g.celebrate_amt);
+        }
+        g.celebrate = -1;
+    }
+    /// `Boarder_PlayDisappointed` 0x127e80: a disappointment started (+0x30), layer 1 playing a clip of type 8 and
+    /// layer 0 0x1ff or 0x2ef: within 360 ticks clip 0x215 under the same mask as the celebration; then, unless in the
+    /// finish state (6), `Speech_Disappointed` 0x235468; then none (−1)
+    fn play_disappointed(&mut self, r: &mut control::Rider) {
+        let g = &mut self.gest;
+        if g.disappointed < 0 {
+            return;
+        }
+        let Some(a) = self.anim else { return };
+        if a.clip_type(1) != 8 || !matches!(a.clip(0), 0x1ff | 0x2ef) {
+            return;
+        }
+        if g.tick.wrapping_sub(g.disappointed) < 0x168 {
+            a.play_clip_masked(0x215, &[3, 6, 10, 12, 4, 9, 11, 5, 7, 8, 2], &mut crate::rand::rand_game);
+        }
+        if r.control != 6 {
+            g.disappointed_line = true;
+        }
+        g.disappointed = -1;
+    }
     /// `Boarder_PlayWindUpMasked` 0x127d08
     fn play_wind_up(&mut self, _r: &mut control::Rider) {
         if let Some(a) = self.anim {
             a.play_wind_up_masked(&mut crate::rand::rand_game);
         }
     }
-    fn play_takeoff(&mut self, _r: &mut control::Rider) {}
+    /// `Boarder_PlayTakeoffClip` 0x127298 (row rider+0x1dc)
+    fn play_takeoff(&mut self, _r: &mut control::Rider) {
+        if let Some(a) = self.anim {
+            a.play_takeoff_clip(self.gest.row, &mut crate::rand::rand_game);
+        }
+    }
+    // STANDIN: `Ride_AITauntCheck` 0x103660 (`taunt::ai_taunt`, checked) needs the race's pair records and the rival
+    // passed (rider+0x40.., +0x118..+0x124), which the port does not keep; the app's own taunt (`Rider::taunt_clip`)
+    // stands in (row G5h)
     fn ai_taunt_check(&mut self, _r: &mut control::Rider) {}
-    fn random_flourish(&mut self, _r: &mut control::Rider) {}
+    /// `CruiseControl_RandomFlourish` 0x103b88 (`taunt::flourish`, checked): the lean (+0x214, +0x218: the steer
+    /// record's now and rate), the crouch (+0x208), layer 1 riding (type 8)
+    fn random_flourish(&mut self, r: &mut control::Rider) {
+        let Some(a) = self.anim else { return };
+        let fr = crate::taunt::FlourishRider { riding: a.clip_type(1) == 8, lean: r.steer, lean_rate: r.steer_rate, crouch: r.crouch, layer: a.pivot_layer() };
+        let mut calls = Vec::new();
+        crate::taunt::flourish(&fr, &mut crate::rand::rand_game, &mut calls);
+        for c in calls {
+            match c {
+                crate::taunt::GestureCall::Mask(m) => a.set_bone_mask(m),
+                crate::taunt::GestureCall::Clip(clip) => {
+                    a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
+                }
+                crate::taunt::GestureCall::MaskOff => a.set_bone_mask(0xffff_ffff),
+                crate::taunt::GestureCall::Taunt(_) => {}
+            }
+        }
+    }
     // STANDIN: the rider's virtual +0x7c(1) (not ported)
     fn stop(&mut self, _r: &mut control::Rider) {}
     // STANDIN: no other riders for the look back (a head turn, row G5d)
@@ -453,6 +536,10 @@ impl Rider {
                 }
             }
             self.rail_turn_t = 0.0;
+        }
+        if self.ctl == GET_UP {
+            // `WipeOutRecoverControl_Exit` 0x108280: `Boarder_StartDisappointed`(1)
+            self.start_disappointed();
         }
         if self.ctl == GATE_ANTICIPATE {
             // `GateAnticipateControl_Exit` 0x106140: the launch speed (rider+0x1c8) from the last rock
@@ -624,7 +711,7 @@ impl Rider {
         let (mut meter, mut level) = (self.boost, self.boost_lvl);
         let mut speech = std::mem::take(&mut self.speech);
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0, gest: self.gesture() };
         let mut cr = self.control_rider();
         let mut na = self.natural_air_ctl;
         na.update(&mut env, pad, &mut cr);
@@ -886,7 +973,7 @@ impl Rider {
         // (no animation attached: the revert's clips over at once)
         let clip_id = if (self.ctl == LAND_HARD && self.hard_land <= 0.0) || matches!(self.ctl, CHANGE_FAKIE | FAKIE_CRUISE) { 0x1ff } else { 0x23e };
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0, gest: self.gesture() };
         let mut cr = self.control_rider();
         match self.ctl {
             CRUISE => {
@@ -905,11 +992,12 @@ impl Rider {
             }
             _ => {}
         }
-        let (state, jumped, turn) = (env.state, env.jumped, env.turn);
+        let (state, jumped, turn, gest) = (env.state, env.jumped, env.turn, env.gest);
         if let Some(f) = env.reset {
             self.reset_req = Some(Some(f));
         }
         self.speech = speech;
+        self.from_gesture(&gest);
         if self.ctl == FAKIE_CRUISE {
             // the fakie cruise's own writes: the slide-out's slowing (+0x150) and the stance it flips (+0x1b4, the
             // animation's +0x46d4 and facing +0x46e0)
@@ -1142,6 +1230,32 @@ impl Rider {
         a.play_clip_masked(clip, &[3, 6, 10, 12, 4, 9, 11, 5, 7, 8, 1, 2], &mut crate::rand::rand_game);
     }
 
+    /// The rider's fields the gestures take ([`Gesture`])
+    fn gesture(&self) -> Gesture {
+        Gesture {
+            tick: self.anim_tick,
+            celebrate: self.celebrate,
+            celebrate_amt: self.celebrate_amt,
+            disappointed: self.disappointed,
+            stance: self.stance(),
+            row: if self.rail.is_some() { self.rail_kind } else { 0 },
+            celebrated: None,
+            disappointed_line: false,
+        }
+    }
+
+    /// The gestures' fields back, and the speech they asked for (`Speech_Celebrate` 0x235298,
+    /// `Speech_Disappointed` 0x235468)
+    fn from_gesture(&mut self, g: &Gesture) {
+        (self.celebrate, self.disappointed) = (g.celebrate, g.disappointed);
+        if let Some(amount) = g.celebrated {
+            self.speech.push(RiderSpeech::Celebrate(amount));
+        }
+        if g.disappointed_line {
+            self.speech.push(RiderSpeech::Disappointed);
+        }
+    }
+
     /// The gate's fields as `crate::gate` takes them: the lean record rider+0x238..+0x240, the body offset +0x1c0, the
     /// launch speed +0x1c8 (cm/s), the velocity and the board's forward in the game's cm and axes, the motion and the
     /// start stat (stats+0x15)
@@ -1244,7 +1358,7 @@ impl Rider {
                 let (mut meter, mut level) = (self.boost, self.boost_lvl);
                 let mut speech = std::mem::take(&mut self.speech);
                 let anim = self.anim.clone();
-                let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: clip, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
+                let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: clip, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0, gest: self.gesture() };
                 let mut cr = self.control_rider();
                 let mut ride = false;
                 let mut reset = None;
@@ -1283,7 +1397,7 @@ impl Rider {
         let mut speech = std::mem::take(&mut self.speech);
         let anim = self.anim.clone();
         // (no animation attached: no get-up clip playing, so up at once)
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: self.race_state, motion: None, turn: 0.0 };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id: 0, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: self.race_state, motion: None, turn: 0.0, gest: self.gesture() };
         let mut cr = self.control_rider();
         if self.ctl == SIT_AND_WAIT {
             control::sit_and_wait(&mut env, &mut cr);
@@ -1332,7 +1446,7 @@ impl Rider {
         let mut speech = std::mem::take(&mut self.speech);
         let clip_id = self.wipe.as_ref().map_or(0x1ff, |w| w.clip as i32);
         let anim = self.anim.clone();
-        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0 };
+        let mut env = Env { meter: &mut meter, boost_level: &mut level, tricky, speech: &mut speech, clip_id, anim: anim.as_ref(), state: None, jumped: false, reset: None, race_state: 0, motion: None, turn: 0.0, gest: self.gesture() };
         let mut cr = self.control_rider();
         if self.ctl == GET_UP {
             control::get_up_state(&mut env, pad, &mut cr);

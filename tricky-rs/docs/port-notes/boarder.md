@@ -2422,3 +2422,31 @@ Port: `AnimHost::play_clip_masked`, `AnimHost::play_wind_up_masked`; `control_ti
 `Rider::land_normal_enter` (run by `set_control` entering 0xc). Checked in the app's tests (`tests/landing_game.rs`,
 live AnimHost, Luther): 0x216 on layer 1 in the air, 0x20c after a firm landing (crouch 0.456), none after a soft one
 (0.25), as the running game's recording showed.
+
+## G5g: the control states' gestures (irregulur/lynx, 2026-12-01)
+
+Proven (disassembly):
+- `Boarder_UpdateLeanAnim` 0x127918(x, y) (from cruise, natural air, spin, bump, gate 7): nothing with both 0 or a
+  clip of type 0x15 on layer 1; else the mask of the pivot part's layers +3, +6, +10, +12, +4, +9, +11, +5, +7, +8,
+  +1, +2, the angle (y = 0: ±π/2 by x's sign; else `Math_Atan`(x / y), ±π when y < 0) stored at rider+0x1e0, and the
+  clip: 0x207 under 0.5236 (30°), 0x208 over 2.6180 (150°), else 0x206 for a positive angle (0x205 riding switch),
+  0x205 for a negative one (0x206 switch); the mask all set after.
+- `Boarder_PlayCelebrate` 0x128150 / `Boarder_PlayDisappointed` 0x127e80 (cruise each tick; also the finish state):
+  nothing unless the timer (+0x2c / +0x30) is set and layer 1 is empty (`AnimCtl_GetClipType` answers 8 for no
+  clip); the disappointment also needs layer 0 at 0x1ff or 0x2ef. Within 0x168 ticks of the race's tick (+0x18 of the
+  race): clip 0x214 / 0x215 under the mask +3, +6, +10, +12, +4, +9, +11, +5, +7, +8, +2. The celebration then
+  `Speech_Celebrate` 0x235298(+0x34); the disappointment `Speech_Disappointed` 0x235468 unless in state 6 (also past
+  the 360 ticks). Then the timer −1.
+- Started by `Boarder_StartCelebrate` 0x11f3b8 (amount, flag; +0x30 −1) from `AirMotion_Update` (0x10914c: a new trick
+  landed, 100; 0x1091dc: else the landing's share above the level's threshold, the table 0x3625c8 by stats+0x74,
+  the player's level from `Career_GetPlayerLevel` 0x164840, 0 for computer riders) and `FinishState_Update`; and
+  `Boarder_StartDisappointed` 0x11f3f8 from `WipeOutRecoverControl_Exit` 0x108280 and `FinishState_Update`.
+  `Boarder_PlaceAt` clears both (flag 0).
+
+Port: `AnimHost::update_lean_anim`, `AnimHost::pivot_layer`; `control_tick::Env`'s `update_lean_anim`,
+`play_celebrate`, `play_disappointed`, `play_takeoff` (`Boarder_PlayTakeoffClip` 0x127298), `random_flourish`
+(`taunt::flourish`, checked); `Rider::start_celebrate`, `start_disappointed`, fields `celebrate`, `celebrate_amt`,
+`disappointed`, `level`; `RiderSpeech::Celebrate` / `Disappointed` to `speech::voices::on_graded_line` /
+`on_rider_line` in the app. Checked in `tests/landing_game.rs` (live AnimHost): 0x214 and its speech, 0x206 for a lean
+to the side. STANDIN: the rider's own tick for the race's; `level` 0 for the player; `Ride_AITauntCheck` (row G5h).
+Seen once: the app's `cargo test --bin tricky-rs` failed one test of 27 and passed on four reruns (not looked into).

@@ -1036,6 +1036,54 @@ impl AnimHost {
         got
     }
 
+    /// The pivot part's layer base (rider+0xb50 + 0x394 × +0x44d8; none when +0x44d8 is negative): the bits of the
+    /// masks the gestures set
+    pub fn pivot_layer(&self, slot: usize) -> Option<i32> {
+        let base = Self::rider_addr(slot);
+        let ix = self.mem.r32(base + 0x44d8);
+        ((ix as i32) >= 0).then(|| self.mem.r32(base + 0x79c + ix.wrapping_mul(0x394) + 0x3b4) as i32)
+    }
+
+    /// `Boarder_UpdateLeanAnim` 0x127918(x, y): with either direction set and layer 1 not playing a clip of type 0x15,
+    /// under the mask of the pivot part's layers +3, +6, +10, +12, +4, +9, +11, +5, +7, +8, +1, +2: the direction's
+    /// angle (atan(x / y), ±π/2 on the x axis, ±π past it behind) kept at rider+0x1e0, and its clip played: 0x207
+    /// within 30° of ahead, 0x208 past 150°, else 0x206 / 0x205 by its side (swapped riding switch: `stance` is the
+    /// stance word rider+0x1b4)
+    pub fn update_lean_anim(&mut self, slot: usize, x: f32, y: f32, stance: u32, rand_game: &mut dyn FnMut() -> u32) {
+        if x == 0.0 && y == 0.0 {
+            return;
+        }
+        if self.clip_type(slot, 1) == 0x15 {
+            return;
+        }
+        let half = f32::from_bits(0x3fc9_0fdb);
+        let pi = f32::from_bits(0x4049_0fdb);
+        let a = if y == 0.0 {
+            if 0.0 <= x { half } else { -half }
+        } else {
+            let t = crate::math::atan(x / y);
+            if y < 0.0 {
+                if 0.0 < x { t + pi } else { t - pi }
+            } else {
+                t
+            }
+        };
+        let base = Self::rider_addr(slot);
+        self.mem.w32(base + 0x1e0, a.to_bits());
+        let clip = if a.abs() < f32::from_bits(0x3f06_0a92) {
+            0x207
+        } else if f32::from_bits(0x4027_8d36) < a.abs() {
+            0x208
+        } else if 0.0 < a {
+            if stance == 0 { 0x206 } else { 0x205 }
+        } else if stance == 0 {
+            0x205
+        } else {
+            0x206
+        };
+        self.play_clip_masked(slot, clip, &[3, 6, 10, 12, 4, 9, 11, 5, 7, 8, 1, 2], rand_game);
+    }
+
     /// `Boarder_PlayWindUpMasked` 0x127d08: with a clip of type 8 on layer 1, clip 0x216 under the mask of the pivot
     /// part's layers +10, +8, +6, +12, +11, +7
     pub fn play_wind_up_masked(&mut self, slot: usize, rand_game: &mut dyn FnMut() -> u32) {
@@ -1429,6 +1477,12 @@ impl RiderAnim {
     }
     pub fn play_wind_up_masked(&self, rand_game: &mut dyn FnMut() -> u32) {
         self.lock().play_wind_up_masked(self.slot, rand_game);
+    }
+    pub fn pivot_layer(&self) -> Option<i32> {
+        self.lock().pivot_layer(self.slot)
+    }
+    pub fn update_lean_anim(&self, x: f32, y: f32, stance: u32, rand_game: &mut dyn FnMut() -> u32) {
+        self.lock().update_lean_anim(self.slot, x, y, stance, rand_game);
     }
     pub fn turn_all_layers(&self, angle: f32) {
         self.lock().turn_all_layers(self.slot, angle);

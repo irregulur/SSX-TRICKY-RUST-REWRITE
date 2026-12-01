@@ -255,6 +255,10 @@ pub enum RiderSpeech {
     /// 0x234d00(the other, this rider, `which`: not a shove, `crash`: knocked down), and for a knock-down
     /// `Speech_OnRiderHit` 0x233858(this rider, the other)
     Hit { by: u32, which: bool, crash: bool },
+    /// `Boarder_PlayCelebrate` 0x128150's `Speech_Celebrate` 0x235298(the celebration's amount, rider)
+    Celebrate(f32),
+    /// `Boarder_PlayDisappointed` 0x127e80's `Speech_Disappointed` 0x235468(rider)
+    Disappointed,
     /// `Sfx_OnTrickBookDone` 0x2190f0 from `Score_TrickBookCheck` 0x1579e0 (row C15b): three chimes at 250/500/750 ms.
     TrickBookDone,
 }
@@ -555,6 +559,15 @@ pub struct Rider {
     pub air_surface_ticks: i32,
     pub land_fall: f32,
     pub celebrate_idx: i32,
+    /// rider+0x2c and +0x30: the tick a celebration / a disappointment started (−1: none), +0x34 the celebration's
+    /// amount (`Boarder_StartCelebrate` 0x11f3b8, `Boarder_StartDisappointed` 0x11f3f8; played by `Boarder_PlayCelebrate`
+    /// 0x128150 and `Boarder_PlayDisappointed` 0x127e80 within 360 ticks)
+    pub celebrate: i32,
+    pub celebrate_amt: f32,
+    pub disappointed: i32,
+    /// stats+0x74: the player's level (`Career_GetPlayerLevel` 0x164840 in `Career_SetupPlayerRider` 0x16a8b8; 0 for a
+    /// computer rider, `Career_SetupAIRider`). STANDIN: 0 for every rider (the app does not hand the career's rank in)
+    pub level: u32,
     pub air_side: [f32; 4],
     /// the wind-ups the last take-off left the snow with (rider+0x220, +0x22c, before `Takeoff_SetSpinRates` clears them)
     pub takeoff_wind: (f32, f32),
@@ -634,7 +647,7 @@ impl Rider {
                sc: new_score(), tick_acc: 0.0, full_count: 0, rail_kind: 0, rail_lean: 0.0, rail_goal0: 0.0, rail_committed: 0.0, show_parts: Vec::new(), speech: Vec::new(), hit_by: u32::MAX, grab_scored: false, grab_tw: false, hit_wait: 0, att: None, last_hit: Default::default(), impact: 0.0, impact_n: [0.0; 4], knocks: 0.0, slot: 0, place_ray: None, place_start: false, hit_kind: 0, land_time: 0.0, takeoffs: 0, rail_blend: 0.0, rail_word: 0, rail_grid: false, rail_hit: [0.0; 4], spin_st: None, pad_dev: Default::default(), pad_from_host: false, pad_cfg: None, pad_tables: None, vibration: Default::default(), pad_rumble: Default::default(), rumble_muted: false, land_point: [0.0; 4], land_vel: [0.0; 4], land_word: u32::MAX, land_normal: [0.0, 0.0, 1.0, 0.0], takeoff_wind: (0.0, 0.0), ctl: control_tick::CRUISE, cruise: Default::default(), land_normal_ctl: Default::default(), natural_air_ctl: Default::default(), rail_ctl: Default::default(), rail_turn_t: 0.0, prewind_started: 0, trick_ctl: Default::default(), rec: Default::default(), boost_lvl: 0.0, reset_flag: 0, reset_req: None, reset: None, reset_acc: 0.0, fade: (1.0, 0.0), reset_ctx: ResetCtx::default(),
                vf7: crate::boarder_tick::TickRider { active: 1, time_scale: 1.0, speed_limit: SPEED_CAP * 100.0, ..Default::default() }, speed_sum: 0.0, speed_samples: 0.0, anim: None, clip_markers: None, anim_tick: 0,
                predict: crate::air::Predict { word: u32::MAX, normal: [0.0, 0.0, 1.0, 0.0], ..Default::default() },
-               air_surface_ticks: 0, land_fall: 0.0, celebrate_idx: 0, air_side: [0.0; 4] };
+               air_surface_ticks: 0, land_fall: 0.0, celebrate_idx: 0, celebrate: -1, celebrate_amt: 0.0, disappointed: -1, level: 0, air_side: [0.0; 4] };
         // the start line's `Boarder_PlaceAt` 0x11cae8 (`cBoarder::vf8` 0x116ab8: heading from the path's direction)
         r.att = Some((orient::placed_attitude(placed_heading(yaw), None), yaw));
         r
@@ -895,6 +908,9 @@ impl Rider {
     fn place(&mut self, pos: Vec3, yaw: f32, game_heading: f32) {
         let at = (pos, yaw);
         self.place_ray = Some((pos, game_heading));
+        // `Boarder_PlaceAt` 0x11cae8 (0x11cb48, 0x11cb54): `Boarder_StartCelebrate` / `_StartDisappointed` with 0: none
+        self.celebrate = -1;
+        self.disappointed = -1;
         self.place_start = false;
         self.pos = at.0 + Vec3::Y * 1.0146;
         self.yaw = at.1;
@@ -1242,6 +1258,19 @@ impl Rider {
     /// Script op 0xf (`Pickup_Meter` 0x11e958): straight onto the meter, in show-off only.
     pub fn pick_boost(&mut self, amount: f32) { if self.showoff { self.add_meter(amount); } }
     /// Six landed uber tricks spell TRICKY: boost no longer runs out.
+    /// `Boarder_StartCelebrate` 0x11f3b8(amount, rider, 1): +0x34 the amount, +0x30 −1, +0x2c the race's tick.
+    /// STANDIN: the rider's own tick count (`anim_tick`, one a step) for the race's (gApp+0x730 → +0x1c → +0x18): only
+    /// the ticks since are read
+    pub fn start_celebrate(&mut self, amount: f32) {
+        self.celebrate_amt = amount;
+        self.disappointed = -1;
+        self.celebrate = self.anim_tick;
+    }
+    /// `Boarder_StartDisappointed` 0x11f3f8(rider, 1): +0x2c −1, +0x30 the race's tick (as [`Self::start_celebrate`])
+    pub fn start_disappointed(&mut self) {
+        self.celebrate = -1;
+        self.disappointed = self.anim_tick;
+    }
     pub fn tricky(&self) -> bool { crate::boarder::is_tricky(self.sc.x88) }
     /// Uber tricks can be started (the meter was filled in the last twenty seconds, or TRICKY).
     pub fn uber_ready(&self) -> bool { self.uber_timer > 0.0 || self.tricky() }
@@ -1484,10 +1513,15 @@ impl Rider {
         self.show(&calls);
         self.add_meter(share);
         if before < self.sc.x88 {
+            // (0x10914c) a new trick landed: `Boarder_StartCelebrate`(100)
+            self.start_celebrate(100.0);
             if self.tricky() && before < 6 {
                 self.speech.push(RiderSpeech::AirTime);
             }
             self.celebrate_idx = (self.celebrate_idx + 1) % 4;
+        } else if CELEBRATE_AT[(self.level as usize).min(9)] < share {
+            // (0x1091b4..0x1091dc) the landing's share past the level's threshold (0x3625c8)
+            self.start_celebrate(share);
         }
         self.multiplier = 1;
         self.land_puffs_vn = Some(hit.vn);
@@ -3053,6 +3087,9 @@ impl Rider {
 
 /// What the course's AI paths tell the opponents, per point of the racing line: the speed to ride
 /// at (m/s) and where to crouch for a jump (let go where the zone ends).
+/// The landing share past which a rider celebrates, by its level (stats+0x74; the table at 0x3625c8)
+const CELEBRATE_AT: [f32; 10] = [0.75, 0.68, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.25];
+
 /// An angle wrapped to −π..π.
 pub fn wrap(a: f32) -> f32 { (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI }
 impl Rider {

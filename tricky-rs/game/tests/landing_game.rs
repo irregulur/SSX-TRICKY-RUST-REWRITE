@@ -207,6 +207,32 @@ fn landings_are_the_games() {
             });
             println!("firm: ctl {:#x} crouch {} layer 1 {:#x}", firm.ctl, firm.land_normal_ctl.crouch, anim.clip(1));
             assert!(firm.ctl != tricky_game::rider::control_tick::LAND_NORMAL || anim.clip(1) == 0x20c, "the arms clip 0x20c after a firm landing");
+            // G5g: `Boarder_PlayCelebrate` 0x128150 while layer 1 plays a clip of type 8: clip 0x214, the timer cleared,
+            // the speech asked; `Boarder_UpdateLeanAnim` 0x127918 with the direction to the side: clip 0x206 (or 0x205)
+            // (type 8 is an empty layer: wait for the arms clip to end)
+            let mut firm = firm;
+            for _ in 0..300 {
+                if anim.clip_type(1) == 8 {
+                    break;
+                }
+                firm.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+            }
+            println!("layer 1 {:#x} type {} ctl {}", anim.clip(1), anim.clip_type(1), firm.ctl);
+            assert_eq!(anim.clip_type(1), 8, "layer 1 empty again");
+            {
+                firm.set_control(tricky_game::rider::control_tick::CRUISE);
+                firm.start_celebrate(0.8);
+                firm.speech.clear();
+                firm.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+                let layers: Vec<u32> = (0..4).map(|k| anim.clip(k)).collect();
+                println!("celebrate: layers {layers:x?} timer {} speech {:?}", firm.celebrate, firm.speech);
+                assert!(layers.contains(&0x214) && firm.celebrate == -1, "the celebration clip 0x214");
+                assert!(firm.speech.iter().any(|s| matches!(s, tricky_game::rider::RiderSpeech::Celebrate(a) if *a == 0.8)), "Speech_Celebrate");
+            }
+            anim.update_lean_anim(1.0, 0.0, 0, &mut tricky_game::rand::rand_game);
+            let layers: Vec<u32> = (0..4).map(|k| anim.clip(k)).collect();
+            println!("lean: layers {layers:x?}");
+            assert!(layers.contains(&0x206), "the lean clip 0x206 for a direction to the side");
 
             // G20c3f: landing backward, the first ground tick reverts (state 4, clip 0x200); the clip runs on into
             // 0x1ff (the disc's clip chain), so `ChangeFakieControl_Update` goes to cruise 3 (5 only after clip 0x202)

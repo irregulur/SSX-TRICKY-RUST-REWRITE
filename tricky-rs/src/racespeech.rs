@@ -788,6 +788,8 @@ pub fn race_speech(
                 RiderSpeech::Shoved => rs.announcer.on_rider_collision(&mut env, &who),
                 RiderSpeech::Reset => rs.announcer.on_rider_reset(&mut env, &who),
                 RiderSpeech::AirTime => rs.announcer.on_air_time(&mut env, &who),
+                RiderSpeech::Celebrate(amount) => tricky_game::speech::voices::on_graded_line(&mut env, amount, &who),
+                RiderSpeech::Disappointed => tricky_game::speech::voices::on_rider_line(&mut env, &who),
                 RiderSpeech::AirEnter { kind, air, up } => {
                     let r = SpeechRider { air, vel: [0.0, 0.0, up], ..who };
                     if 5.0 < air {
