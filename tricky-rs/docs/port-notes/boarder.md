@@ -2382,3 +2382,12 @@ off) is not run on the port's side. The bump (2) has no control in the port yet 
   tick with the stick centred ("let go") sets mode 2 with the lower bands at 0, so the flip settles back upright. The
   flip has to be held in the air, as the game's (app trace: prewound flip, key released at take-off: 0.09 rad and
   back; held: a full turn).
+- The same for the rail (0xf: steer bit 5, `RailSpin` bit 17) and the gate (8: `GateRock` bit 0; 7: steer bit 5): a
+  player on the host's pad keeps `GetControls`' word; the app's input is packed only for riders without it.
+- Why a prewound flip did not happen before (read from the old code): the prewind's flip field was the app's
+  `six(−input.flip)`, the other sign from `PrewindFlip` (axis 0xe, the d-pad's y negated) that E/Q drive, so the
+  wind-up went one way while the held key in the air (the d-pad) pushed the other.
+- The flip's axis (checked: `tests/pose.rs` `board_frame_matches_the_original`, spin about the frame's z then flip
+  about its x, about the pivot bone's height). App trace of a front flip: the hips stay ~73 cm above the position and
+  the board circles them in the vertical plane along the heading (nose over tail). Not yet compared with the running
+  game (PINE: rider+0x170, +0x1d4 through a flip).

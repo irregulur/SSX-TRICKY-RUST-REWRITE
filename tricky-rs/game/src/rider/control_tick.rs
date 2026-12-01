@@ -1003,12 +1003,15 @@ impl Rider {
             &mut || 0,
             &mut slope,
         );
-        // STANDIN: keyboard/gamepad input into state 0xf's six-bit sticks (`axis(4)` steer at bit 5, `axis(7)`
+        // STANDIN (riders without the host's pad): the app's input into state 0xf's six-bit sticks (`axis(4)` steer at bit 5, `axis(7)`
         // quarter-turn at bit 17 when boost + steer is held past 0.5, matching `BTNMAP0.DAT`'s d-pad `RailSpin`).
         let six = |a: f32| ((a.clamp(-1.0, 1.0) * 31.0) as i32 as u32) & 0x3f;
         let put = |w: &mut u32, shift: u32, v: u32| *w = *w & !(0x3f << shift) | v << shift;
-        put(&mut pad, 5, six(-input.steer));
-        put(&mut pad, 17, if input.boost && input.steer.abs() > 0.5 { six(-input.steer) } else { 0 });
+        // (a player on the host's pad: the word is `GetControls`' own, as in `ground_control`)
+        if !self.pad_from_host {
+            put(&mut pad, 5, six(-input.steer));
+            put(&mut pad, 17, if input.boost && input.steer.abs() > 0.5 { six(-input.steer) } else { 0 });
+        }
 
         if self.rail_ctl.queued != 0 {
             self.rail_turn_t = (self.rail_turn_t - dt).max(0.0);
@@ -1152,14 +1155,17 @@ impl Rider {
         let map = self.button_map();
         let (mut trick, mut slope) = (0x1a, false);
         let mut pad = get_controls(ControlsIn { state: self.ctl, paused: false }, &mut Mapper { map: &map, pad: &self.pad_dev }, &mut trick, &mut || 0, &mut slope);
-        // STANDIN: the app's keys as the word's six-bit sticks (as `ground_control`): in the gate up leans forward and
-        // down back (the stick's field at bit 0), after it the steer (bit 5)
+        // STANDIN (riders without the host's pad: the computer riders, the autopilot, tests): the app's input as the
+        // word's six-bit sticks (as `ground_control`): in the gate up leans forward and down back (the stick's field at
+        // bit 0), after it the steer (bit 5)
         let six = |a: f32| ((a.clamp(-1.0, 1.0) * 31.0) as i32 as u32) & 0x3f;
         let put = |w: &mut u32, shift: u32, v: u32| *w = *w & !(0x3f << shift) | v << shift;
         let scale = self.stats.scale;
         match self.ctl {
             GATE_ANTICIPATE => {
-                put(&mut pad, 0, six(input.tuck as i32 as f32 - input.brake as i32 as f32));
+                if !self.pad_from_host {
+                    put(&mut pad, 0, six(input.tuck as i32 as f32 - input.brake as i32 as f32));
+                }
                 let marker = self.gate_marker(1);
                 let mut g = self.gate_rider();
                 let mut rock = self.gate_rock_st;
@@ -1194,7 +1200,9 @@ impl Rider {
                 }
             }
             GATE2BASE => {
-                put(&mut pad, 5, six(-input.steer));
+                if !self.pad_from_host {
+                    put(&mut pad, 5, six(-input.steer));
+                }
                 // (no animation attached: no clip 0x1fd playing, so off at once)
                 let clip = self.anim.as_ref().map_or(-1, |a| a.clip(0) as i32);
                 let calls = crate::reset::gate2_base_control(pad, self.grounded, clip);
