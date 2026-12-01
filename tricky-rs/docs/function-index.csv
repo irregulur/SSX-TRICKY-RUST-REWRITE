@@ -6682,33 +6682,33 @@ address,size,name,system,status
 0x2de998,416,SpuMem_GetLargestFree,lib-snd,not started
 0x2deb38,192,SndVoice_AddFx,lib-snd,not started
 0x2debf8,180,SndVoice_RemoveFx,lib-snd,not started
-0x2decac,272,Snd_MemCopy,lib-snd,not started
-0x2dedc0,40,SND_AddStreamTask,lib-snd,not started
-0x2dede8,156,SND_RemoveStreamTask,lib-snd,not started
-0x2dee88,116,SND_RunStreamTasks,lib-snd,not started
-0x2def00,232,SndSpeaker_NextMask,lib-snd,not started
-0x2defe8,280,Math_UMul64,lib-snd,not started
-0x2df100,88,Math_UDiv64by32,lib-snd,not started
-0x2df158,64,SndBank_FindFreeSlot,lib-snd,not started
-0x2df198,60,SndBank_GetSound,lib-snd,not started
-0x2df1d8,96,SndVoice_HighestChannel,lib-snd,not started
-0x2df238,12,SndStreamVoice_CalcBaseSize,lib-snd,not started
-0x2df248,44,SndStreamVoice_CalcMemSize,lib-snd,not started
-0x2df278,312,SndStreamVoice_Create,lib-snd,not started
-0x2df3b0,836,SndStreamVoice_Play,lib-snd,not started
-0x2df6f8,324,SndStreamVoice_AddBlock,lib-snd,not started
-0x2df840,56,SndStreamVoice_GetFreeBlocks,lib-snd,not started
-0x2df878,36,SndStreamVoice_GetQueuedBytes,lib-snd,not started
-0x2df8c0,8,SndStreamVoice_StopUnsupported,lib-snd,not started
-0x2df8c8,172,SndStreamVoice_Stop,lib-snd,not started
-0x2df978,60,SndStreamVoice_Destroy,lib-snd,not started
-0x2df9b8,588,SndStreamVoice_GetBuffer,lib-snd,not started
-0x2dfc08,100,SndStreamVoice_Consume,lib-snd,not started
-0x2dfc70,124,SndStream_FindRequest,lib-snd,not started
-0x2dfcf0,172,SndHandle_SetFxSend,lib-snd,not started
+0x2decac,272,Snd_MemCopy,lib-snd,checked
+0x2dedc0,40,SND_AddStreamTask,lib-snd,checked
+0x2dede8,156,SND_RemoveStreamTask,lib-snd,checked
+0x2dee88,116,SND_RunStreamTasks,lib-snd,checked
+0x2def00,232,SndSpeaker_NextMask,lib-snd,checked
+0x2defe8,280,Math_UMul64,lib-snd,checked
+0x2df100,88,Math_UDiv64by32,lib-snd,checked
+0x2df158,64,SndBank_FindFreeSlot,lib-snd,checked
+0x2df198,60,SndBank_GetSound,lib-snd,checked
+0x2df1d8,96,SndVoice_HighestChannel,lib-snd,checked
+0x2df238,12,SndStreamVoice_CalcBaseSize,lib-snd,checked
+0x2df248,44,SndStreamVoice_CalcMemSize,lib-snd,checked
+0x2df278,312,SndStreamVoice_Create,lib-snd,checked
+0x2df3b0,836,SndStreamVoice_Play,lib-snd,checked
+0x2df6f8,324,SndStreamVoice_AddBlock,lib-snd,checked
+0x2df840,56,SndStreamVoice_GetFreeBlocks,lib-snd,checked
+0x2df878,36,SndStreamVoice_GetQueuedBytes,lib-snd,checked
+0x2df8c0,8,SndStreamVoice_StopUnsupported,lib-snd,checked
+0x2df8c8,172,SndStreamVoice_Stop,lib-snd,checked
+0x2df978,60,SndStreamVoice_Destroy,lib-snd,checked
+0x2df9b8,588,SndStreamVoice_GetBuffer,lib-snd,checked
+0x2dfc08,100,SndStreamVoice_Consume,lib-snd,checked
+0x2dfc70,124,SndStream_FindRequest,lib-snd,checked
+0x2dfcf0,172,SndHandle_SetFxSend,lib-snd,checked
 0x2dfda0,216,SndHandle_Release,lib-snd,ported
-0x2dfe78,120,SndPlayParams_SetDefaults,lib-snd,not started
-0x2dfef0,156,SndVoice_CalcFxSend,lib-snd,not started
+0x2dfe78,120,SndPlayParams_SetDefaults,lib-snd,checked
+0x2dfef0,156,SndVoice_CalcFxSend,lib-snd,checked
 0x2dff90,88,Snd_RandRange,lib-snd,checked
 0x2dffe8,240,SndPT_NextTag,lib-snd,ported
 0x2e00d8,8,SoftMix_ShutdownStub,lib-snd,checked

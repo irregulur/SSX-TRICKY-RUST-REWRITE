@@ -2218,3 +2218,26 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `num_voices != 0`) or `Snd_MemCopy`, and zeroes `gSoftReverb`.
 - Checked bit-for-bit across all 10 functions in `tests/libsnd_softmix_engine_tail.rs` (clearing all `lib-snd`
   `not started` functions `>= 0x2e0000`; reducing `lib-snd` and total `not started` from 199 to **189**).
+
+## `lib-snd` `SndStreamVoice`, stream tasks, 64-bit math, bank & FX-send helpers (row G10z1, `libsnd_streamvoice.rs`, checked: `tests/libsnd_streamvoice_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Copy, tasks & 64-bit math (`Snd_MemCopy` `0x2decac`, `SND_{Add,Remove,Run}StreamTask*` `0x2dedc0..0x2dee88`,
+  `Math_UMul64` `0x2defe8`, `Math_UDiv64by32` `0x2df100`)**: `Snd_MemCopy` aligns `dst` to 16B then copies
+  128B (`lq`/`sq`), 8B (`ld`/`sd`), and tail bytes (`len <= 0` no-op); stream tasks live at `gSnd+0x204` (count
+  `i8` at `+0x1dd`, enable flag `+0x1d8`); `Math_UDiv64by32` runs a 32-step restoring binary shift-subtract loop.
+- **Speaker, bank & FX send (`SndSpeaker_NextMask` `0x2def00`, `SndBank_{FindFreeSlot,GetSound}`
+  `0x2df158`/`0x2df198`, `SndVoice_HighestChannel` `0x2df1d8`, `SndStream_FindRequest` `0x2dfc70`,
+  `SndHandle_SetFxSend` `0x2dfcf0`, `SndPlayParams_SetDefaults` `0x2dfe78`, `SndVoice_CalcFxSend` `0x2dfef0`)**:
+  `NextMask` matches `gSnd+0x40` `u16` speaker masks on low (`0x71c`), high (`0xe0`), and mono-only (`0x80` when
+  `req+3 != 1`) bits; `CalcFxSend` scales `s0 * s1` (`+0x5c`, `+0x5d`) against `gSnd+0x24c..0x24e` (`>> 14`) into
+  `+0x5e..+0x60` (choosing `+0x24e` over `+0x24d` for `+0x5f` when `gSnd+0x37 != 0`).
+- **Stream voices (`SndStreamVoice_*` `0x2df238..0x2dfc08`)**: slots in `0x358c38` (count at `0x350ff2`), ring
+  of `0x20`-byte block descriptors at `sv+0x5c` (`max_blocks = (mem_size - extra - 0x7c) >> 5`, capacity `max - 1`
+  usable). `AddBlock` packs 31-bit length + bit-31 flag into `blk+4`; `GetBuffer` returns `0` on underrun and
+  `0xffff_ffff` when a valid block has a null channel pointer, driving release callbacks (`+0x34`) and byte
+  accounting (`+0x28` queued, `+0x2c` active) on the highest channel (`+0x22`); `Consume` decrements `+0x2c` and
+  invokes `+0x38`.
+- Checked bit-for-bit across all 26 functions in `tests/libsnd_streamvoice_tail.rs` (clearing all `lib-snd`
+  `not started` functions `>= 0x2decac`; reducing `lib-snd` and total `not started` from 189 to **163**).

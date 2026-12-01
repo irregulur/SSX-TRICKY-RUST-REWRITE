@@ -281,3 +281,4 @@ pub mod rendertail;
 pub mod libsnd_dsp;
 pub mod libsnd_codecs;
 pub mod libsnd_softmix;
+pub mod libsnd_streamvoice;
