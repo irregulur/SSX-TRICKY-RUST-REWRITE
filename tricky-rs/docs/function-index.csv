@@ -6713,20 +6713,20 @@ address,size,name,system,status
 0x2dffe8,240,SndPT_NextTag,lib-snd,ported
 0x2e00d8,8,SoftMix_ShutdownStub,lib-snd,checked
 0x2e00e0,32,SoftVoice_CalcGain,lib-snd,checked
-0x2e0100,584,SoftVoice_Mix,lib-snd,not started
-0x2e0348,496,SoftMix_Init,lib-snd,not started
-0x2e0538,212,SoftMix_Shutdown,lib-snd,not started
+0x2e0100,584,SoftVoice_Mix,lib-snd,checked
+0x2e0348,496,SoftMix_Init,lib-snd,checked
+0x2e0538,212,SoftMix_Shutdown,lib-snd,checked
 0x2e0610,32,SoftMix_SetDefaultMixer,lib-snd,checked
 0x2e0630,12,SoftMix_SetResampleQuality,lib-snd,checked
-0x2e0640,488,SoftVoice_Start,lib-snd,not started
-0x2e0828,128,SoftVoice_SetPlaying,lib-snd,not started
-0x2e08a8,52,SoftVoice_StopAndNotify,lib-snd,not started
-0x2e08e0,160,SoftVoice_Stop,lib-snd,not started
-0x2e0980,104,SoftVoice_SetVolume,lib-snd,not started
-0x2e09e8,552,SoftMix_Mix,lib-snd,not started
+0x2e0640,488,SoftVoice_Start,lib-snd,checked
+0x2e0828,128,SoftVoice_SetPlaying,lib-snd,checked
+0x2e08a8,52,SoftVoice_StopAndNotify,lib-snd,checked
+0x2e08e0,160,SoftVoice_Stop,lib-snd,checked
+0x2e0980,104,SoftVoice_SetVolume,lib-snd,checked
+0x2e09e8,552,SoftMix_Mix,lib-snd,checked
 0x2e0c10,48,SoftReverb_Clear,lib-snd,checked
 0x2e0c40,76,SoftReverb_AddInput,lib-snd,checked
-0x2e0c90,864,SoftReverb_Process,lib-snd,not started
+0x2e0c90,864,SoftReverb_Process,lib-snd,checked
 0x2e0ff0,12,SoftReverb_SetPaused,lib-snd,checked
 0x2e1000,48,SoftVoice_SetFxSend,lib-snd,checked
 0x2e1030,68,SoftVoice_GetPosition,lib-snd,checked

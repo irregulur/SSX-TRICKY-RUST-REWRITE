@@ -2189,3 +2189,32 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `gSoftMix+0x0e > 0x18`.
 - Checked bit-for-bit across all 21 functions in `tests/libsnd_softmix_tail.rs` (reducing `lib-snd` and total
   `not started` from 220 to **199**).
+
+## `lib-snd` `SoftMix` / `SoftVoice` / `SoftReverb` engine (row G10z, `libsnd_softmix.rs`, checked: `tests/libsnd_softmix_engine_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Lifecycle (`SoftMix_Init` `0x2e0348`, `SoftMix_Shutdown` `0x2e0538`)**: copies 12-byte config into `gSoftMix`
+  (`0x358cb8`: `+4 = num_voices`, `+5 = num_ch`, `+8 = stop_notify_fn`), locks via `SND_Lock`, allocates two
+  `0x107e` scratch/PCM buffers (aligned to 64B after `+4` into `+0x100/+0x104`), `num_ch` `0x840`-byte mix buses
+  (64B-aligned into `+0x120..`), and `num_voices * 0x64` zeroed voice records (`+0x1c8`), unlocks, registers
+  PCM16/XA/MicroTalk + default mixer, and zeroes each `0x800`-byte mix bus.
+- **Voice start/play/volume/stop (`SoftVoice_Start` `0x2e0640`, `SetPlaying` `0x2e0828`, `SetVolume` `0x2e0980`,
+  `Stop` `0x2e08e0`, `StopAndNotify` `0x2e08a8`)**: `Start` maps `codec_id` (`7/8 -> 3`, `9 -> 0` with `active=0`,
+  `10 -> 6`, `4 -> 9`, `14/15/16/0x40 -> 12/15/18/21`) + `mode` (`1` oneshot/loop by `loop_end > 0`, `0` stream)
+  into the `gSoftMix+0x20`/`+0x8c` codec tables, allocates and initializes the codec node at priority `0xf0`, and
+  sets state `1`. `SetVolume` scales each channel target (`+0x2c..`) by `pan[ch] * vol >> 15` and sets dirty flag
+  `+1 = 1`. `Stop` ramps down via `SoftVoice_Mix(voice, 0x200)`, tears down and frees the entire `+0x44` FX chain,
+  and clears state to `0`.
+- **Mixing (`SoftVoice_Mix` `0x2e0100`, `SoftMix_Mix` `0x2e09e8`)**: `SoftVoice_Mix` pulls up to 32 samples,
+  linearly ramps per-channel volumes (`+0x14..`) and master volume (`+0x0c`, calling `SoftVoice_CalcGain` +
+  `rev_add` on the last channel), then snaps to target volumes. `SoftMix_Mix` mixes all state-2 voices (ramp
+  prefix + steady remainder, calling `SoftVoice_StopAndNotify` on `< 0`), runs `gSoftMix+0x18` reverb callback,
+  clamps each bus via `SndMix_ClampToPcm16` (`0x2e3b2c`), and zeroes each bus.
+- **Reverb (`SoftReverb_Process` `0x2e0c90`)**: copies & clears `gSoftReverb` (`0x358ec0`) immediately when
+  `gSoftMix+0x1c != 0`; otherwise increments idle counter `+0x1800` (returning once `>= 0x7d0`), steps 3 delay
+  stages (`0x35ad28`, taps at `0x35ab98` stride `0x24`) across `+0`/`+0x800`/`+0x1000` via `SoftReverb_RunDelay`
+  (`0x2e4f98`), routes odd/even channels (skipping LFE `ch == 5`) via `SndMix_AddSat32` (`0x2e4f18`, when
+  `num_voices != 0`) or `Snd_MemCopy`, and zeroes `gSoftReverb`.
+- Checked bit-for-bit across all 10 functions in `tests/libsnd_softmix_engine_tail.rs` (clearing all `lib-snd`
+  `not started` functions `>= 0x2e0000`; reducing `lib-snd` and total `not started` from 199 to **189**).
