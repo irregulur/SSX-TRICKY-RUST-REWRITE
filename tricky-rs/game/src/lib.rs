@@ -285,3 +285,4 @@ pub mod libsnd_streamvoice;
 pub mod libsnd_xfer;
 pub mod libsnd_voice;
 pub mod libsnd_iop;
+pub mod libsnd_alloc;

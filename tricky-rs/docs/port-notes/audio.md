@@ -2323,3 +2323,32 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `SND_MixThread` (priority 6, stack `0x353f60`), binds RPC `0x00534e44`, and sends init RPC `0x00072300`.
 - Checked bit-for-bit across all 17 functions in `tests/libsnd_iop_tail.rs` (clearing all `lib-snd` `not started`
   functions `>= 0x2dac38`; reducing `lib-snd` and total `not started` from 127 to **110**).
+
+## `lib-snd` voice allocator, playback, pan-table, handle & FX-bus controls (row G10z5, `libsnd_alloc.rs`, checked: `tests/libsnd_alloc_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Master volume, stop-all, FX-bus & handle helpers (`SND_SetMasterVolume` `0x2d2f90`, `SND_StopAll` `0x2d32b8`,
+  `SndHandle_GetTimeLeft` `0x2d3358`, `SND_SetFxBus` `0x2d3548`, `SND_ApplyFxBusLevels` `0x2d35f8`,
+  `SndHandle_{Add,Remove}Fx` `0x2d3718`/`0x2d3780`)**: `SetMasterVolume` updates `gSnd+0x1d9` and recalculates +
+  pushes volume for every active primary voice; `GetTimeLeft` scans group voices via `SndVoice_NextInGroup`,
+  skips looping voices (`+0x18 > 0`), returns `0x7fff_ffff` when `pitch_mult < 0x11`, else `((rem*100/rate)<<12 /
+  pitch_mult)<<12 / tempo`. `SetFxBus`/`ApplyFxBusLevels` default empty flag bits (`& 0xf8 == 0`) to `0xf8`,
+  store FX bus slots at `gSnd+0x248 + (bus<<4)`, and propagate sends to all voices when `gSnd+0x1d8 != 0`.
+- **Voice allocator, release & groups (`SndVoice_{IsPicked,Alloc,Release,CalcVolume,NextInGroup,NextGroupId}`
+  `0x2d4ab0..0x2d5960`)**: `Alloc` picks `nch` voices in `[start, end)` from free voices (oldest tick `+0x2c`),
+  stealing voices with priority `+0x4c <= 100` (lowest priority, then oldest tick) when needed, bubble-sorts
+  `G_VOICE_PICKED` (`0x351278`), stops stolen owners (following secondary `+0x28` parent links), and assigns
+  sequence handle `G_VOICE_SEQ | v0`. `Release` defers leader (`+0x26 != 0`) teardown to state `2` while other
+  group members remain active, then frees both when the last sibling finishes. `CalcVolume` computes
+  `base*f1*f2*master / 0x1f417f`, optional LFO table (`+0x74`), and volume curve (`+0x6c`).
+- **Layer playback & pan tables (`SndVoice_PlayLayer` `0x2d59d8`, `SndSound_PlayLayers` `0x2d5e18`,
+  `Snd_PanCurve` `0x2d65f0`, `SND_BuildPanTable` `0x2d6618`, `SND_GetPanLevels` `0x2d68a8`)**: `PlayLayer`
+  iterates speaker masks via `SndSpeaker_NextMask`, populates voice pitch/pan/vol/env/LFO fields (preserving the
+  `layer+0x1e != 0` modulo by `layer+0x1d` quirk), and starts hardware/soft voices. `PlayLayers` parses PT
+  layers, filters by velocity/key range, stops all handles on error, filters dead handles, and assigns shared
+  `grp_id` (marking the last valid voice as leader `+0x26 = 1`). `Snd_PanCurve(x) = 2x - x^2/127`;
+  `SND_BuildPanTable` builds the `256 x 6` byte pan table at `0x351398`; `SND_GetPanLevels` scales each byte
+  by `0x102`.
+- Checked bit-for-bit across all 18 functions in `tests/libsnd_alloc_tail.rs` (reducing `lib-snd` and total
+  `not started` from 110 to **92**).

@@ -6536,19 +6536,19 @@ address,size,name,system,status
 0x2d2eb8,84,SndStream_SetPan,lib-snd,not started
 0x2d2f10,64,SndStream_SetPitch,lib-snd,ported
 0x2d2f50,60,SndStream_SetLowWater,lib-snd,not started
-0x2d2f90,180,SND_SetMasterVolume,lib-snd,not started
+0x2d2f90,180,SND_SetMasterVolume,lib-snd,checked
 0x2d3048,188,SndHandle_Fade,lib-snd,ported
 0x2d3108,172,SndHandle_SetVolume,lib-snd,ported
 0x2d31b8,164,SndHandle_SetPitch,lib-snd,ported
 0x2d3260,88,SndHandle_Stop,lib-snd,ported
-0x2d32b8,124,SND_StopAll,lib-snd,not started
+0x2d32b8,124,SND_StopAll,lib-snd,checked
 0x2d3338,32,SndHandle_IsDead,lib-snd,ported
-0x2d3358,292,SndHandle_GetTimeLeft,lib-snd,not started
+0x2d3358,292,SndHandle_GetTimeLeft,lib-snd,checked
 0x2d3480,196,SndHandle_SetPan,lib-snd,ported
-0x2d3548,176,SND_SetFxBus,lib-snd,not started
-0x2d35f8,288,SND_ApplyFxBusLevels,lib-snd,not started
-0x2d3718,96,SndHandle_AddFx,lib-snd,not started
-0x2d3780,96,SndHandle_RemoveFx,lib-snd,not started
+0x2d3548,176,SND_SetFxBus,lib-snd,checked
+0x2d35f8,288,SND_ApplyFxBusLevels,lib-snd,checked
+0x2d3718,96,SndHandle_AddFx,lib-snd,checked
+0x2d3780,96,SndHandle_RemoveFx,lib-snd,checked
 0x2d37e8,76,SndMidi_Validate,lib-snd,checked
 0x2d3838,252,SndMidi_UpdateFade,lib-snd,checked
 0x2d3938,140,SndMidi_VoicesDone,lib-snd,checked
@@ -6571,22 +6571,22 @@ address,size,name,system,status
 0x2d4978,144,SndMidi_Fade,lib-snd,checked
 0x2d4a08,88,SndMidi_GetState,lib-snd,checked
 0x2d4a60,80,SndPlayOpts_Init,lib-snd,checked
-0x2d4ab0,56,SndVoice_IsPicked,lib-snd,not started
-0x2d4ae8,1136,SndVoice_Alloc,lib-snd,not started
-0x2d4f58,404,SndVoice_Release,lib-snd,not started
+0x2d4ab0,56,SndVoice_IsPicked,lib-snd,checked
+0x2d4ae8,1136,SndVoice_Alloc,lib-snd,checked
+0x2d4f58,404,SndVoice_Release,lib-snd,checked
 0x2d50f0,88,SndVoice_Validate,lib-snd,ported
-0x2d5148,172,SndVoice_CalcVolume,lib-snd,not started
+0x2d5148,172,SndVoice_CalcVolume,lib-snd,checked
 0x2d51f8,144,Snd_CentsToPitchMult,lib-snd,checked
 0x2d5288,196,SNDVoice_CalcPitchMult,lib-snd,checked
-0x2d5350,192,SndVoice_NextInGroup,lib-snd,not started
+0x2d5350,192,SndVoice_NextInGroup,lib-snd,checked
 0x2d5410,1356,SND_ParsePTLayer,lib-snd,ported
-0x2d5960,116,SndVoice_NextGroupId,lib-snd,not started
-0x2d59d8,1084,SndVoice_PlayLayer,lib-snd,not started
-0x2d5e18,664,SndSound_PlayLayers,lib-snd,not started
+0x2d5960,116,SndVoice_NextGroupId,lib-snd,checked
+0x2d59d8,1084,SndVoice_PlayLayer,lib-snd,checked
+0x2d5e18,664,SndSound_PlayLayers,lib-snd,checked
 0x2d60b0,1340,SndSound_ParseHeader,lib-snd,ported
-0x2d65f0,36,Snd_PanCurve,lib-snd,not started
-0x2d6618,652,SND_BuildPanTable,lib-snd,not started
-0x2d68a8,100,SND_GetPanLevels,lib-snd,not started
+0x2d65f0,36,Snd_PanCurve,lib-snd,checked
+0x2d6618,652,SND_BuildPanTable,lib-snd,checked
+0x2d68a8,100,SND_GetPanLevels,lib-snd,checked
 0x2d6910,24,Snd_MidiPanToPan,lib-snd,checked
 0x2d6928,236,Snd_Rand,lib-snd,checked
 0x2d6a18,180,SndHandle_SetPitchBend,lib-snd,ported
