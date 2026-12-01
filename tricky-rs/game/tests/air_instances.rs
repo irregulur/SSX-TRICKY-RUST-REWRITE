@@ -295,7 +295,7 @@ fn air_bounces_stumbles_and_crashes_on_elysium_fixed_object() {
     assert!(mv_n > 300.0, "bounced back along face normal: v·n = {mv_n}");
     assert!(med.crashed <= 0.0, "moderate-speed hit did not wipe out");
     assert!(med.boost < 0.5, "air stumble deducted meter (was 0.5, now {})", med.boost);
-    assert_eq!(med.stumble, 0.0, "air stumble does not enter ground stumble state 2");
+    assert!(!med.stumbling(), "air stumble does not enter ground stumble state 2");
 
     // 3. High speed (1600 cm/s -> s = 2400 > 1944.44): bounces and triggers `Boarder_Wipeout` (motion 5, state 0x13).
     let fast = run(1600.0);

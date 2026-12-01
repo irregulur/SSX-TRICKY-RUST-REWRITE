@@ -921,7 +921,7 @@ impl Rider {
                     self.crash_at = Some((c - n * BODY_RADIUS, n));
                     self.wipe_out();
                 } else if s > 8.3333 * un && vin > 4.0 {
-                    self.stumble_by(true);
+                    self.stumble(to_game(n, 1.0, 0.0), false);
                 }
                 self.vel += n * (vin + (0.5 * vin).max(0.556));
             }
@@ -1153,9 +1153,14 @@ impl crate::walls::WallEnv for WallGlue<'_> {
         0.0
     }
     fn add_meter(&mut self, _: &mut crate::walls::WallRider, _: f32) {}
-    /// `Boarder_Stumble` 0x124dd0: the port's stumble.
-    fn stumble(&mut self, _: &mut crate::walls::WallRider, _: V4, _: u32) {
-        self.r.stumble_by(true);
+    /// `Boarder_Stumble` 0x124dd0 in the ground tick: on the game-side rider's state, attitude and velocity, and its
+    /// `Boarder_SetState`(2) on the game-side rider ([`set_state`]); the port takes the state after the tick
+    fn stumble(&mut self, r: &mut crate::walls::WallRider, dir: V4, flag: u32) {
+        let o = Orient { q: self.g.quat, fwd: self.g.p.fwd, side: self.g.board_side, up: self.g.board_up, yaw: self.g.yaw };
+        if self.r.stumble_calls(dir, flag != 0, self.g.state, &o, r.vel) {
+            set_state(self.g, 2);
+            r.state = self.g.state;
+        }
     }
     /// `Boarder_GetSpeedStat` 0x11d7b0.
     fn speed_stat(&mut self, _: &crate::walls::WallRider) -> f32 {
@@ -1270,11 +1275,11 @@ impl crate::walls::WallEnv for AirWallGlue<'_> {
     fn add_meter(&mut self, _: &mut crate::walls::WallRider, _: f32) {}
     /// `Boarder_Stumble` 0x124dd0: only states 3 and 0xe enter stumble; other non-stumble states (air 0xd/0x10,
     /// rail 0xf) still lose −0.02 meter (`0xbca3f553`) when `flag == 0`.
-    fn stumble(&mut self, r: &mut crate::walls::WallRider, _: V4, flag: u32) {
-        if r.state == 3 || r.state == 0xe {
-            self.r.stumble_by(flag == 0);
-        } else if r.state != 2 && flag == 0 {
-            self.r.add_meter(f32::from_bits(0xbca3_f553));
+    fn stumble(&mut self, r: &mut crate::walls::WallRider, dir: V4, flag: u32) {
+        let o = self.r.game_attitude();
+        if self.r.stumble_calls(dir, flag != 0, r.state, &o, r.vel) {
+            self.r.set_control(super::control_tick::BUMP);
+            r.state = self.r.ctl;
         }
     }
     /// `Boarder_GetSpeedStat` 0x11d7b0.

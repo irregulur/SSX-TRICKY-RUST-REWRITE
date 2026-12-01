@@ -195,7 +195,8 @@ impl Prop {
         if self.ballistic || self.mass <= 0.0 {
             // a path marker: its pieces fly off and vanish; the rider stumbles (mass 0)
             self.fly_alone(dir * 0.5 * s);
-            r.stumble_by(false);
+            // (`Boarder_InstanceBounce` 0x125a00: `Boarder_Stumble`(rider, the contact's normal, 1))
+            r.stumble(crate::rider::ground_tick::to_game(-n, 1.0, 0.0), true);
         } else {
             // cRollerNode_LaunchFromHit: half the approach speed along the rider's heading and a
             // pop of up to 6 m/s (lighter goes higher); spin 10 rad/s; the rider keeps his speed

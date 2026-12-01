@@ -1095,8 +1095,8 @@ pub fn self_test(world: &mut CollisionWorld, rails: &Rails, line: &[Vec3], cours
         if r.crashed > 0.0 && !was_down && std::env::var("TRICKY_AIDBG").is_ok() { println!("    flip {:.2} spin {:.2} air {:.2}", r.flip, r.spin, r.air_time); }
         if was_down && r.crashed <= 0.0 { println!("    back up after {:.1} s at {:.0} km/h", r.down_t, r.vel.length() * 3.6); }
         was_down = r.crashed > 0.0;
-        if r.stumble > 0.0 && !was_stumble { stumbles += 1; }
-        was_stumble = r.stumble > 0.0;
+        if r.stumbling() && !was_stumble { stumbles += 1; }
+        was_stumble = r.stumbling();
         if r.last_trick != last_seen { if !r.last_trick.is_empty() && std::env::var("TRICKY_TRICKLOG").is_ok() { println!("  t {t:.1}: {}", r.last_trick); } last_seen = r.last_trick.clone(); }
         if std::env::var("TRICKY_RESETS").is_ok() && world.in_reset(r.pos + Vec3::Y * 0.8, BODY_RADIUS) { println!("reset at t {t:.1} pos {:.1?} idx {} grounded {} speed {:.0}", r.pos, ai.idx, r.grounded, r.vel.length()); }
         if std::env::var("TRICKY_TRACE").is_ok() && ((t / 0.5) as i32) != (((t - dt) / 0.5) as i32) { println!("t {t:.1} pos {:.1?} vel {:.1?} speed {:.1} grounded {} normal {:.2?} surface {} steer {:.2} yaw {:.2} idx {}", r.pos, r.vel, r.vel.length(), r.grounded, r.normal, r.surface, input.steer, r.yaw, ai.idx); }

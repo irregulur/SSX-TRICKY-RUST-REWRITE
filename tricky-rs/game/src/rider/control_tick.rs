@@ -40,6 +40,8 @@ pub struct Records {
 
 /// The control states (rider+0x428)
 pub const SCRIPTED: u32 = 1;
+/// knocked off balance (`cBumpControl`, `BumpControl_Update` 0x1041b0): entered by `Boarder_Stumble` 0x124dd0
+pub const BUMP: u32 = 2;
 pub const CRUISE: u32 = 3;
 /// the revert (`cChangeFakieControl`): the ground tick turns the board round when it slides backward
 pub const CHANGE_FAKIE: u32 = 4;
@@ -555,6 +557,7 @@ impl Rider {
         if s == self.ctl {
             return;
         }
+        self.ground_exit(s);
         if self.ctl == SPIN {
             // `SpinControl_Exit` 0x1029d0: fold remaining spin/flip into `att` and keep pivot bone put.
             self.fold_spin_into_att();
@@ -600,6 +603,11 @@ impl Rider {
             // `Gate2BaseControl_Enter` 0x105d80: a player's camera script (0x175de0, the name at 0x360630);
             // STANDIN: the app's camera follows the rider (row E11)
             GATE2BASE => {}
+            // `BumpControl_Enter` 0x104190: the lean record's rate 2 and target 0 (+0x26c, +0x270)
+            BUMP => {
+                self.lean[1] = 2.0;
+                self.lean[2] = 0.0;
+            }
             CRUISE => {
                 self.cruise = control::Cruise::default();
                 self.jump_c = 0.0;
@@ -648,6 +656,36 @@ impl Rider {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// `Boarder_ExitControlState` 0x11c840 for the snow's states (bump 2, cruise 3, change fakie 4, fakie cruise 5,
+    /// land hard 0xb, land normal 0xc, prewind 0xe; `states::run_routine`, checked), `new` the state being entered:
+    /// the brake and crouch records (+0x1fc..+0x210), the lean record (+0x268..+0x270) and the bump state's turn
+    /// (+8, +0xc) as the exit leaves them, the boost turned off (`Boarder_UpdateBoost`(0, 0)). The rider's virtual
+    /// +0x9c (`cBoarder::vf18` 0x122d70) is empty.
+    fn ground_exit(&mut self, new: u32) {
+        if !matches!(self.ctl, BUMP | CRUISE | CHANGE_FAKIE | FAKIE_CRUISE | LAND_HARD | LAND_NORMAL | PREWIND) {
+            return;
+        }
+        let Some(f) = crate::states::control_exit(self.ctl) else { return };
+        let [b, c] = [self.rec.brake, self.rec.crouch];
+        let mut sr = crate::states::StateRider { x1fc: [b[0], b[1], b[2], c[0], c[1], c[2]], x268: self.lean, state: self.ctl, ..Default::default() };
+        let mut o = crate::states::StateObj { w8: self.bump.turn.to_bits(), wc: self.bump.done.to_bits(), w10: 0 };
+        let calls = crate::states::run_routine(f.addr, &mut sr, &mut o, new).unwrap_or_default();
+        self.rec.brake = [sr.x1fc[0], sr.x1fc[1], sr.x1fc[2]];
+        self.rec.crouch = [sr.x1fc[3], sr.x1fc[4], sr.x1fc[5]];
+        self.lean = sr.x268;
+        if self.ctl == BUMP {
+            self.bump = control::Bump { turn: f32::from_bits(o.w8), done: f32::from_bits(o.wc) };
+        }
+        for c in calls {
+            if c == crate::states::RoutineCall::BoostOff {
+                let mut fl = Fields { meter: self.boost, boost_level: self.boost_lvl, ..Default::default() };
+                boarder::update_boost(false, false, true, self.tricky(), &mut fl);
+                (self.boost, self.boost_lvl) = (fl.meter, fl.boost_level);
+                self.boosting = false;
+            }
         }
     }
 
@@ -987,7 +1025,7 @@ impl Rider {
     /// jump button held). Returns true when the rider jumped (`JumpControl_Update`'s `Jump_ApplyImpulse`, motion 1,
     /// `Takeoff_SetSpinRates`).
     pub(super) fn ground_control(&mut self, input: &Input) -> bool {
-        if !matches!(self.ctl, CRUISE | PREWIND | JUMP | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE) {
+        if !matches!(self.ctl, BUMP | CRUISE | PREWIND | JUMP | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE) {
             self.set_control(if input.jump { PREWIND } else { CRUISE });
         }
         self.read_pad(input);
@@ -1005,7 +1043,7 @@ impl Rider {
         // as the pad, `padhost::pack_record`)
         match self.ctl {
             _ if self.pad_from_host => {}
-            CRUISE | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE => put(&mut pad, 5, six(-input.steer)),
+            BUMP | CRUISE | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE => put(&mut pad, 5, six(-input.steer)),
             PREWIND => {
                 put(&mut pad, 17, six(-input.steer));
                 put(&mut pad, 5, six(input.wind.unwrap_or(input.steer)));
@@ -1026,6 +1064,12 @@ impl Rider {
                 let mut c = self.cruise;
                 c.update(&mut env, pad, &mut cr);
                 self.cruise = c;
+            }
+            // `BumpControl_Update` 0x1041b0: turned by the stumble's lean while its clip (type 1) plays
+            BUMP => {
+                let mut b = self.bump;
+                b.update(&mut env, pad, &mut cr);
+                self.bump = b;
             }
             JUMP => control::jump(&mut env, pad, &mut cr),
             LAND_HARD => control::land_hard(&mut env, pad, &mut cr),
@@ -1228,6 +1272,9 @@ impl Rider {
             self.set_control(s);
             return;
         }
+        // the old state's exit (cruise: the boost off; fakie cruise, land hard: the records), then the enter's
+        // parts the game-side rider does not keep
+        self.ground_exit(CHANGE_FAKIE);
         self.ctl = CHANGE_FAKIE;
         self.lean[1] = 2.0;
         self.lean[2] = 0.0;

@@ -1990,7 +1990,7 @@ fn ride(
         for o in opponents.0.iter_mut() {
             if o.rider.crashed > 0.0 { continue; }
             if let Some(push) = props::shove_push(r, &o.rider) {
-                let was = o.rider.stumble > 0.0;
+                let was = o.rider.stumbling();
                 o.rider.hit_by = r.slot;
                 let down = o.rider.take_hit(push, false);
                 o.rider.speech.push(tricky_game::rider::RiderSpeech::Shoved);
@@ -1998,7 +1998,7 @@ fn ride(
                 // the rider remembers it (Rider_OnKnockedDownBy): 30 for a knockdown, 15 for a stumble
                 let now = race.0.time;
                 if let Some(g) = o.grudge.as_mut() {
-                    let grudge = if down { g.hit(30.0, now) } else if !was && o.rider.stumble > 0.0 { g.hit(15.0, now) } else { false };
+                    let grudge = if down { g.hit(30.0, now) } else if !was && o.rider.stumbling() { g.hit(15.0, now) } else { false };
                     if grudge { o.rider.speech.push(tricky_game::rider::RiderSpeech::Grudge { at: 0 }); }
                 }
             }
@@ -2553,7 +2553,7 @@ fn ride(
                     o.rider.shove = 0.7;
                     o.rider.shove_side = if left { -1.0 } else { 1.0 };
                     let push = props::shove_push(&o.rider, r);
-                    let was = r.stumble > 0.0;
+                    let was = r.stumbling();
                     if let (true, Some(push)) = (r.shove <= 0.0, push) {
                         r.hit_by = o.rider.slot;
                         let down = r.take_hit(push, false);
@@ -2561,16 +2561,16 @@ fn ride(
                         // STANDIN: notice when a rival shoves the player down (original plays RiderSpeech::Shoved, no HUD text)
                         if down { o.rider.add_meter(1.0); r.last_trick = "Shoved!".into(); r.trick_timer = 2.0; }
                         // getting its own back cools the grudge
-                        if down || (!was && r.stumble > 0.0) { if let Some(g) = o.grudge.as_mut() { g.got_even(down); } }
+                        if down || (!was && r.stumbling()) { if let Some(g) = o.grudge.as_mut() { g.got_even(down); } }
                     }
                 }
                 // running into each other: a rider the player knocks about remembers (30 down, 9 off balance)
                 let o = &mut opponents.0[i];
-                let (od, os, pd) = (o.rider.crashed > 0.0, o.rider.stumble > 0.0, r.crashed > 0.0);
+                let (od, os, pd) = (o.rider.crashed > 0.0, o.rider.stumbling(), r.crashed > 0.0);
                 props::bump(r, &mut o.rider);
                 if let Some(g) = o.grudge.as_mut() {
                     let grudge = if !od && o.rider.crashed > 0.0 { g.hit(30.0, race.0.time) }
-                    else if !os && o.rider.stumble > 0.0 { g.hit(9.0, race.0.time) } else { false };
+                    else if !os && o.rider.stumbling() { g.hit(9.0, race.0.time) } else { false };
                     if grudge { o.rider.speech.push(tricky_game::rider::RiderSpeech::Grudge { at: 0 }); }
                     if !pd && r.crashed > 0.0 && o.rider.crashed <= 0.0 { g.got_even(true); }
                 }

@@ -274,6 +274,8 @@ pub enum RiderSpeech {
     Celebrate(f32),
     /// `Boarder_PlayDisappointed` 0x127e80's `Speech_Disappointed` 0x235468(rider)
     Disappointed,
+    /// `Boarder_Stumble` 0x124dd0's `Speech_OnStumble` 0x235398(rider, fast)
+    Stumble { fast: bool },
     /// `Ride_AITauntCheck` 0x103660's `Speech_OnAITaunt` 0x234f68(this rider, `Race_GetRider`(`at`), race index)
     AiTaunt { at: u32 },
     /// `Sfx_OnTrickBookDone` 0x2190f0 from `Score_TrickBookCheck` 0x1579e0 (row C15b): three chimes at 250/500/750 ms.
@@ -406,8 +408,6 @@ pub struct Rider {
     /// getting up (negative while still tumbling), and whether it lasted so long the rider is put back
     pub down_t: f32,
     pub getup: f32,
-    /// a stumble (hit a wall or a rival without going down): seconds left
-    pub stumble: f32,
     /// the last wall knock this step: the body sphere's centre and the speed going in (m/s)
     pub wall_hit: Option<(Vec3, f32)>,
     /// speed-boost pickup (script op 0x11): seconds of full boost without the meter; spin-boost
@@ -594,6 +594,9 @@ pub struct Rider {
     /// the records the states set and the boost level they left (+0x130)
     pub ctl: u32,
     pub cruise: crate::control::Cruise,
+    /// the bump state's object (`cBumpControl`, rider's handler +0x610: +8 the stumble's turn, +0xc how much of it
+    /// is done)
+    pub bump: crate::control::Bump,
     pub land_normal_ctl: crate::control::LandNormal,
     pub natural_air_ctl: crate::control::NaturalAir,
     pub rail_ctl: crate::rail_control::RailControl,
@@ -658,9 +661,9 @@ impl Rider {
                spawn: (pos, yaw), safe: (pos, yaw), safe_timer: 0.0, safe_external: false, safe_heading: None, respawns: 0, rail: None, rail_cooldown: 0.0, input: Input::default(),
                spin: 0.0, flip: 0.0, flip_dir: 0.0, wind: 0.0, wind_flip: 0.0, cap: SPEED_CAP, steer: 0.0, grab: 0, grab_hold: 0.0, grab_out: None, grab_done: [false; 16], grab_tweaked: [false; 16], ubers_done: 0, switch_takeoff: false, from_rail: false, uber_timer: 0.0, stats: Stats::default(), data: &RIDERS[0], surface: 1, prev_surface: 1, motion: 1, grind_time: 0.0, rail_twist: 0.0, rail_spun: 0.0, rail_side: 0.0, rail_entry: 0.0, rail_goal: 0.0, rail_held: false, rail_side_signed: 0.0, shove: 0.0, shove_side: 1.0, seat: RaceSeat::default(), fin: None, showoff: false, landed: Vec::new(), trick_book_checks: Vec::new(), crash_kind: 0, land_kind: 0, switch: false, score: 0, boost: 0.0, boosting: false, body_height: 0.0,
                last_trick: String::new(), trick_timer: 0.0, crashed: 0.0, hard_land: 0.0, crouch_v: 0.0, brake_v: 0.0, jump_c: 0.0, jump_delay: 0.0, height: 0.0,
-               course_dir: None, course_pts: None, wipe: None, sit_getup: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, stumble: 0.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, gate_p: 0.0, gate_rate: 0.0, gate_target: 0.0, gate_rock_st: crate::gate::Rock { still: 0.0, low: 0.0, high: 0.0 }, gate_side: 0.0, race_state: 0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
+               course_dir: None, course_pts: None, wipe: None, sit_getup: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, gate_p: 0.0, gate_rate: 0.0, gate_target: 0.0, gate_rock_st: crate::gate::Rock { still: 0.0, low: 0.0, high: 0.0 }, gate_side: 0.0, race_state: 0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
                ubers: Vec::new(), uber: 0.0, uber_id: 0, uber_scored: false, letters: 0, multiplier: 1,
-               sc: new_score(), tick_acc: 0.0, full_count: 0, rail_kind: 0, rail_lean: 0.0, rail_goal0: 0.0, rail_committed: 0.0, show_parts: Vec::new(), speech: Vec::new(), hit_by: u32::MAX, grab_scored: false, grab_tw: false, hit_wait: 0, att: None, last_hit: Default::default(), impact: 0.0, impact_n: [0.0; 4], knocks: 0.0, slot: 0, place_ray: None, place_start: false, hit_kind: 0, land_time: 0.0, takeoffs: 0, rail_blend: 0.0, rail_word: 0, rail_grid: false, rail_hit: [0.0; 4], spin_st: None, pad_dev: Default::default(), pad_from_host: false, pad_cfg: None, pad_tables: None, vibration: Default::default(), pad_rumble: Default::default(), rumble_muted: false, land_point: [0.0; 4], land_vel: [0.0; 4], land_word: u32::MAX, land_normal: [0.0, 0.0, 1.0, 0.0], takeoff_wind: (0.0, 0.0), ctl: control_tick::CRUISE, cruise: Default::default(), land_normal_ctl: Default::default(), natural_air_ctl: Default::default(), rail_ctl: Default::default(), rail_turn_t: 0.0, prewind_started: 0, trick_ctl: Default::default(), rec: Default::default(), boost_lvl: 0.0, reset_flag: 0, reset_req: None, reset: None, reset_acc: 0.0, fade: (1.0, 0.0), reset_ctx: ResetCtx::default(),
+               sc: new_score(), tick_acc: 0.0, full_count: 0, rail_kind: 0, rail_lean: 0.0, rail_goal0: 0.0, rail_committed: 0.0, show_parts: Vec::new(), speech: Vec::new(), hit_by: u32::MAX, grab_scored: false, grab_tw: false, hit_wait: 0, att: None, last_hit: Default::default(), impact: 0.0, impact_n: [0.0; 4], knocks: 0.0, slot: 0, place_ray: None, place_start: false, hit_kind: 0, land_time: 0.0, takeoffs: 0, rail_blend: 0.0, rail_word: 0, rail_grid: false, rail_hit: [0.0; 4], spin_st: None, pad_dev: Default::default(), pad_from_host: false, pad_cfg: None, pad_tables: None, vibration: Default::default(), pad_rumble: Default::default(), rumble_muted: false, land_point: [0.0; 4], land_vel: [0.0; 4], land_word: u32::MAX, land_normal: [0.0, 0.0, 1.0, 0.0], takeoff_wind: (0.0, 0.0), ctl: control_tick::CRUISE, cruise: Default::default(), bump: Default::default(), land_normal_ctl: Default::default(), natural_air_ctl: Default::default(), rail_ctl: Default::default(), rail_turn_t: 0.0, prewind_started: 0, trick_ctl: Default::default(), rec: Default::default(), boost_lvl: 0.0, reset_flag: 0, reset_req: None, reset: None, reset_acc: 0.0, fade: (1.0, 0.0), reset_ctx: ResetCtx::default(),
                vf7: crate::boarder_tick::TickRider { active: 1, time_scale: 1.0, speed_limit: SPEED_CAP * 100.0, ..Default::default() }, speed_sum: 0.0, speed_samples: 0.0, anim: None, clip_markers: None, anim_tick: 0,
                predict: crate::air::Predict { word: u32::MAX, normal: [0.0, 0.0, 1.0, 0.0], ..Default::default() },
                air_surface_ticks: 0, land_fall: 0.0, celebrate_idx: 0, celebrate: -1, celebrate_amt: 0.0, disappointed: -1, level: 0, air_side: [0.0; 4] };
@@ -748,11 +751,7 @@ impl Rider {
     pub(crate) fn pose_update_in(&self) -> crate::animhost::PoseUpdateIn {
         // the attitude rider+0x170 the pose starts from: on the snow the game's own ground tick keeps it on the
         // slope (`GroundMotion_Update` 0x10a0d8, the game-side rider in `gm`), the port's `att` otherwise
-        let o = match (&self.att, &self.gm) {
-            (Some((o, _)), _) => *o,
-            (None, Some(c)) if self.grounded && c.is_at(self.pos, self.yaw) => c.attitude(),
-            _ => orient::placed_attitude(placed_heading(self.yaw), None),
-        };
+        let o = self.game_attitude();
         let motion = if self.reset.is_some() || self.ctl == control_tick::SCRIPTED || self.in_gate() {
             4
         } else if self.crashed > 0.0 {
@@ -937,7 +936,6 @@ impl Rider {
         self.wipe = None;
         self.sit_getup = None;
         self.recover = None;
-        self.stumble = 0.0;
         self.grounded = false;
         if let Some(a) = &self.anim {
             a.reset();
@@ -1144,11 +1142,53 @@ impl Rider {
         self.grab = 0;
         self.wipe = Some(self.wipe_enter());
     }
-    /// `Boarder_Stumble` 0x124dd0: a knock that does not put you down (state 2): a moment off balance.
-    pub fn stumble_by(&mut self, meter: bool) {
-        if self.crashed > 0.0 || self.stumble > 0.0 { return; }
-        if meter { self.add_meter(-0.02); }
-        self.stumble = 0.5;
+    /// `Boarder_Stumble` 0x124dd0(rider, dir, quiet) (`hit::stumble`, checked): knocked along the unit `dir` (game axes)
+    /// without going down. Unless already in the bump state 2 or `quiet`, −0.02 to the meter; in cruise (3) or prewind
+    /// (0xe) a stumble clip by the side it came from (the fast ones with a turn for the bump state, +0x618),
+    /// `Speech_OnStumble` 0x235398 and `Boarder_SetState`(2).
+    pub fn stumble(&mut self, dir: [f32; 4], quiet: bool) {
+        let o = self.game_attitude();
+        let vel = ground_tick::to_game(self.vel, 100.0, 0.0);
+        if self.stumble_calls(dir, quiet, self.ctl, &o, vel) {
+            self.set_control(control_tick::BUMP);
+        }
+    }
+    /// [`Rider::stumble`]'s body on a given state, attitude (+0x180 forward, +0x190 side) and velocity (+0x150, cm/s):
+    /// true when it goes on to `Boarder_SetState`(2), which the caller does.
+    pub(crate) fn stumble_calls(&mut self, dir: [f32; 4], quiet: bool, state: u32, o: &orient::Orient, vel: [f32; 4]) -> bool {
+        let sr = crate::hit::StumbleRider { state, forward: o.fwd, vel, side: o.side, switch: self.stance() != 0 };
+        let mut calls = Vec::new();
+        crate::hit::stumble(&sr, dir, quiet, &mut crate::rand::rand_game, &mut calls);
+        let mut bump = false;
+        for c in calls {
+            match c {
+                crate::hit::StumbleCall::Meter => self.add_meter(f32::from_bits(0xbca3_f553)),
+                crate::hit::StumbleCall::Lean(a) => self.bump = crate::control::Bump { turn: a, done: 0.0 },
+                crate::hit::StumbleCall::Clip(clip) => {
+                    if let Some(a) = &self.anim {
+                        a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
+                    }
+                }
+                crate::hit::StumbleCall::Speech { fast } => {
+                    self.speech.push(RiderSpeech::Stumble { fast });
+                    bump = true;
+                }
+            }
+        }
+        bump
+    }
+    /// In the bump state (2): knocked off balance by a stumble, until its clip ends
+    pub fn stumbling(&self) -> bool {
+        self.ctl == control_tick::BUMP
+    }
+    /// The attitude rider+0x170 as the game has it now: the port's `att`, on the snow the game's own ground tick's
+    /// (`GroundMotion_Update` 0x10a0d8, the game-side rider in `gm`), else the one a placement makes from the heading
+    pub fn game_attitude(&self) -> orient::Orient {
+        match (&self.att, &self.gm) {
+            (Some((o, _)), _) => *o,
+            (None, Some(c)) if self.grounded && c.is_at(self.pos, self.yaw) => c.attitude(),
+            _ => orient::placed_attitude(placed_heading(self.yaw), None),
+        }
     }
     /// `SpinState_StartFromStick` 0x102158 in mid-air: the trick so far is named and counted toward repeats
     /// (`Score_CommitAndRestartChain`), a new chain starts and the rest is a "Late" trick.
@@ -1581,7 +1621,8 @@ impl Rider {
         for c in calls {
             match c {
                 crate::hit::HitCall::Stumble { shove } => {
-                    self.stumble_by(true);
+                    // `Boarder_RiderHit` 0x124920 (0x124d34): along the hit's direction
+                    self.stumble(ground_tick::to_game(dir, 1.0, 0.0), false);
                     if self.hit_by != u32::MAX { self.speech.push(RiderSpeech::Hit { by: self.hit_by, which: !shove, crash: false }); }
                 }
                 crate::hit::HitCall::Wipeout { dir: d, shove, .. } => {
@@ -1818,12 +1859,10 @@ impl Rider {
         if !resetting {
             self.trick_timer = (self.trick_timer - dt).max(0.0);
             self.hard_land = (self.hard_land - dt).max(0.0);
-            self.stumble = (self.stumble - dt).max(0.0);
             if let Some((c, t)) = self.recover {
                 self.recover = if t + dt < wipeout::clip_frames(c, self.stats.kind) / 30.0 { Some((c, t + dt)) } else { None };
             }
             if self.crashed <= 0.0 {
-                if self.stumble > 0.0 { ctl_input.jump = false; ctl_input.tuck = false; ctl_input.boost = false; }
                 self.shove = (self.shove - dt).max(0.0);
                 if self.hard_land > 0.0 { ctl_input.jump = false; ctl_input.tuck = false; }
                 self.input = ctl_input;
@@ -2146,7 +2185,7 @@ impl Rider {
                 self.set_control(control_tick::RAIL);
             }
         } else if self.grounded {
-            if !matches!(self.ctl, control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD | control_tick::CHANGE_FAKIE | control_tick::FAKIE_CRUISE) {
+            if !matches!(self.ctl, control_tick::BUMP | control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD | control_tick::CHANGE_FAKIE | control_tick::FAKIE_CRUISE) {
                 self.set_control(if ctl_input.jump { control_tick::PREWIND } else { control_tick::CRUISE });
             }
         } else if !matches!(self.ctl, control_tick::NATURAL_AIR | control_tick::SPIN) {
@@ -2164,7 +2203,7 @@ impl Rider {
             }
             control_tick::RAIL => self.rail_control_step(world, rails, &ctl_input, dt),
             control_tick::PREWIND | control_tick::JUMP if self.rail.is_some() => self.rail_control_step(world, rails, &ctl_input, dt),
-            control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD | control_tick::CHANGE_FAKIE | control_tick::FAKIE_CRUISE => {
+            control_tick::BUMP | control_tick::CRUISE | control_tick::PREWIND | control_tick::JUMP | control_tick::LAND_NORMAL | control_tick::LAND_HARD | control_tick::CHANGE_FAKIE | control_tick::FAKIE_CRUISE => {
                 let n = self.normal;
                 let f = self.forward();
                 let jump = self.ground_control(&ctl_input);

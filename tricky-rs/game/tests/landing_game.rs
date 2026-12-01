@@ -240,6 +240,7 @@ fn landings_are_the_games() {
             // the side (90°: past the taunt's 60°, short of the look's 120°) the taunt: clip 0x213 / 0x212 by the side
             // against the stance, and `Speech_OnAITaunt` against rider 0
             for side in [false, true] {
+                // (held standing: riding on, the rider runs into an object near this spot and stumbles, G20c3g)
                 let mut ai = firm.clone();
                 ai.seat = tricky_game::rider::RaceSeat { riders: 2, me: 1, grudge: tricky_game::aicomp::GrudgeOf { on: 1, target: 0, level: 2, cooled: 0 }, ..Default::default() };
                 ai.set_control(tricky_game::rider::control_tick::CRUISE);
@@ -249,12 +250,15 @@ fn landings_are_the_games() {
                     // rider 0 kept where it is against the heading (+0x1b0) as the rider turns
                     let heading = ai.yaw + std::f32::consts::FRAC_PI_2;
                     ai.seat.pairs[0] = [500.0, heading + if side { std::f32::consts::FRAC_PI_2 } else { std::f32::consts::PI }];
+                    (ai.vel, ai.knocks, ai.impact) = (Vec3::ZERO, 0.0, 0.0);
+                    let l1 = anim.clip(1);
                     ai.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
                     if ai.speech.iter().any(|s| matches!(s, tricky_game::rider::RiderSpeech::AiTaunt { at: 0 })) {
                         taunt = Some((t, anim.clip(1)));
                         break;
                     }
-                    if look.is_none() && matches!(anim.clip(1), 0x20f | 0x210) {
+                    // (the animation is shared by the clones: a head turn started this tick)
+                    if look.is_none() && anim.clip(1) != l1 && matches!(anim.clip(1), 0x20f | 0x210) {
                         look = Some(t);
                     }
                 }
@@ -266,6 +270,82 @@ fn landings_are_the_games() {
                 } else {
                     assert!(taunt.is_none() && look.is_some(), "the look back, not the taunt, for a rider behind");
                 }
+            }
+
+            // G20c3g: `Boarder_Stumble` 0x124dd0 from the cruise, knocked from the side (the board's side +0x190):
+            // −0.02 to the meter (`Boarder_AddMeter`), a side clip (0x246 / 0x247, or 0x248 / 0x249 fast), `Speech_OnStumble`, state 2
+            // (`BumpControl_Enter`: the lean record's rate 2, target 0); `BumpControl_Update` while the clip plays
+            // (type 1), then cruise 3 with `BumpControl_Exit`'s brake and crouch records and the turn at 0
+            {
+                let mut st = firm.clone();
+                st.vel = Vec3::ZERO;
+                st.set_control(tricky_game::rider::control_tick::CRUISE);
+                st.boost = 0.5;
+                st.speech.clear();
+                let side = st.game_attitude().side;
+                st.stumble(side, false);
+                let clip0 = anim.clip(0);
+                println!("stumble: ctl {} clip {clip0:#x} type {} meter {} lean {:?} speech {:?}", st.ctl, anim.clip_type(0), st.boost, st.lean, st.speech);
+                assert_eq!(st.ctl, tricky_game::rider::control_tick::BUMP, "the bump state");
+                assert!((0x246..=0x249).contains(&clip0), "a side stumble clip");
+                assert!(st.boost < 0.5, "−0.02 to the meter (`Boarder_AddMeter`, scaled by the meter stat)");
+                assert_eq!(&st.lean[1..], &[2.0, 0.0], "BumpControl_Enter's lean record");
+                assert!(st.speech.iter().any(|s| matches!(s, tricky_game::rider::RiderSpeech::Stumble { .. })), "Speech_OnStumble");
+                // a second knock in state 2: no meter, no new clip
+                let m = st.boost;
+                st.stumble(side, false);
+                assert_eq!((st.boost, anim.clip(0)), (m, clip0), "no stumble in state 2");
+                let mut ticks = 0;
+                while st.ctl == tricky_game::rider::control_tick::BUMP && ticks < 300 {
+                    // (held still, the knocks of the object next to this spot cleared: they would reset the rider)
+                    (st.vel, st.knocks, st.impact) = (Vec3::ZERO, 0.0, 0.0);
+                    st.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+                    ticks += 1;
+                }
+                println!("bump over after {ticks} ticks: ctl {} clip {:#x} brake {:?} crouch {:?} bump {:?}", st.ctl, anim.clip(0), st.rec.brake, st.rec.crouch, st.bump);
+                assert!(ticks > 10, "the bump lasts the clip");
+                assert_eq!(st.ctl, tricky_game::rider::control_tick::CRUISE, "back to cruise");
+                assert_eq!((st.bump.turn, st.bump.done), (0.0, 0.0), "BumpControl_Exit clears the turn");
+            }
+            // a fast side stumble (over 1388.89 cm/s): 0x248 / 0x249 and a turn for the bump (+0x618: 0, ±π, ±2π,
+            // `Rand_Game` % 5) that `BumpControl_Update` turns the board through with the clip's phase
+            {
+                let mut st = firm.clone();
+                st.set_control(tricky_game::rider::control_tick::CRUISE);
+                let o = st.game_attitude();
+                st.vel = Vec3::new(o.fwd[0], o.fwd[2], -o.fwd[1]) * 15.0;
+                st.stumble(o.side, false);
+                let (turn, clip) = (st.bump.turn, anim.clip(0));
+                println!("fast stumble: clip {clip:#x} turn {turn}");
+                assert!(matches!(clip, 0x248 | 0x249), "a fast side clip");
+                assert!(tricky_game::hit::LEANS.contains(&turn), "the turn from the table at 0x368540");
+                // each tick `Boarder_RotateAboutAxis`(done − now): the heading turns by the step the phase took (the
+                // first ticks also meet the object next to this spot, whose wall turns the heading too)
+                let (mut ticks, mut matched, mut done) = (0, 0, 0.0);
+                while st.ctl == tricky_game::rider::control_tick::BUMP && ticks < 300 {
+                    (st.vel, st.knocks, st.impact) = (Vec3::ZERO, 0.0, 0.0);
+                    let (y, d) = (st.yaw, st.bump.done);
+                    st.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+                    if st.ctl == tricky_game::rider::control_tick::BUMP {
+                        done = st.bump.done;
+                        if (tricky_game::rider::wrap(st.yaw - y) + (done - d)).abs() < 1e-3 && done != d {
+                            matched += 1;
+                        }
+                    }
+                    ticks += 1;
+                }
+                println!("fast stumble over after {ticks} ticks: {matched} turned by the step, done {done}, ctl {}", st.ctl);
+                assert!(ticks > 10 && matched + 8 >= ticks, "the board turned by the bump's steps");
+                assert!((done - turn).abs() < 1e-4, "the whole turn by the clip's end");
+                assert_eq!((st.ctl, st.bump.turn, st.bump.done), (tricky_game::rider::control_tick::CRUISE, 0.0, 0.0), "out of the bump");
+            }
+            // `CruiseControl_Exit` 0x1033c0: `Boarder_UpdateBoost`(0, 0), the boost level off
+            {
+                let mut b = firm.clone();
+                b.set_control(tricky_game::rider::control_tick::CRUISE);
+                b.boost_lvl = 0.7;
+                b.set_control(tricky_game::rider::control_tick::PREWIND);
+                assert_eq!(b.boost_lvl, 0.0, "the cruise's exit turns the boost off");
             }
 
             // G20c3f: landing backward, the first ground tick reverts (state 4, clip 0x200); the clip runs on into

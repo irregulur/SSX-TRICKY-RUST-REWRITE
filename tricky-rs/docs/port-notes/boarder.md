@@ -2343,7 +2343,8 @@ Proven (disassembly and the checked handlers):
   On the disc, 0x200 runs on into 0x1ff, so a revert is state 4 for the clip's length and then cruise
   (`tests/landing_game.rs`, live AnimHost, Mac on a freestyle board). Clip 0x202 does not play for that rider
   (`play_clip` answers none), so the fakie cruise (5) is not reached there. Unchecked: which riders or boards have 0x202.
-- `Boarder_SetState`(2) (the bump) is called from `WipeoutMotion_Update` (0x10d2c8) and `Boarder_PlaceAt` (0x11cf30).
+- (Corrected by G20c3g: `WipeoutMotion_Update` 0x10d2c8 and `Boarder_PlaceAt` 0x11cf30 call `Boarder_SetState`(3) after
+  `Boarder_SetMotion`(2); the bump 2 is entered only by `Boarder_Stumble` 0x124dd0.)
 
 Port: `ground_input` hands the rider's `ctl` (states 2, 3, 4, 5, 7, 0xb, 0xc, 0xe, 10, 0x12; any other as 3, STANDIN)
 to the ground tick, and `ground_tick` hands a changed state back through `Rider::ctl_from_ground` (the clip and the
@@ -2481,3 +2482,46 @@ is gone. `Rider::level` is the career's `player_level` for the player.
 Checked in `tests/landing_game.rs` (live AnimHost): a rival behind gets the look back and no taunt; a rival 90° off
 gets the taunt on the 62nd tick with its side clip and `Speech_OnAITaunt`. The app (TRICKY_GRUDGE, 70 s) asked four
 taunts.
+
+## G20c3g: the bump state 2 and the exits of the snow's states (irregulur/lynx, 2026-12-01)
+
+Proven (disassembly):
+- The only `Boarder_SetState`(2) is the tail call of `Boarder_Stumble` 0x124dd0 (0x125058..0x125068), after its clip and
+  `Speech_OnStumble` 0x235398(rider, fast). Every other call of 0x11f608 / 0x11c7d8 passes another state (a scan
+  of all `jal` to both with `a1` set nearby). Its callers: `Boarder_WallImpactCheck` (`walls::impact_check`),
+  `Boarder_InstanceBounce` (a mass-0 object, quiet), `Boarder_RiderHit` 0x124920 (0x124d34, along the hit's
+  direction, its `a3`). The fast side stumbles write the bump state's +8 (the turn, `hit::LEANS[Rand_Game % 5]`)
+  and +0xc (0) before the state change; `BumpControl_Enter` 0x104190 leaves them alone (the lean record's rate 2,
+  target 0 only).
+- `Boarder_ChangeControlState` 0x11c7d8: nothing for the same state; else `Boarder_ExitControlState` 0x11c840 (jump
+  table 0x3660b0), the store, `Boarder_EnterControlState` 0x11c8e8 (0x366110). Exits by state: 2 0x104388, 3
+  0x1033c0, 4 0x104178, 5 0x104688, 8 0x106140, 0xa 0x104780 (empty), 0xb 0x104790, 0xc 0x104e38, 0xe 0x1055a8, 0xf
+  0x1075f0, 0x10 0x1029d0, 0x13 0x108190 (empty), 0x14 0x108280, 0x16 0x106a48 (the same as `states::control_exit`).
+  `LandHardControl_Exit` and `LandNormalControl_Exit` call the rider's virtual +0x9c: `cBoarder::vf18` 0x122d70,
+  which is empty (`jr ra`).
+
+Port:
+- `Rider::set_control` runs `ground_exit` (the checked `states::run_routine` on the brake and crouch records, the lean
+  record and the bump object; `BoostOff` as `boarder::update_boost`(false, false)) for 2, 3, 4, 5, 0xb, 0xc and 0xe.
+  The others it already had (0xf, 0x10, 0x14, 8). `ctl_from_ground`'s revert to 4 runs it too (before, the cruise's
+  boost stayed on through a revert). State 2's enter sets the lean record.
+- `Rider::stumble(dir, quiet)` is `Boarder_Stumble` on `hit::stumble`: the meter, the turn into `Rider::bump`, the clip,
+  `RiderSpeech::Stumble { fast }` (to `speech::voices::on_stumble` in the app) and state 2. In the ground tick
+  (`WallGlue`) it reads the game-side rider's state, attitude and velocity and sets 2 on it through
+  `ground_tick::set_state`, so the rest of `GroundMotion_Update` sees 2; the port takes the state after the tick.
+  `Rider::hit` passes the hit's direction (`ground_tick::to_game`, the hit's own `g` mapping is another axis order).
+- `ground_control` runs `control::Bump::update` (`BumpControl_Update` 0x1041b0) in state 2, and `Rider::step` keeps a
+  grounded rider in 2. Without an animation the clip type is 0, so state 2 lasts one tick.
+- Gone: the port's stumble timer (`Rider::stumble`, 0.5 s with jump, tuck and boost held off). `Rider::stumbling()`
+  (state 2) replaces it for the app's grudges and the sim's count.
+- Checked in `tests/landing_game.rs` (live AnimHost, Mac):
+  - a side knock in cruise: clip 0x246, the meter down, the lean record, `Speech_OnStumble`, no second stumble in 2,
+    34 ticks of the clip, then cruise with the records and the turn cleared;
+  - a fast knock: 0x248 and a turn of −2π, the heading turned by each tick's step (41 of 48 ticks exactly; the first
+    ones also meet the object next to that spot);
+  - the cruise's exit turning the boost off.
+- The test spot has an object next to it: riders held there stumble on it and, stuck, build knocks to a reset
+  (`cBoarder::vf7`'s knocks over 12.0021). The taunt test (G5h) now holds its rider still with knocks cleared. Before,
+  a stumble was only a timer, so the bump never interrupted the cruise.
+- `TRICKY_SIM=600` (gari): 21 stumbles (44 before, since a rider in state 2 can't stumble again), 7 wipe-outs (2),
+  finished at 507 s. The autopilot rides far off the line, so the counts are not comparable run to run.
