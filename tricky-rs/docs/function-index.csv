@@ -3061,8 +3061,8 @@ address,size,name,system,status
 0x1e04b8,280,Render_FormatVramStats,render,checked
 0x1e05d0,140,Render_CalcTexVramSize,render,checked
 0x1e0680,48,Gfx_DispatchDisplayMode,render,checked
-0x1e06e0,764,Gfx_SetDisplayMode,render,not started
-0x1e09e0,984,Gfx_SetDitherMatrix,render,not started
+0x1e06e0,764,Gfx_SetDisplayMode,render,checked
+0x1e09e0,984,Gfx_SetDitherMatrix,render,checked
 0x1e0db8,256,Render_SetColorScale,render,ported
 0x1e0eb8,252,Gfx_GetBrightness,render,ported
 0x1e0fb8,116,Render_SetFade,render,ported
@@ -3101,7 +3101,7 @@ address,size,name,system,status
 0x1e4140,324,Gfx_RenderThread,render,not started
 0x1e4288,2964,Gfx_ProgramDisplay,render,not started
 0x1e4e20,148,Gfx_LoadImageToFrame,render,checked
-0x1e4eb8,536,Gfx_LoadImage,render,not started
+0x1e4eb8,536,Gfx_LoadImage,render,checked
 0x1e50d8,5120,PS2Render_ClipLine,render,not started
 0x1e64d8,404,PS2GridMesh_Init,render,checked
 0x1e6670,36,cGridMesh::~cGridMesh,render,checked
@@ -3130,7 +3130,7 @@ address,size,name,system,status
 0x1e8928,48,cPS2GraphicsMan::vf36_1e8928,render,checked
 0x1e8958,24,cPS2GraphicsMan::vf24_1e8958,render,checked
 0x1e8970,76,cPS2GraphicsMan::vf23_1e8970,render,checked
-0x1e89c0,600,cPS2GraphicsMan::vf18_1e89c0,render,not started
+0x1e89c0,600,cPS2GraphicsMan::vf18_1e89c0,render,checked
 0x1e8c18,192,cPS2GraphicsMan::vf17_1e8c18,render,checked
 0x1e8cd8,136,cPS2GraphicsMan::vf16_1e8cd8,render,checked
 0x1e8d60,28,cPS2GraphicsMan::vf11_1e8d60,render,checked
@@ -3299,9 +3299,9 @@ address,size,name,system,status
 0x1fb468,116,cSplinePathNodeState::__tf,runtime,host
 0x1fb4e0,288,Tex_SwizzleBlock4,render,checked
 0x1fb600,140,Tex_SwizzleBlock8,render,checked
-0x1fb690,652,Tex_SwizzlePage4,render,not started
-0x1fb920,652,Tex_SwizzlePage8,render,not started
-0x1fbbb0,744,Tex_Swizzle4,render,not started
+0x1fb690,652,Tex_SwizzlePage4,render,checked
+0x1fb920,652,Tex_SwizzlePage8,render,checked
+0x1fbbb0,744,Tex_Swizzle4,render,checked
 0x1fbe98,736,Tex_Swizzle,render,ported
 0x1fc178,440,Sprite_DrawAnchored,hud,checked
 0x1fc330,1012,Sprite_DrawAnchoredGradient,hud,checked
@@ -6026,8 +6026,8 @@ address,size,name,system,status
 0x2ba290,372,VideoPlayer_DrawFrame,video,checked
 0x2ba408,44,VideoPlayer_OnMpegNoData,video,checked
 0x2ba438,296,VideoPlayer_FeedMpeg,video,checked
-0x2ba560,684,cPS2VideoPlayer::vf1_2ba560,render,not started
-0x2ba810,392,cPS2VideoPlayer::vf3_2ba810,render,not started
+0x2ba560,684,cPS2VideoPlayer::vf1_2ba560,render,checked
+0x2ba810,392,cPS2VideoPlayer::vf3_2ba810,render,checked
 0x2ba998,92,VideoPlayer_Close,video,checked
 0x2ba9f8,248,cPS2VideoPlayer::vf2_2ba9f8,render,checked
 0x2baaf8,8,cPS2VideoPlayer::vf4_2baaf8,render,checked

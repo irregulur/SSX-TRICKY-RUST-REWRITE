@@ -162,3 +162,38 @@ Proven (`SLUS_203.26` disassembly + runner):
   submits via `PS2Render_Submit`.
 - Checked bit-for-bit across all 8 functions in `tests/render_gridmesh_tail.rs` (reducing `render` `not started`
   from 34 to 26).
+
+## Display mode, dither matrix, GIF image upload, viewport clamp, 4/8-bpp page swizzlers & `cPS2VideoPlayer` playback (row G7y, `rendertail.rs`, checked: `tests/render_display_swizzle_video_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Display mode & dither (`Gfx_SetDisplayMode` `0x1e06e0`, `Gfx_SetDitherMatrix` `0x1e09e0`)**: validates
+  `(psm, zpsm)` via `Gfx_DispatchDisplayMode`, stores dimensions to `this+0x698/+0x69c` and globals
+  `0x3bba6c`/`0x3bba70`, maps standard widths `{256, 320, 384, 512, 640}` to GS `MAGH` `{9, 7, 6, 4, 3}`
+  at `+0x6b8`, computes framebuffer/Z-buffer pages (`+0x6bc`/`+0x6c0`), VRAM pool base/size (`+0x1714`/`+0x1718`)
+  and 24-bit extra-blocks (`+0x1720`), resets GS via `GS_CSR` (`0x1200_1000` bit 3) + `sceGsResetGraph`, flips
+  display, and binds Z-buffer (`PS2Draw_SetZBuffer`). `Gfx_SetDitherMatrix` packs 16 3-bit `u64` entries into
+  the 64-bit `DIMX` register at `+0x660` with every 4th padding bit cleared.
+- **GIF host-to-local transfer (`Gfx_LoadImage` `0x1e4eb8`)**: maps GS PSM `{0, 1, 2/0xa, 0x13, 0x14}` to row
+  bytes `{4w, 3w, 2w, w, w>>1}`, waits for `D2_CHCR` (`0x1000_a000`) bit 8 clear, writes chained `0x90`-byte
+  `DMAcnt` + `BITBLTBUF/TRXPOS/TRXREG/TEXFLUSH/TRXDIR` + `IMAGE` GIFtag + `DMAref`/`DMArefe` packets in
+  Scratchpad RAM (`0x7000_0000`) splitting rows to fit `0x7fff0` bytes per chunk (advancing `src` via EE
+  `madd1`), and tail-calls `Dma_SendGifChain(0x7000_0000, 6)`.
+- **Viewport clamp (`cPS2GraphicsMan::vf18_1e89c0`)**: when letterbox mode `*(this+0x17d4)` is in `0..3`,
+  clamps `y >= *(+0x17d8) * screen_h` and `h <= *(+0x17dc) * screen_h` (using unsigned `u32 -> f32`), records
+  the float rect at stack slot `+0xe4` (stride `0x34`), clamps integer `(x, y, w, h)` into `u16[4]` at
+  `+0x610`, and tail-calls `PS2Draw_SelectViewport`.
+- **Texture swizzlers (`Tex_SwizzlePage4` `0x1fb690`, `Tex_SwizzlePage8` `0x1fb920`, `Tex_Swizzle4`
+  `0x1fbbb0`)**: invert block tables `0x341190`/`0x341290`, swizzle `w/32 × h/16` (4-bpp) or `w/16 × h/16`
+  (8-bpp) blocks via `0x341110`/`0x341210` and `Tex_SwizzleBlock4/8`, and tile arbitrary power-of-two
+  `1..=1024` 4-bpp textures into 128×128 pages (returning `-1` on non-power-of-two sizes), completing all
+  `Tex_Swizzle*` functions.
+- **`cPS2VideoPlayer` playback & step (`vf1_2ba560`, `vf3_2ba810`)**: `vf1` falls back to `"data/video/eabig.mpc"`
+  (`0x3b8ca0`) when `FileSys_Exists` returns 0, allocates MPEG/RGB/stream/chunk/audio buffers (mapping
+  `+0xbc` to the `0x3000_0000` uncached accelerated alias), prebuffers until `> 0x63fff` bytes or stream
+  state != 1, opens/queues the audio stream, and pumps `vf2`/`Sys_RunPollTasks`/`vf3` until `+0x10 != 0`.
+  `vf3` checks `Mpeg_IsEnd`, handles skip/audio-finished close via `VideoPlayer_Close`, or decodes via
+  `sceMpegGetPicture`, draws via `VideoPlayer_DrawFrame`, polls `GS_CSR` bit 13 via `Sys_RunPollTasks`, and
+  flips display, completing all `cPS2VideoPlayer` functions.
+- Checked bit-for-bit across all 9 functions in `tests/render_display_swizzle_video_tail.rs` (reducing
+  `render` `not started` from 26 to 17).

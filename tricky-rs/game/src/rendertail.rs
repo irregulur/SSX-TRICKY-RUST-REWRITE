@@ -2767,3 +2767,695 @@ pub fn ps2_grid_mesh_draw(
     w64(m, p + 0xd8, 0);
     env.call(m, PS2_RENDER_SUBMIT, &[gfx3, p, p.wrapping_add(0xe0), 0]);
 }
+
+// ---- Row G7y: Gfx display/dither/image-upload/viewport, Tex_Swizzle*, cPS2VideoPlayer::vf1/vf3 ----
+
+pub const D2_CHCR: u32 = 0x1000_a000;
+pub const GS_CSR: u32 = 0x1200_1000;
+pub const SCRATCHPAD_BASE: u32 = 0x7000_0000;
+
+pub const G_DISP_WIDTH: u32 = 0x003b_ba6c;
+pub const G_DISP_HEIGHT: u32 = 0x003b_ba70;
+pub const G_EAMEM_ALLOC_FLAGS: u32 = 0x003b_b978;
+
+pub const G_SWIZZLE_PAGE4_SRC: u32 = 0x0034_1110;
+pub const G_SWIZZLE_PAGE4_DST: u32 = 0x0034_1190;
+pub const G_SWIZZLE_PAGE8_SRC: u32 = 0x0034_1210;
+pub const G_SWIZZLE_PAGE8_DST: u32 = 0x0034_1290;
+
+pub const STR_FALLBACK_MPC: u32 = 0x003b_8ca0;
+pub const STR_MPEGBUFF: u32 = 0x003b_8cb8;
+pub const STR_RGBBUFF: u32 = 0x003b_8cc8;
+pub const STR_STREAMBUFF: u32 = 0x003b_8cd0;
+pub const STR_CHUNKBUFF: u32 = 0x003b_8ce0;
+pub const STR_AUDIOBUFF: u32 = 0x003b_8cf0;
+
+pub const PS2DRAW_SET_ZBUFFER: u32 = 0x001c_4638;
+pub const GFX_FLIP_DISPLAY: u32 = 0x001e_8ea0;
+pub const DMA_SEND_GIF_CHAIN: u32 = 0x0024_08c8;
+pub const VIDEO_STREAM_FLUSH_FRAMES: u32 = 0x002b_a240;
+pub const VIDEO_PLAYER_DRAW_FRAME: u32 = 0x002b_a290;
+pub const VIDEO_PLAYER_ON_MPEG_NO_DATA: u32 = 0x002b_a408;
+pub const VIDEO_PLAYER_CLOSE: u32 = 0x002b_a998;
+pub const STRM_CREATE: u32 = 0x002c_6e70;
+pub const STRM_SET_PLAYLIST_ENTRY: u32 = 0x002c_7098;
+pub const STRM_GET_CHUNK: u32 = 0x002c_7340;
+pub const VIDEO_STREAM_QUEUE_FILE: u32 = 0x002c_73d0;
+pub const STRM_GET_BUFFERED_BYTES: u32 = 0x002c_7c10;
+pub const STRM_GET_STATE: u32 = 0x002c_7c40;
+pub const FILESYS_EXISTS: u32 = 0x002c_7e38;
+pub const SYS_RUN_POLL_TASKS: u32 = 0x002c_ed00;
+pub const SND_LOCK: u32 = 0x002d_0908;
+pub const SND_UNLOCK: u32 = 0x002d_0938;
+pub const SND_STREAM_CALC_SIZE: u32 = 0x002d_2a88;
+pub const SND_HANDLE_GET_STATE: u32 = 0x002d_2c10;
+pub const SND_STREAM_QUEUE_HANDLE: u32 = 0x002d_2db0;
+pub const SND_STREAM_OPEN_EX: u32 = 0x002d_2dd8;
+pub const SND_PLAY_OPTS_INIT: u32 = 0x002d_4a60;
+pub const SCE_GS_RESET_GRAPH: u32 = 0x002e_56e0;
+pub const SCE_MPEG_INIT: u32 = 0x002e_9e70;
+pub const SCE_MPEG_CREATE: u32 = 0x002e_9f10;
+pub const SCE_MPEG_GET_PICTURE: u32 = 0x002e_a190;
+pub const MPEG_IS_END: u32 = 0x002e_a2a8;
+pub const SCE_MPEG_ADD_CALLBACK: u32 = 0x002e_a370;
+
+fn call_obj_vf(m: &mut Mem, env: &mut dyn RenderEnv, obj: u32, off: u32, extra: &[u32]) -> u32 {
+    let vt = m.r32(obj);
+    let adj = m.r16(vt + off) as i16 as i32 as u32;
+    let func = m.r32(vt + off + 4);
+    let mut args = Vec::with_capacity(1 + extra.len());
+    args.push(obj.wrapping_add(adj));
+    args.extend_from_slice(extra);
+    env.call(m, func, &args)
+}
+
+fn u32_to_ps2f(v: u32) -> F {
+    if (v as i32) < 0 {
+        let half = F(((v >> 1) | (v & 1)) as i32 as f32);
+        half + half
+    } else {
+        F(v as i32 as f32)
+    }
+}
+
+/// `Gfx_SetDisplayMode` 0x1e06e0(this, width, height, psm, zpsm, reset_mode, interlace, field_mode): validate
+/// `(psm, zpsm)` via `Gfx_DispatchDisplayMode`, compute framebuffer/Z-buffer/VRAM-pool pages, reset GS via
+/// `GS_CSR` + `sceGsResetGraph`, flip display, bind Z-buffer, and return 1 (or 0 on invalid mode).
+#[allow(clippy::too_many_arguments)]
+pub fn gfx_set_display_mode(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    width: u32,
+    height: u32,
+    psm: u32,
+    zpsm: u32,
+    reset_mode: i16,
+    interlace: i16,
+    field_mode: i16,
+) -> u32 {
+    if gfx_dispatch_display_mode(psm, zpsm) == 0 {
+        return 0;
+    }
+    m.w32(this + 0x6a0, psm);
+    m.w32(this + 0x6a4, zpsm);
+    m.w32(this + 0x6c4, 0);
+    m.w32(this + 0x698, width);
+    m.w32(this + 0x69c, height);
+    m.w32(G_DISP_HEIGHT, height);
+    m.w32(G_DISP_WIDTH, width);
+    m.w16(this + 0x6a8, interlace as u16);
+    m.w16(this + 0x6aa, field_mode as u16);
+    m.w16(this + 0x6ac, 2);
+    m.w32(this + 0x6b4, 0);
+
+    let magh = match width {
+        0x100 => Some(9u32),
+        0x140 => Some(7),
+        0x180 => Some(6),
+        0x200 => Some(4),
+        0x280 => Some(3),
+        _ => None,
+    };
+    if let Some(mh) = magh {
+        m.w32(this + 0x6b8, mh);
+    }
+
+    let fbw = m.r32(this + 0x698).wrapping_add(0x3f) >> 6;
+    m.w32(this + 0x6b0, fbw);
+
+    let cur_psm = m.r32(this + 0x6a0);
+    match cur_psm {
+        0x0 | 0x1 | 0x30 | 0x31 => {
+            m.w32(this + 0x658, 0);
+            let h_pages = m.r32(this + 0x69c).wrapping_add(0x1f) >> 5;
+            m.w32(this + 0x6bc, fbw.wrapping_mul(h_pages));
+        }
+        0x2 | 0xa | 0x32 | 0x3a => {
+            m.w32(this + 0x658, 1);
+            let h_pages = m.r32(this + 0x69c).wrapping_add(0x3f) >> 6;
+            m.w32(this + 0x6bc, fbw.wrapping_mul(h_pages));
+        }
+        _ => {}
+    }
+
+    let cur_zpsm = m.r32(this + 0x6a4);
+    match cur_zpsm {
+        0x30 | 0x31 => {
+            let h_pages = m.r32(this + 0x69c).wrapping_add(0x1f) >> 5;
+            m.w32(this + 0x6c0, m.r32(this + 0x6b0).wrapping_mul(h_pages));
+        }
+        0x32 | 0x3a => {
+            let h_pages = m.r32(this + 0x69c).wrapping_add(0x3f) >> 6;
+            m.w32(this + 0x6c0, m.r32(this + 0x6b0).wrapping_mul(h_pages));
+        }
+        _ => {}
+    }
+
+    let fb_pages = m.r32(this + 0x6bc);
+    let z_pages = m.r32(this + 0x6c0);
+    let z_base = fb_pages << 1;
+    let tex_base_blk = z_base.wrapping_add(z_pages) << 5;
+    m.w32(this + 0x6c8, 0);
+    m.w32(this + 0x6cc, fb_pages);
+    m.w32(this + 0x1710, z_base);
+    m.w32(this + 0x1714, tex_base_blk);
+    m.w32(this + 0x1718, 0x4000u32.wrapping_sub(tex_base_blk));
+    m.w32(this + 0x171c, 0);
+    if cur_psm == 1 {
+        let extra = if cur_zpsm == 0x31 {
+            fb_pages.wrapping_mul(0x60)
+        } else {
+            fb_pages << 6
+        };
+        m.w32(this + 0x1720, extra);
+    } else {
+        m.w32(this + 0x1720, 0);
+    }
+
+    env.call(m, FLUSH_CACHE, &[0]);
+    w64(m, GS_CSR, 8);
+    while (r64(m, GS_CSR) & 8) == 0 {}
+    let _ = r64(m, GS_CSR);
+    let a1 = m.r16(this + 0x6a8) as i16 as i32 as u32;
+    let a2 = m.r16(this + 0x6ac) as i16 as i32 as u32;
+    let a3 = m.r16(this + 0x6aa) as i16 as i32 as u32;
+    env.call(m, SCE_GS_RESET_GRAPH, &[reset_mode as i32 as u32, a1, a2, a3]);
+    env.call(m, GFX_FLIP_DISPLAY, &[this, 0]);
+    env.call(
+        m,
+        PS2DRAW_SET_ZBUFFER,
+        &[m.r32(this + 0x480), m.r32(this + 0x6a4), m.r32(this + 0x1710)],
+    );
+    1
+}
+
+/// `Gfx_SetDitherMatrix` 0x1e09e0(this, mat_ptr): pack 16 3-bit dither entries (`u64[16]`) into the GS `DIMX`
+/// 64-bit register at `this+0x660` (zeroing every 4th padding bit).
+pub fn gfx_set_dither_matrix(m: &mut Mem, this: u32, mat_ptr: u32) {
+    let mut dimx = 0u64;
+    for i in 0..16u32 {
+        dimx |= (r64(m, mat_ptr + i * 8) & 7) << (i * 4);
+    }
+    w64(m, this + 0x660, dimx);
+}
+
+/// `Gfx_LoadImage` 0x1e4eb8(_this, src, dst_bp, width, height, dst_bw, psm, dst_x, dst_y): build 0x90-byte
+/// GIF host-to-local transfer DMA chains in scratchpad RAM (`0x70000000`) splitting rows to fit 0x7fff0 bytes
+/// per chunk, wait for `D2_CHCR` idle, and tail-call `Dma_SendGifChain(0x70000000, 6)`.
+#[allow(clippy::too_many_arguments)]
+pub fn gfx_load_image(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    _this: u32,
+    src: u32,
+    dst_bp: u32,
+    width: u32,
+    height: u32,
+    dst_bw: u32,
+    psm: u32,
+    dst_x: u32,
+    dst_y: u32,
+) -> u32 {
+    let row_bytes: u32 = match psm {
+        0x0 => width << 2,
+        0x1 => width.wrapping_mul(3),
+        0x2 | 0xa => width << 1,
+        0x13 => width,
+        0x14 => ((width as i32) >> 1) as u32,
+        _ => 0,
+    };
+    while (m.r32(D2_CHCR) & 0x100) != 0 {}
+
+    let bitbltbuf = ((dst_bp as u64) << 32)
+        | (((((dst_bw as i32) >> 6) as i64) as u64) << 48)
+        | ((psm as u64) << 56);
+    let trxpos_x = (dst_x as u64) << 32;
+
+    let mut cur_src = src;
+    let mut cur_y = dst_y;
+    let mut rem_h = height;
+    let mut p = SCRATCHPAD_BASE;
+
+    loop {
+        let max_rows = 0x0007_fff0i32 / (row_bytes as i32);
+        let trxpos = trxpos_x | ((cur_y as u64) << 48);
+        w64(m, p, 0x1000_0007u64);
+        w64(m, p + 8, 0);
+        w64(m, p + 0x10, 0x1000_0000_0000_0005u64);
+        w64(m, p + 0x18, 0xe);
+        w64(m, p + 0x20, bitbltbuf);
+        w64(m, p + 0x28, 0x50);
+        w64(m, p + 0x30, trxpos);
+        w64(m, p + 0x38, 0x51);
+        w64(m, p + 0x48, 0x52);
+        w64(m, p + 0x50, 0);
+        w64(m, p + 0x58, 0x3f);
+        w64(m, p + 0x60, 0);
+        w64(m, p + 0x68, 0x53);
+        w64(m, p + 0x78, 0);
+
+        let chunk_rows = if (rem_h as i32) < max_rows {
+            rem_h
+        } else {
+            max_rows as u32
+        };
+        let chunk_bytes = row_bytes.wrapping_mul(chunk_rows) as i32;
+        w64(
+            m,
+            p + 0x40,
+            (width as i32 as i64 as u64) | ((chunk_rows as u64) << 32),
+        );
+        rem_h = rem_h.wrapping_sub(chunk_rows);
+        let qwc = (chunk_bytes >> 4) as i64 as u64;
+        w64(m, p + 0x70, qwc | 0x8000u64 | 0x0800_0000_0000_0000u64);
+        let dma_tag = if rem_h != 0 {
+            qwc | ((cur_src as u64) << 32) | 0x3000_0000u64
+        } else {
+            qwc | ((cur_src as u64) << 32)
+        };
+        w64(m, p + 0x80, dma_tag);
+        w64(m, p + 0x88, 0);
+
+        cur_y = cur_y.wrapping_add(chunk_rows);
+        cur_src = cur_src.wrapping_add(chunk_bytes as u32);
+        p = p.wrapping_add(0x90);
+        if rem_h == 0 {
+            break;
+        }
+    }
+    env.call(m, DMA_SEND_GIF_CHAIN, &[SCRATCHPAD_BASE, 6])
+}
+
+/// `cPS2GraphicsMan::vf18_1e89c0` 0x1e89c0(this, x, y, w, h): clamp `y`/`h` against letterbox bounds when
+/// `*(this+0x17d4)` is in `0..3`, save viewport floats at the current stack entry (`+0xe4`), clamp integer
+/// viewport rect into `u16[4]` at `+0x610`, and tail-call `PS2Draw_SelectViewport`.
+pub fn ps2_gfx_set_viewport(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    x: F,
+    mut y: F,
+    w: F,
+    mut h: F,
+) -> u32 {
+    let lb_mode = m.r32(this + 0x17d4) as i32;
+    if (0..3).contains(&lb_mode) {
+        let sh1 = call_gfx_vf(m, env, this, 0x60, &[]);
+        let min_y = F(f32::from_bits(m.r32(this + 0x17d8))) * u32_to_ps2f(sh1);
+        if crate::ps2f::load(y.0) < crate::ps2f::load(min_y.0) {
+            y = min_y;
+        }
+        let sh2 = call_gfx_vf(m, env, this, 0x60, &[]);
+        let max_h = F(f32::from_bits(m.r32(this + 0x17dc))) * u32_to_ps2f(sh2);
+        if crate::ps2f::load(max_h.0) < crate::ps2f::load(h.0) {
+            h = max_h;
+        }
+    }
+
+    let entry = this.wrapping_add(m.r32(this + 0xe4).wrapping_mul(0x34));
+    m.w32(entry + 0x18, x.0.to_bits());
+    m.w32(entry + 0x1c, y.0.to_bits());
+    m.w32(entry + 0x20, w.0.to_bits());
+    m.w32(entry + 0x24, h.0.to_bits());
+
+    let ix = crate::ps2f::load(x.0) as i32;
+    let sw1 = call_gfx_vf(m, env, this, 0x58, &[]) as i32;
+    let cx = if ix < 0 { 0 } else { ix.min(sw1.wrapping_sub(1)) };
+    m.w16(this + 0x610, cx as u16);
+
+    let iy = crate::ps2f::load(y.0) as i32;
+    let sh1 = call_gfx_vf(m, env, this, 0x60, &[]) as i32;
+    let cy = if iy < 0 { 0 } else { iy.min(sh1.wrapping_sub(1)) };
+    m.w16(this + 0x612, cy as u16);
+
+    let iw = crate::ps2f::load(w.0) as i32;
+    let sw2 = call_gfx_vf(m, env, this, 0x58, &[]);
+    let max_w = sw2.wrapping_sub(m.r16(this + 0x610) as u32) as i32;
+    let cw = if iw < 0 { 0 } else { iw.min(max_w) };
+    m.w16(this + 0x614, cw as u16);
+
+    let ih = crate::ps2f::load(h.0) as i32;
+    let sh2 = call_gfx_vf(m, env, this, 0x60, &[]);
+    let max_h = sh2.wrapping_sub(m.r16(this + 0x612) as u32) as i32;
+    let ch = if ih < 0 { 0 } else { ih.min(max_h) };
+    m.w16(this + 0x616, ch as u16);
+
+    env.call(m, PS2DRAW_SELECT_VIEWPORT, &[m.r32(this + 0x480), this + 0x610])
+}
+
+fn swizzle_block4_buf(m: &Mem, src: &[u8; 256], dst: &mut [u8; 256]) {
+    let mut out_idx = 0usize;
+    let mut row_src = 0usize;
+    for blk in 0..4u32 {
+        let mut t3 = (blk & 1) << 7;
+        for _ in 0..16u32 {
+            let mut p0 = G_SWIZZLE_TBL4.wrapping_add(t3 << 2);
+            let mut p1 = p0.wrapping_add(4);
+            for _ in 0..4u32 {
+                let idx0 = m.r32(p0);
+                let idx1 = m.r32(p1);
+                p0 = p0.wrapping_add(8);
+                p1 = p1.wrapping_add(8);
+                t3 = t3.wrapping_add(2);
+                let s0 = (idx0 & 1) << 2;
+                let s1 = (idx1 & 1) << 2;
+                let nib0 = ((src[row_src + (idx0 >> 1) as usize] as u32) & (0xf << s0)) >> s0;
+                let nib1 = ((src[row_src + (idx1 >> 1) as usize] as u32) & (0xf << s1)) >> s1;
+                dst[out_idx] = (nib0 | (nib1 << 4)) as u8;
+                out_idx += 1;
+            }
+        }
+        row_src += 0x40;
+    }
+}
+
+fn swizzle_block8_buf(m: &Mem, src: &[u8; 256], dst: &mut [u8; 256]) {
+    let mut out_idx = 0usize;
+    let mut row_src = 0usize;
+    for blk in 0..4u32 {
+        let mut t1 = (blk & 1) << 6;
+        for _ in 0..16u32 {
+            let mut p = G_SWIZZLE_TBL8.wrapping_add(t1 << 2);
+            for _ in 0..4u32 {
+                let off = m.r32(p) as usize;
+                p = p.wrapping_add(4);
+                t1 = t1.wrapping_add(1);
+                dst[out_idx] = src[row_src + off];
+                out_idx += 1;
+            }
+        }
+        row_src += 0x40;
+    }
+}
+
+fn swizzle_page4_slice(m: &Mem, w: i32, h: i32, src: &[u8], dst: &mut [u8]) {
+    let mut bx = [0u32; 32];
+    let mut by = [0u32; 32];
+    let mut idx = 0u32;
+    for row in 0..4u32 {
+        for col in 0..8u32 {
+            let blk = m.r32(G_SWIZZLE_PAGE4_DST.wrapping_add(idx << 2)) as usize;
+            idx += 1;
+            bx[blk] = col;
+            by[blk] = row;
+        }
+    }
+    let bh = h / 16;
+    let bw = w / 32;
+    let mut sblk = [0u8; 256];
+    let mut dblk = [0u8; 256];
+    for y in 0..bh {
+        for x in 0..bw {
+            let b_idx = (y * bw + x) as u32;
+            let blk = m.r32(G_SWIZZLE_PAGE4_SRC.wrapping_add(b_idx << 2)) as usize;
+            let mut sp = ((y as usize) << 4) * 0x40 + ((x as usize) << 4);
+            for r in 0..16usize {
+                sblk[r * 16..(r + 1) * 16].copy_from_slice(&src[sp..sp + 16]);
+                sp += 0x40;
+            }
+            swizzle_block4_buf(m, &sblk, &mut dblk);
+            let mut dp = ((by[blk] as usize) << 3) * 0x100 + ((bx[blk] as usize) << 5);
+            for r in 0..8usize {
+                dst[dp..dp + 32].copy_from_slice(&dblk[r * 32..(r + 1) * 32]);
+                dp += 0x100;
+            }
+        }
+    }
+}
+
+/// `Tex_SwizzlePage4` 0x1fb690(_this, w, h, src, dst): swizzle a 4-bpp page (`w/32` × `h/16` blocks) using block
+/// tables `0x341110`/`0x341190` and `Tex_SwizzleBlock4` (`0x1fb4e0`), returning 0.
+pub fn tex_swizzle_page4(m: &mut Mem, w: i32, h: i32, src: u32, dst: u32) -> u32 {
+    let mut bx = [0u32; 32];
+    let mut by = [0u32; 32];
+    let mut idx = 0u32;
+    for row in 0..4u32 {
+        for col in 0..8u32 {
+            let blk = m.r32(G_SWIZZLE_PAGE4_DST.wrapping_add(idx << 2)) as usize;
+            idx += 1;
+            bx[blk] = col;
+            by[blk] = row;
+        }
+    }
+    let bh = h / 16;
+    let bw = w / 32;
+    let mut sblk = [0u8; 256];
+    let mut dblk = [0u8; 256];
+    for y in 0..bh {
+        for x in 0..bw {
+            let b_idx = (y * bw + x) as u32;
+            let blk = m.r32(G_SWIZZLE_PAGE4_SRC.wrapping_add(b_idx << 2)) as usize;
+            let mut sp = src
+                .wrapping_add(((y as u32) << 4).wrapping_mul(0x40))
+                .wrapping_add((x as u32) << 4);
+            for r in 0..16usize {
+                for k in 0..16usize {
+                    sblk[r * 16 + k] = m.r8(sp.wrapping_add(k as u32));
+                }
+                sp = sp.wrapping_add(0x40);
+            }
+            swizzle_block4_buf(m, &sblk, &mut dblk);
+            let mut dp = dst
+                .wrapping_add((by[blk] << 3).wrapping_mul(0x100))
+                .wrapping_add(bx[blk] << 5);
+            for r in 0..8usize {
+                for k in 0..32usize {
+                    m.w8(dp.wrapping_add(k as u32), dblk[r * 32 + k]);
+                }
+                dp = dp.wrapping_add(0x100);
+            }
+        }
+    }
+    0
+}
+
+/// `Tex_SwizzlePage8` 0x1fb920(_this, w, h, src, dst): swizzle an 8-bpp page (`w/16` × `h/16` blocks) using block
+/// tables `0x341210`/`0x341290` and `Tex_SwizzleBlock8` (`0x1fb600`), returning 0.
+pub fn tex_swizzle_page8(m: &mut Mem, w: i32, h: i32, src: u32, dst: u32) -> u32 {
+    let mut bx = [0u32; 32];
+    let mut by = [0u32; 32];
+    let mut idx = 0u32;
+    for row in 0..4u32 {
+        for col in 0..8u32 {
+            let blk = m.r32(G_SWIZZLE_PAGE8_DST.wrapping_add(idx << 2)) as usize;
+            idx += 1;
+            bx[blk] = col;
+            by[blk] = row;
+        }
+    }
+    let bh = h / 16;
+    let bw = w / 16;
+    let mut sblk = [0u8; 256];
+    let mut dblk = [0u8; 256];
+    for y in 0..bh {
+        for x in 0..bw {
+            let b_idx = (y * bw + x) as u32;
+            let blk = m.r32(G_SWIZZLE_PAGE8_SRC.wrapping_add(b_idx << 2)) as usize;
+            let mut sp = src
+                .wrapping_add(((y as u32) << 4).wrapping_mul(0x80))
+                .wrapping_add((x as u32) << 4);
+            for r in 0..16usize {
+                for k in 0..16usize {
+                    sblk[r * 16 + k] = m.r8(sp.wrapping_add(k as u32));
+                }
+                sp = sp.wrapping_add(0x80);
+            }
+            swizzle_block8_buf(m, &sblk, &mut dblk);
+            let mut dp = dst
+                .wrapping_add((by[blk] << 3).wrapping_mul(0x100))
+                .wrapping_add(bx[blk] << 5);
+            for r in 0..8usize {
+                for k in 0..32usize {
+                    m.w8(dp.wrapping_add(k as u32), dblk[r * 32 + k]);
+                }
+                dp = dp.wrapping_add(0x100);
+            }
+        }
+    }
+    0
+}
+
+/// `Tex_Swizzle4` 0x1fbbb0(_this, w, h, src, dst): validate power-of-two `w`/`h` in `1..=1024` (returning -1
+/// otherwise) and swizzle 128×128 4-bpp pages via `Tex_SwizzlePage4` (`0x1fb690`), returning 0.
+pub fn tex_swizzle4(m: &mut Mem, w: i32, h: i32, src: u32, dst: u32) -> i32 {
+    let valid_pow2 = |v: i32| (0..11).any(|k| v == (0x400 >> k));
+    if !valid_pow2(w) || !valid_pow2(h) {
+        return -1;
+    }
+    let mut page_in = [0u8; 0x2000];
+    let mut page_out = [0u8; 0x2000];
+
+    let pages_y = ((h - 1) / 128) + 1;
+    let pages_x = ((w - 1) / 128) + 1;
+    let (out_rows, in_row_bytes) = if pages_x == 1 {
+        (w / 4, w / 2)
+    } else {
+        (0x20, 0x40)
+    };
+    let (in_rows, out_row_bytes) = if pages_y == 1 {
+        (h, h << 1)
+    } else {
+        (0x80, 0x100)
+    };
+    let src_stride = (in_row_bytes * pages_x) as u32;
+    let dst_stride = (out_row_bytes * pages_x) as u32;
+
+    for py in 0..pages_y {
+        for px in 0..pages_x {
+            let mut sp = src
+                .wrapping_add((((in_row_bytes * py) << 7) * pages_x) as u32)
+                .wrapping_add((in_row_bytes * px) as u32);
+            for r in 0..in_rows as usize {
+                for k in 0..in_row_bytes as usize {
+                    page_in[r * 0x40 + k] = m.r8(sp.wrapping_add(k as u32));
+                }
+                sp = sp.wrapping_add(src_stride);
+            }
+            swizzle_page4_slice(m, 0x80, 0x80, &page_in, &mut page_out);
+            let mut dp = dst
+                .wrapping_add((((out_row_bytes * py) << 5) * pages_x) as u32)
+                .wrapping_add((out_row_bytes * px) as u32);
+            for r in 0..out_rows as usize {
+                for k in 0..out_row_bytes as usize {
+                    m.w8(dp.wrapping_add(k as u32), page_out[r * 0x100 + k]);
+                }
+                dp = dp.wrapping_add(dst_stride);
+            }
+        }
+    }
+    0
+}
+
+/// `cPS2VideoPlayer::vf1_2ba560` 0x2ba560(this, path_ptr, skip_allowed): open and play an `.MPC` movie (falling
+/// back to `"data/video/eabig.mpc"` in `fallback_buf` when `FileSys_Exists` returns 0), allocate MPEG/RGB/stream/
+/// chunk/audio buffers, prebuffer until `> 0x63fff` bytes or stream state != 1, queue audio, and pump virtuals
+/// `+0x18`/`+0x20` until `*(this+0x10) != 0`.
+pub fn ps2_video_player_play(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    path_ptr: u32,
+    skip_allowed: u32,
+    fallback_buf: u32,
+) {
+    m.w32(this + 8, 0);
+    m.w32(this + 0x10, 0);
+    m.w32(this + 0x14, 0);
+    m.w32(this + 0xc, skip_allowed);
+
+    let path = if env.call(m, FILESYS_EXISTS, &[path_ptr]) == 0 {
+        for i in 0..21u32 {
+            m.w8(fallback_buf.wrapping_add(i), m.r8(STR_FALLBACK_MPC.wrapping_add(i)));
+        }
+        fallback_buf
+    } else {
+        path_ptr
+    };
+
+    let mpeg_buf = env.call(m, EAMEM_ALLOC, &[STR_MPEGBUFF, 0x0016_8800, 0]);
+    m.w32(this + 0x28, mpeg_buf);
+    let rgb_buf = env.call(m, EAMEM_ALLOC, &[STR_RGBBUFF, 0x0014_0000, 0x40]);
+    m.w32(this + 0x24, rgb_buf);
+    let strm_buf = env.call(m, EAMEM_ALLOC, &[STR_STREAMBUFF, 0x0010_0000, 0]);
+    m.w32(this + 0x2c, strm_buf);
+    let chunk_buf = env.call(m, EAMEM_ALLOC, &[STR_CHUNKBUFF, 0x0003_2000, 0x40]);
+    m.w32(this + 0xb8, chunk_buf);
+    m.w32(this + 0xbc, (chunk_buf & 0x0fff_ffff) | 0x3000_0000);
+
+    let strm = env.call(m, STRM_CREATE, &[2, 2, 2, m.r32(this + 0x2c), 0x0010_0000]);
+    m.w32(this + 0x38, strm);
+    let chunk = env.call(m, STRM_GET_CHUNK, &[strm, 2]);
+    m.w32(this + 0x34, chunk);
+    env.call(m, STRM_SET_PLAYLIST_ENTRY, &[m.r32(this + 0x38), 1, 0xffff, 0x4353, 2]);
+    let file_id = env.call(m, VIDEO_STREAM_QUEUE_FILE, &[m.r32(this + 0x38), path, 0, 0]);
+    m.w32(this + 0x3c, file_id);
+
+    env.call(m, SCE_MPEG_INIT, &[]);
+    env.call(m, SCE_MPEG_CREATE, &[this + 0x68, m.r32(this + 0x28), 0x0016_8800]);
+    env.call(
+        m,
+        SCE_MPEG_ADD_CALLBACK,
+        &[this + 0x68, 1, VIDEO_PLAYER_ON_MPEG_NO_DATA, this],
+    );
+
+    loop {
+        let buffered = env.call(m, STRM_GET_BUFFERED_BYTES, &[m.r32(this + 0x38)]) as i32;
+        if buffered > 0x0006_3fff {
+            break;
+        }
+        if env.call(m, STRM_GET_STATE, &[m.r32(this + 0x38)]) != 1 {
+            break;
+        }
+        env.call(m, SYS_RUN_POLL_TASKS, &[0]);
+    }
+
+    env.call(m, SND_PLAY_OPTS_INIT, &[this + 0x40]);
+    let aud_sz = env.call(m, SND_STREAM_CALC_SIZE, &[1, 0x1e]);
+    let aud_buf = env.call(m, EAMEM_ALLOC, &[STR_AUDIOBUFF, aud_sz, m.r32(G_EAMEM_ALLOC_FLAGS)]);
+    m.w32(this + 0x30, aud_buf);
+    let snd_strm = env.call(
+        m,
+        SND_STREAM_OPEN_EX,
+        &[m.r32(this + 0x34), this + 0x40, 1, 0x1e, aud_buf, aud_sz],
+    );
+    m.w32(this + 0xb0, snd_strm);
+    let snd_hdl = if env.call(m, STRM_GET_BUFFERED_BYTES, &[m.r32(this + 0x34)]) != 0 {
+        env.call(m, SND_STREAM_QUEUE_HANDLE, &[m.r32(this + 0xb0), 0, m.r32(this + 0x3c)])
+    } else {
+        0xffff_ffff
+    };
+    m.w32(this + 0xb4, snd_hdl);
+
+    while m.r32(this + 0x10) == 0 {
+        call_obj_vf(m, env, this, 0x18, &[]);
+        env.call(m, SYS_RUN_POLL_TASKS, &[0]);
+        call_obj_vf(m, env, this, 0x20, &[0xffff_ffff]);
+    }
+}
+
+/// `cPS2VideoPlayer::vf3_2ba810` 0x2ba810(this): advance one MPEG video frame (polling `Mpeg_IsEnd`, closing via
+/// `VideoPlayer_Close` on skip or finished audio handle, else decoding via `sceMpegGetPicture`, drawing via
+/// `VideoPlayer_DrawFrame`, waiting for `GS_CSR` bit 13 clear, and tail-calling `Gfx_FlipDisplay`).
+pub fn ps2_video_player_step(m: &mut Mem, env: &mut dyn RenderEnv, this: u32) {
+    if m.r32(this + 0x14) == 0 && env.call(m, MPEG_IS_END, &[this + 0x68]) != 0 {
+        m.w32(this + 0x14, 1);
+    }
+    let skip = m.r32(this + 8);
+    if skip != 0 || m.r32(this + 0x14) != 0 {
+        if m.r32(this + 0x10) != 0 {
+            return;
+        }
+        if skip != 0 {
+            m.w32(this + 0x10, 1);
+        } else if (m.r32(this + 0xb4) as i32) >= 0 {
+            env.call(m, SND_LOCK, &[]);
+            env.call(m, SND_HANDLE_GET_STATE, &[m.r32(this + 0xb4), this + 0x58]);
+            env.call(m, SND_UNLOCK, &[]);
+            if m.r32(this + 0x58) == 3 {
+                m.w32(this + 0x10, 1);
+            } else if (m.r32(this + 0xb4) as i32) < 0 {
+                env.call(m, VIDEO_STREAM_FLUSH_FRAMES, &[this, m.r32(this + 0x34)]);
+            }
+        }
+        if m.r32(this + 0x10) != 0 {
+            env.call(m, VIDEO_PLAYER_CLOSE, &[this]);
+        }
+        return;
+    }
+
+    env.call(m, SCE_MPEG_GET_PICTURE, &[this + 0x68, m.r32(this + 0x24), 0x500]);
+    if (m.r32(this + 0xb4) as i32) < 0 {
+        env.call(m, VIDEO_STREAM_FLUSH_FRAMES, &[this, m.r32(this + 0x34)]);
+    }
+    env.call(
+        m,
+        VIDEO_PLAYER_DRAW_FRAME,
+        &[this, this + 0x68, m.r32(this + 0x24)],
+    );
+    while (r64(m, GS_CSR) & 0x2000) != 0 {
+        env.call(m, SYS_RUN_POLL_TASKS, &[0]);
+    }
+    let gfx = m.r32(m.r32(G_APP) + 0x724);
+    env.call(m, GFX_FLIP_DISPLAY, &[gfx, 1]);
+}
