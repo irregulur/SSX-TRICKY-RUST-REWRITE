@@ -33,7 +33,7 @@ pub struct TauntRider {
     pub riding: bool,
     /// rider+0x460: its own place in the race
     pub me: usize,
-    /// rider+0x118 and +0x120 (the rival it passed) and +0x124 (how long ago, 0..2)
+    /// the grudge: rider+0x118 on, +0x120 against whom, +0x124 its level (0..2)
     pub passed: bool,
     pub rival: usize,
     pub stage: i32,

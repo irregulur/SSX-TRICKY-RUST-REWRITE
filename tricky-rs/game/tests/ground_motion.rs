@@ -1523,7 +1523,7 @@ impl ControlEnv for CtlEnv {
     fn play_disappointed(&mut self, _: &mut control::Rider) {}
     fn play_wind_up(&mut self, _: &mut control::Rider) {}
     fn play_takeoff(&mut self, _: &mut control::Rider) {}
-    fn ai_taunt_check(&mut self, _: &mut control::Rider) {}
+    fn ai_taunt_check(&mut self, _: &mut control::Rider, _: &mut f32) {}
     fn random_flourish(&mut self, _: &mut control::Rider) {}
     fn stop(&mut self, _: &mut control::Rider) {}
     fn race_riders(&mut self) -> i32 {
@@ -1576,7 +1576,7 @@ fn control_ours(p: &mut Rider, c: &Ctl, table: &[u8]) {
     let (bump, land) = (Bump { turn: f32_at(&c.handler, 0x18), done: f32_at(&c.handler, 0x1c) }, LandNormal { crouch: f32_at(&c.handler, 0xf8) });
     // the cruise's look-back timer and brake held (handler +0x638, +0x640), the prewind's started (+0x718) and the
     // rider's fields it reads (F4b3k)
-    let cruise = control::Cruise { look: f32_at(&c.handler, 0x38), braking: u32_le(&c.handler, 0x40) };
+    let cruise = control::Cruise { look: f32_at(&c.handler, 0x38), taunt: f32_at(&c.handler, 0x3c), braking: u32_le(&c.handler, 0x40) };
     let x = &c.rider;
     let v3 = |o: usize| [f32_at(x, o), f32_at(x, o + 4), f32_at(x, o + 8)];
     let prewind = tricky_game::boarder::Prewind {
@@ -3547,7 +3547,7 @@ impl ControlEnv for OurJump<'_, '_> {
     fn play_disappointed(&mut self, _: &mut control::Rider) { unreachable!() }
     fn play_wind_up(&mut self, _: &mut control::Rider) { unreachable!() }
     fn play_takeoff(&mut self, _: &mut control::Rider) { unreachable!() }
-    fn ai_taunt_check(&mut self, _: &mut control::Rider) { unreachable!() }
+    fn ai_taunt_check(&mut self, _: &mut control::Rider, _: &mut f32) { unreachable!() }
     fn random_flourish(&mut self, _: &mut control::Rider) { unreachable!() }
     fn stop(&mut self, _: &mut control::Rider) { unreachable!() }
     fn race_riders(&mut self) -> i32 { unreachable!() }

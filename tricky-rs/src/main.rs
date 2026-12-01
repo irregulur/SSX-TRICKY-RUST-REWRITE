@@ -133,7 +133,7 @@ struct Opponent { rider: Rider, driver: AiDriver, character: usize,
     /// starting attitude byte against the player from `Rivals_InitPairs` (`0x167ea0`) / `Rivals_InitPairsCircuit`
     init_attitude: Option<u8>,
     /// its grudge against the player (made once the characters are known)
-    grudge: Option<rivals::Grudge>, taunt_wait: f32,
+    grudge: Option<rivals::Grudge>,
     /// the ported computer rider driving it on the snow (row G4e3)
     port: rider::PortAi,
     /// drawn between its last two ticks (row G21a)
@@ -156,7 +156,7 @@ fn make_opponents(start: Vec3, yaw: f32, player_char: usize, n_chars: usize, cou
             character: (player_char + 1 + i * if n_chars > 6 { 2 } else { 1 }) % n_chars,
             gate: i + 1,
             board: 0, stat_bytes: None, init_attitude: None,
-            grudge: None, taunt_wait: 1.0, port: Default::default(), draw: DrawLerp::default(),
+            grudge: None, port: Default::default(), draw: DrawLerp::default(),
         }
     }).collect())
 }
@@ -206,7 +206,7 @@ fn prepare_lineup(
             board: row.board_index(),
             stat_bytes: Some(row.stat_bytes),
             init_attitude: Some(row.relations[player_gate.min(5)].0),
-            grudge: None, taunt_wait: 1.0, port: Default::default(), draw: DrawLerp::default(),
+            grudge: None, port: Default::default(), draw: DrawLerp::default(),
         });
     }
     Opponents(out)
@@ -215,6 +215,11 @@ fn prepare_lineup(
 /// Going after the player (`AIComputer_AttackTarget`): ahead of us, steer for a spot 3 m along
 /// their way and tuck (and boost when lined up); behind us and close, ease off to let them come.
 /// STANDIN: our own chase, for `AIComputer_RideAtRival` 0x137a18; used only with TRICKY_OLDAI (row G4e5).
+/// A rider's pair records (rider+0x40 + 0x20 × k) as `rider::RaceSeat` keeps them, from `hit::pair_distances`'s row
+fn seat_pairs(row: &[[f32; 2]]) -> [[f32; 2]; 8] {
+    std::array::from_fn(|k| row.get(k).copied().unwrap_or_default())
+}
+
 fn attack(mut ai: Input, me: &Rider, them: &Rider) -> Input {
     if !me.grounded || me.rail.is_some() || them.crashed > 0.0 { return ai; }
     let to = them.pos - me.pos;
@@ -512,7 +517,7 @@ fn main() {
     if std::env::var("TRICKY_GATETEST").is_ok() {
         // line six riders up as a race does and see who gets away
         let mut field = make_opponents(loaded.start, loaded.yaw, 0, 12, 5, 0);
-        field.0.push(Opponent { rider: Rider::new(loaded.start + Vec3::Y * 0.5, loaded.yaw), driver: AiDriver::new(0.0, 0.9), character: 0, gate: 1, board: 0, stat_bytes: None, init_attitude: None, grudge: None, taunt_wait: 1.0, port: Default::default(), draw: DrawLerp::default() });
+        field.0.push(Opponent { rider: Rider::new(loaded.start + Vec3::Y * 0.5, loaded.yaw), driver: AiDriver::new(0.0, 0.9), character: 0, gate: 1, board: 0, stat_bytes: None, init_attitude: None, grudge: None, port: Default::default(), draw: DrawLerp::default() });
         println!("start {:.1?} yaw {:.2} line[0] {:.1?} line[1] {:.1?}", loaded.start, loaded.yaw, loaded.line[0], loaded.line[1]);
         let from: Vec<Vec3> = field.0.iter().map(|o| o.rider.pos).collect();
         let (mut t, dt) = (0.0f32, 1.0 / 120.0);
@@ -2028,6 +2033,8 @@ fn ride(
         r.stats.bytes = tricky_game::stats::player_bytes(&tricky_game::stats::BASE[i], &tricky_game::stats::CAPS[i], trickdata::BOARDS[i][game.board.min(11)].bonus, levels, game.master);
     }
     r.showoff = game.event == ui::Event::ShowOff;
+    // stats+0x74: `Career_GetPlayerLevel` 0x164840 as `Career_SetupPlayerRider` 0x16a9d8 writes it (0x16ab28)
+    r.level = career.player_level(lib.player as u32).max(0) as u32;
     for o in opponents.0.iter_mut() {
         let d = data_of(o.character);
         o.rider.data = d;
@@ -2437,6 +2444,10 @@ fn ride(
         let seen: Vec<([f32; 4], [f32; 4])> = std::iter::once(&*r).chain(opponents.0.iter().map(|o| &o.rider)).map(|x| (game_v4(x.pos, 1.0), game_v4(x.vel, 0.0))).collect();
         let mut recs = vec![vec![[0.0f32; 2]; seen.len()]; seen.len()];
         tricky_game::hit::pair_distances(&seen.iter().map(|s| s.0).collect::<Vec<_>>(), &mut recs);
+        // the player's (no grudge: `Rivals_StartGrudge` is the computer riders'), read on its next tick.
+        // STANDIN: the app's order (the player's tick, the records, the computer riders' ticks) for the game's
+        // `cRaceHandler::Update` 0x113820 → `Race_UpdatePairDistances` 0x115a80 against the riders' ticks (row G5i)
+        r.seat = rider::RaceSeat { riders: seen.len(), me: 0, pairs: seat_pairs(&recs[0]), ..Default::default() };
         let port_ai = !race.0.ai_paths.is_empty() && std::env::var("TRICKY_OLDAI").is_err();
         for (oi, o) in opponents.0.iter_mut().enumerate() {
             if o.grudge.is_none() {
@@ -2471,26 +2482,9 @@ fn ride(
             let ai = if !port_ai && !waiting && g.hostile() && race.0.state == RaceState::Running && o.driver.finished.is_none() && game.event == ui::Event::Race {
                 attack(ai, &o.rider, r)
             } else { ai };
-            // and taunts the player when close and off to one side (AIComputer_Taunt)
-            o.taunt_wait = if o.rider.grounded && o.rider.crashed <= 0.0 && o.rider.taunt < 0.0 { o.taunt_wait - dt } else { 1.0253273 };
-            if o.taunt_wait <= 0.0 {
-                o.taunt_wait = 1.0253273;
-                let to = r.pos - o.rider.pos;
-                let flat = Vec3::new(to.x, 0.0, to.z);
-                // Ride_AITauntCheck: after 1.025 s of riding, a 91% roll, at its vendetta target (any
-                // level) within 10 m and more than 60 degrees off its heading
-                let cos = flat.normalize_or_zero().dot(heading(o.rider.yaw));
-                let roll = ((race.0.time * 977.0 + oi as f32 * 131.0).sin() * 43758.547).fract().abs();
-                if g.level() >= 0 && o.rider.grounded && o.rider.crashed <= 0.0 && o.rider.taunt < 0.0 && o.rider.shove <= 0.0
-                    && flat.length() < 10.0 && cos < 0.5 && roll < 0.91 {
-                    let n = 1 + (roll * 1000.0) as u32 % 5;
-                    let right = Vec3::new(o.rider.yaw.cos(), 0.0, -o.rider.yaw.sin());
-                    // the game compares the angle with 2.3561945 (3π/4, 0x103aa0); cos(3π/4) = −1/√2
-                    let behind = cos < -std::f32::consts::FRAC_1_SQRT_2;
-                    o.rider.taunt_clip = if behind { format!("bxRT_AITAUNT{n}") } else if flat.dot(right) > 0.0 { format!("bxRT_TAUNTTS{n}") } else { format!("bxRT_TAUNTHS{n}") };
-                    o.rider.taunt = 0.0;
-                }
-            }
+            // the race around it as its control states read it (`Ride_AITauntCheck` 0x103660, `CruiseControl_LookBack`
+            // 0x1033d0): its place in the list, the pair records and its grudge (rider+0x118..+0x128)
+            o.rider.seat = rider::RaceSeat { riders: seen.len(), me: oi + 1, pairs: seat_pairs(&recs[oi + 1]), grudge: g.of() };
             // computer riders in the gate: the stick the computer's countdown word leans them by
             let mut ai = ai;
             if race.0.state == RaceState::Countdown && !race.0.intro && o.rider.in_gate() {
@@ -3247,9 +3241,6 @@ fn animate(set: &AnimSet, kind_set: Option<(&AnimSet, &str)>, cm: Option<&AnimSe
         else if let Some(rc) = clip(&react).filter(|rc| a.done - c.len() < rc.len() - 1.0) { rc.at(a.done - c.len(), false) }
         else if let Some(ic) = idle { ic.at(a.cycle, true) }
         else { c.at(c.len() - 1.0, false) }
-    } else if r.taunt >= 0.0 && clip(&r.taunt_clip).is_some() {
-        let c = clip(&r.taunt_clip)?;
-        c.at((r.taunt * fps).min(c.len() - 1.0), false)
     } else if r.shove > 0.0 && clip("bxR_PUSHTS").is_some() {
         let c = clip(if r.shove_side > 0.0 { "bxR_PUSHTS" } else { "bxR_ELBOWHS" })?;
         c.at(((0.7 - r.shove) * fps).clamp(0.0, c.len() - 1.0), false)

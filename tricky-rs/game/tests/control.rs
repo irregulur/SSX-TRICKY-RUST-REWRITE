@@ -138,7 +138,7 @@ impl ControlEnv for World {
     fn play_takeoff(&mut self, _r: &mut Rider) {
         self.log.push(Ev::Takeoff);
     }
-    fn ai_taunt_check(&mut self, _r: &mut Rider) {
+    fn ai_taunt_check(&mut self, _r: &mut Rider, _timer: &mut f32) {
         self.log.push(Ev::Taunt);
     }
     fn random_flourish(&mut self, _r: &mut Rider) {
@@ -427,7 +427,7 @@ fn control_updates_are_the_original() {
                 r.cpu.set_gpr(4, obj as u64);
                 r.cpu.set_gpr(5, pad_at as u64);
                 r.call(0x102fc8).unwrap();
-                let mut c = Cruise { look, braking: f10 };
+                let mut c = Cruise { look, taunt: 0.0, braking: f10 };
                 c.update(&mut ours, pad, &mut rd);
                 out_obj = vec![r.mem.read_u32(obj + 8), r.mem.read_u32(obj + 0x10)];
                 ours_obj = vec![c.look.to_bits(), c.braking];
@@ -500,7 +500,7 @@ fn control_updates_are_the_original() {
                 r.mem.write_u32(obj + 0x14, rider);
                 r.cpu.set_gpr(4, obj as u64);
                 r.call(0x1033d0).unwrap();
-                let mut c = Cruise { look, braking: 0 };
+                let mut c = Cruise { look, taunt: 0.0, braking: 0 };
                 c.look_back(&mut ours, &mut rd);
                 out_obj = vec![r.mem.read_u32(obj + 8)];
                 ours_obj = vec![c.look.to_bits()];

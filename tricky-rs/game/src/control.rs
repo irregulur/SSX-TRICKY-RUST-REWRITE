@@ -107,7 +107,8 @@ pub trait ControlEnv {
     fn play_disappointed(&mut self, r: &mut Rider);
     fn play_wind_up(&mut self, r: &mut Rider);
     fn play_takeoff(&mut self, r: &mut Rider);
-    fn ai_taunt_check(&mut self, r: &mut Rider);
+    /// `Ride_AITauntCheck` 0x103660(the cruise state): `timer` its +0xc
+    fn ai_taunt_check(&mut self, r: &mut Rider, timer: &mut f32);
     fn random_flourish(&mut self, r: &mut Rider);
     /// The rider's virtual +0x7c(1)
     fn stop(&mut self, r: &mut Rider);
@@ -154,7 +155,9 @@ fn along(r: &Rider) -> f32 {
 /// `cCruiseControl` (+8 the look-back timer, +0x10 the brake held)
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cruise {
+    /// +8 the look-back timer, +0xc the taunt timer (`Ride_AITauntCheck` 0x103660), +0x10 braking
     pub look: f32,
+    pub taunt: f32,
     pub braking: u32,
 }
 
@@ -208,7 +211,7 @@ impl Cruise {
         env.update_lean_anim(r, dir(pad, 7), dir(pad, 5));
         env.play_celebrate(r);
         env.play_disappointed(r);
-        env.ai_taunt_check(r);
+        env.ai_taunt_check(r, &mut self.taunt);
         self.look_back(env, r);
         env.random_flourish(r);
         reset_check(env, pad, r);

@@ -224,6 +224,21 @@ pub struct Input {
     pub reset: bool,
 }
 
+/// What the rider's control states read of the race around it (`CruiseControl_LookBack` 0x1033d0,
+/// `Ride_AITauntCheck` 0x103660). The race keeps it in the rider; the app hands it in each tick (row G5h).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RaceSeat {
+    /// how many riders race (gApp+0x730 → +0x1c → +0x88)
+    pub riders: usize,
+    /// this rider's place in the race's list (rider+0x460)
+    pub me: usize,
+    /// the pair records, rider+0x40 + 0x20 × k: [0] the distance to rider k (cm), [1] its bearing (+0x44), as
+    /// `hit::pair_distances` makes them
+    pub pairs: [[f32; 2]; 8],
+    /// the grudge: rider+0x118 on, +0x120 against whom, +0x124 the level, +0x128 cooled
+    pub grudge: crate::aicomp::GrudgeOf,
+}
+
 /// What a rider asks of the audio object (`DAT_00343050`): the app's announcer runs it
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RiderSpeech {
@@ -259,6 +274,8 @@ pub enum RiderSpeech {
     Celebrate(f32),
     /// `Boarder_PlayDisappointed` 0x127e80's `Speech_Disappointed` 0x235468(rider)
     Disappointed,
+    /// `Ride_AITauntCheck` 0x103660's `Speech_OnAITaunt` 0x234f68(this rider, `Race_GetRider`(`at`), race index)
+    AiTaunt { at: u32 },
     /// `Sfx_OnTrickBookDone` 0x2190f0 from `Score_TrickBookCheck` 0x1579e0 (row C15b): three chimes at 250/500/750 ms.
     TrickBookDone,
 }
@@ -333,9 +350,8 @@ pub struct Rider {
     /// seconds left of a shove, and which side it went to (+1 = right)
     pub shove: f32,
     pub shove_side: f32,
-    /// a computer rider's taunt at the player (`bxRT_AITAUNT*`, `bxRT_TAUNTHS*/TS*`): seconds into it, and the clip
-    pub taunt: f32,
-    pub taunt_clip: String,
+    /// the race around the rider as its control states read it (the pair records, the grudge; row G5h)
+    pub seat: RaceSeat,
     /// over the line (`FinishState_Update` 0x106668): 0 braking, 1 coasting to a stop, 2 standing up
     /// and reacting; seconds since the line; whether it was a win (place < (N+1)/2)
     pub fin: Option<(u8, f32, bool)>,
@@ -565,8 +581,8 @@ pub struct Rider {
     pub celebrate: i32,
     pub celebrate_amt: f32,
     pub disappointed: i32,
-    /// stats+0x74: the player's level (`Career_GetPlayerLevel` 0x164840 in `Career_SetupPlayerRider` 0x16a8b8; 0 for a
-    /// computer rider, `Career_SetupAIRider`). STANDIN: 0 for every rider (the app does not hand the career's rank in)
+    /// stats+0x74: the player's level (`Career_GetPlayerLevel` 0x164840 at 0x16ab20 in `Career_SetupPlayerRider` 0x16a9d8; 0 for a
+    /// computer rider, `Career_SetupAIRider`); the app hands the career's in for the player
     pub level: u32,
     pub air_side: [f32; 4],
     /// the wind-ups the last take-off left the snow with (rider+0x220, +0x22c, before `Takeoff_SetSpinRates` clears them)
@@ -640,7 +656,7 @@ impl Rider {
     pub fn new(pos: Vec3, yaw: f32) -> Self {
         let mut r = Self { pos, vel: Vec3::ZERO, yaw, grounded: false, normal: Vec3::Y, charge: 0.0, air_time: 0.0,
                spawn: (pos, yaw), safe: (pos, yaw), safe_timer: 0.0, safe_external: false, safe_heading: None, respawns: 0, rail: None, rail_cooldown: 0.0, input: Input::default(),
-               spin: 0.0, flip: 0.0, flip_dir: 0.0, wind: 0.0, wind_flip: 0.0, cap: SPEED_CAP, steer: 0.0, grab: 0, grab_hold: 0.0, grab_out: None, grab_done: [false; 16], grab_tweaked: [false; 16], ubers_done: 0, switch_takeoff: false, from_rail: false, uber_timer: 0.0, stats: Stats::default(), data: &RIDERS[0], surface: 1, prev_surface: 1, motion: 1, grind_time: 0.0, rail_twist: 0.0, rail_spun: 0.0, rail_side: 0.0, rail_entry: 0.0, rail_goal: 0.0, rail_held: false, rail_side_signed: 0.0, shove: 0.0, shove_side: 1.0, taunt: -1.0, taunt_clip: String::new(), fin: None, showoff: false, landed: Vec::new(), trick_book_checks: Vec::new(), crash_kind: 0, land_kind: 0, switch: false, score: 0, boost: 0.0, boosting: false, body_height: 0.0,
+               spin: 0.0, flip: 0.0, flip_dir: 0.0, wind: 0.0, wind_flip: 0.0, cap: SPEED_CAP, steer: 0.0, grab: 0, grab_hold: 0.0, grab_out: None, grab_done: [false; 16], grab_tweaked: [false; 16], ubers_done: 0, switch_takeoff: false, from_rail: false, uber_timer: 0.0, stats: Stats::default(), data: &RIDERS[0], surface: 1, prev_surface: 1, motion: 1, grind_time: 0.0, rail_twist: 0.0, rail_spun: 0.0, rail_side: 0.0, rail_entry: 0.0, rail_goal: 0.0, rail_held: false, rail_side_signed: 0.0, shove: 0.0, shove_side: 1.0, seat: RaceSeat::default(), fin: None, showoff: false, landed: Vec::new(), trick_book_checks: Vec::new(), crash_kind: 0, land_kind: 0, switch: false, score: 0, boost: 0.0, boosting: false, body_height: 0.0,
                last_trick: String::new(), trick_timer: 0.0, crashed: 0.0, hard_land: 0.0, crouch_v: 0.0, brake_v: 0.0, jump_c: 0.0, jump_delay: 0.0, height: 0.0,
                course_dir: None, course_pts: None, wipe: None, sit_getup: None, crash_at: None, gm: None, crash_spray: None, land_puffs_vn: None, lean: [0.0; 3], up: [0.0, 0.0, 1.0, 0.0], recover: None, ai: false, down_t: 0.0, getup: -1.0, stumble: 0.0, wall_hit: None, speed_timer: 0.0, spin_timer: 0.0, spin_used: false, tube_class: u8::MAX, body_off: 0.0, gate_p: 0.0, gate_rate: 0.0, gate_target: 0.0, gate_rock_st: crate::gate::Rock { still: 0.0, low: 0.0, high: 0.0 }, gate_side: 0.0, race_state: 0, band: (0.005, 0.0250417), spin_base: 0.0, flip_base: 0.0, late: false, cause: "", spin_ax: Axis::default(), flip_ax: Axis::default(), air_mode2: false, rail_off: 0.0, rail_time: 0.0, rail_halves: 0, boost_was: false, chain: 0,
                ubers: Vec::new(), uber: 0.0, uber_id: 0, uber_scored: false, letters: 0, multiplier: 1,
@@ -1809,7 +1825,6 @@ impl Rider {
             if self.crashed <= 0.0 {
                 if self.stumble > 0.0 { ctl_input.jump = false; ctl_input.tuck = false; ctl_input.boost = false; }
                 self.shove = (self.shove - dt).max(0.0);
-                if self.taunt >= 0.0 { self.taunt += dt; if self.taunt > 2.0 || !self.grounded { self.taunt = -1.0; } }
                 if self.hard_land > 0.0 { ctl_input.jump = false; ctl_input.tuck = false; }
                 self.input = ctl_input;
                 self.boosting = false;

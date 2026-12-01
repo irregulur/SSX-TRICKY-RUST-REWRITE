@@ -2450,3 +2450,34 @@ Port: `AnimHost::update_lean_anim`, `AnimHost::pivot_layer`; `control_tick::Env`
 `on_rider_line` in the app. Checked in `tests/landing_game.rs` (live AnimHost): 0x214 and its speech, 0x206 for a lean
 to the side. STANDIN: the rider's own tick for the race's; `level` 0 for the player; `Ride_AITauntCheck` (row G5h).
 Seen once: the app's `cargo test --bin tricky-rs` failed one test of 27 and passed on four reruns (not looked into).
+
+## G5h: the computer riders' taunt and the player's level (irregulur/lynx, 2026-12-01)
+
+Proven (disassembly):
+- `Ride_AITauntCheck` 0x103660(the cruise state) runs from `CruiseControl_Update` 0x102fc8 after the celebration and
+  the disappointment, before `CruiseControl_LookBack` 0x1033d0. Its timer is the cruise state's +0xc (the look back's
+  is +8; +0x10 the brake held, +0x14 the rider). Both grow 1/60 a tick while layer 1 is empty (type 8) and go to 0
+  otherwise. The taunt reads the rider's race place (+0x460), its pair records (+0x40 + 0x20 × k: distance, bearing),
+  the grudge (+0x118 on, +0x120 against whom, +0x124 the level, 0..2), the heading (+0x1b0) and the stance word
+  (+0x1b4). The old doc comment in `taunt.rs` called +0x124 "how long ago"; it is the grudge level (ai.md).
+- `Career_SetupPlayerRider` 0x16a9d8 stores `Career_GetPlayerLevel` 0x164840(career, player) at stats+0x74
+  (0x16ab20..0x16ab28).
+
+Inferred (the order of the two timers): the look back fires at 1.0 s and the taunt at 1.025 s, and either clip resets
+both. So a rival more than 120° off and within 1477.63 cm always gets the head turn first. Only a rival 60°–120° off
+gets the taunt (0x213 / 0x212). 0x211 (over 135°) is reached only when the look back misses: a rival past 1477.63 cm
+can't be taunted either (the taunt's limit is 1000.13 cm). In practice 0x211 needs the look back's own checks to fail.
+
+Port: `rider::RaceSeat` (`Rider::seat`: the riders, the place, the pair records, `aicomp::GrudgeOf`) goes into
+`control_tick::Env` through `Gesture`. `ai_taunt_check` runs `taunt::ai_taunt` on the cruise's new `Cruise::taunt`
+(+0xc), plays the mask and the clip, and asks `RiderSpeech::AiTaunt { at }` (`speech::voices::on_ai_taunt` in the
+app). `race_riders` answers the seat's count, and `control_rider` hands over the place, the heading
+(`ground_tick::game_yaw`) and the pair records, so `CruiseControl_LookBack` now turns heads too. The app fills each
+computer rider's seat before its tick (`hit::pair_distances`, its `rivals::Grudge`). The player's seat is filled after
+its tick and read on the next one. The game writes the records in `Race_UpdatePairDistances` 0x115a80, called from
+`cRaceHandler::Update` 0x113820 (at 0x11389c); its order against the riders' own ticks is not read yet (row G5i), so
+which tick's records each rider sees may differ from the game's by one. The app's own taunt (`Rider::taunt`, `taunt_clip`, the `bxRT_*` clips by name, `Opponent::taunt_wait`)
+is gone. `Rider::level` is the career's `player_level` for the player.
+Checked in `tests/landing_game.rs` (live AnimHost): a rival behind gets the look back and no taunt; a rival 90° off
+gets the taunt on the 62nd tick with its side clip and `Speech_OnAITaunt`. The app (TRICKY_GRUDGE, 70 s) asked four
+taunts.

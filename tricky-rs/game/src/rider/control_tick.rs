@@ -256,9 +256,12 @@ pub(super) struct Gesture {
     /// the stance word rider+0x1b4 and the rail kind rider+0x1dc (the take-off clip's row)
     stance: u32,
     row: u32,
+    /// the race around the rider (the look back and the taunt)
+    seat: super::RaceSeat,
     /// the speech they ask for
     celebrated: Option<f32>,
     disappointed_line: bool,
+    taunted: Option<u32>,
 }
 
 /// The brake, crouch and steer of a state's rider as `finish`'s helpers take them
@@ -434,10 +437,48 @@ impl ControlEnv for Env<'_> {
             a.play_takeoff_clip(self.gest.row, &mut crate::rand::rand_game);
         }
     }
-    // STANDIN: `Ride_AITauntCheck` 0x103660 (`taunt::ai_taunt`, checked) needs the race's pair records and the rival
-    // passed (rider+0x40.., +0x118..+0x124), which the port does not keep; the app's own taunt (`Rider::taunt_clip`)
-    // stands in (row G5h)
-    fn ai_taunt_check(&mut self, _r: &mut control::Rider) {}
+    /// `Ride_AITauntCheck` 0x103660 (`taunt::ai_taunt`, checked): layer 1 riding (type 8), the race's place (+0x460)
+    /// and pair records (+0x40 + 0x20 × k), the grudge (+0x118, +0x120, +0x124), the heading (+0x1b0) and the
+    /// stance word (+0x1b4); the mask and clip on the animation, `Speech_OnAITaunt` asked
+    fn ai_taunt_check(&mut self, r: &mut control::Rider, timer: &mut f32) {
+        let seat = self.gest.seat;
+        let a = self.anim;
+        let n = seat.riders.min(seat.pairs.len());
+        let tr = crate::taunt::TauntRider {
+            riding: a.is_some_and(|a| a.clip_type(1) == 8),
+            me: seat.me,
+            passed: seat.grudge.on != 0,
+            rival: seat.grudge.target as usize,
+            stage: seat.grudge.level,
+            pairs: seat.pairs[..n].to_vec(),
+            heading: r.heading,
+            switch: r.stance != 0,
+            layer: a.and_then(|a| a.pivot_layer()),
+            count: n,
+        };
+        let mut calls = Vec::new();
+        crate::taunt::ai_taunt(timer, &tr, &mut crate::rand::rand_game, &mut calls);
+        for c in calls {
+            match c {
+                crate::taunt::GestureCall::Taunt(k) => self.gest.taunted = Some(k as u32),
+                crate::taunt::GestureCall::Mask(m) => {
+                    if let Some(a) = a {
+                        a.set_bone_mask(m);
+                    }
+                }
+                crate::taunt::GestureCall::Clip(clip) => {
+                    if let Some(a) = a {
+                        a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
+                    }
+                }
+                crate::taunt::GestureCall::MaskOff => {
+                    if let Some(a) = a {
+                        a.set_bone_mask(0xffff_ffff);
+                    }
+                }
+            }
+        }
+    }
     /// `CruiseControl_RandomFlourish` 0x103b88 (`taunt::flourish`, checked): the lean (+0x214, +0x218: the steer
     /// record's now and rate), the crouch (+0x208), layer 1 riding (type 8)
     fn random_flourish(&mut self, r: &mut control::Rider) {
@@ -458,9 +499,9 @@ impl ControlEnv for Env<'_> {
     }
     // STANDIN: the rider's virtual +0x7c(1) (not ported)
     fn stop(&mut self, _r: &mut control::Rider) {}
-    // STANDIN: no other riders for the look back (a head turn, row G5d)
+    /// the race's riders (gApp+0x730 → +0x1c → +0x88), from [`Rider::seat`]
     fn race_riders(&mut self) -> i32 {
-        0
+        self.gest.seat.riders as i32
     }
     fn race_state(&mut self) -> i32 {
         self.race_state
@@ -678,6 +719,11 @@ impl Rider {
             filter: u32::MAX,
             goofy: self.data.goofy,
             stance: self.stance(),
+            // the race's place, the heading (+0x1b0) and the pair records (+0x40 + 0x20 × k: distance, bearing)
+            slot: self.seat.me as i32,
+            heading: ground_tick::game_yaw(self.yaw),
+            dist: std::array::from_fn(|k| self.seat.pairs[k][0]),
+            bearing: std::array::from_fn(|k| self.seat.pairs[k][1]),
             x46d4: self.anim.as_ref().map_or(self.stance(), |a| a.stance()),
             facing: self.anim.as_ref().map_or(0.0, |a| a.facing()),
             ..Default::default()
@@ -1239,8 +1285,10 @@ impl Rider {
             disappointed: self.disappointed,
             stance: self.stance(),
             row: if self.rail.is_some() { self.rail_kind } else { 0 },
+            seat: self.seat,
             celebrated: None,
             disappointed_line: false,
+            taunted: None,
         }
     }
 
@@ -1253,6 +1301,9 @@ impl Rider {
         }
         if g.disappointed_line {
             self.speech.push(RiderSpeech::Disappointed);
+        }
+        if let Some(at) = g.taunted {
+            self.speech.push(RiderSpeech::AiTaunt { at });
         }
     }
 

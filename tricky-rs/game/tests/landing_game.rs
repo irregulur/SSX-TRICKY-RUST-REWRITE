@@ -234,6 +234,40 @@ fn landings_are_the_games() {
             println!("lean: layers {layers:x?}");
             assert!(layers.contains(&0x206), "the lean clip 0x206 for a direction to the side");
 
+            // G5h: the race around a computer rider (race place 1, a grudge against rider 0, 5 m off): with rider 0
+            // behind (180° off the heading), `CruiseControl_LookBack` 0x1033d0's timer reaches 1.0 two ticks before
+            // `Ride_AITauntCheck` 0x103660's 1.025, so the head turns (0x20f / 0x210) and no taunt; with rider 0 off to
+            // the side (90°: past the taunt's 60°, short of the look's 120°) the taunt: clip 0x213 / 0x212 by the side
+            // against the stance, and `Speech_OnAITaunt` against rider 0
+            for side in [false, true] {
+                let mut ai = firm.clone();
+                ai.seat = tricky_game::rider::RaceSeat { riders: 2, me: 1, grudge: tricky_game::aicomp::GrudgeOf { on: 1, target: 0, level: 2, cooled: 0 }, ..Default::default() };
+                ai.set_control(tricky_game::rider::control_tick::CRUISE);
+                ai.speech.clear();
+                let (mut taunt, mut look) = (None, None);
+                for t in 0..600 {
+                    // rider 0 kept where it is against the heading (+0x1b0) as the rider turns
+                    let heading = ai.yaw + std::f32::consts::FRAC_PI_2;
+                    ai.seat.pairs[0] = [500.0, heading + if side { std::f32::consts::FRAC_PI_2 } else { std::f32::consts::PI }];
+                    ai.step(&world, &Rails::default(), Input::default(), 1.0 / 60.0);
+                    if ai.speech.iter().any(|s| matches!(s, tricky_game::rider::RiderSpeech::AiTaunt { at: 0 })) {
+                        taunt = Some((t, anim.clip(1)));
+                        break;
+                    }
+                    if look.is_none() && matches!(anim.clip(1), 0x20f | 0x210) {
+                        look = Some(t);
+                    }
+                }
+                println!("rider 0 {}: taunt {taunt:x?} look back {look:?} stance {}", if side { "to the side" } else { "behind" }, ai.stance());
+                if side {
+                    let want = if ai.stance() == 0 { 0x213 } else { 0x212 };
+                    assert_eq!(taunt.map(|t| t.1), Some(want), "the taunt and its side clip");
+                    assert!(look.is_none(), "no look back for a rider 90° off");
+                } else {
+                    assert!(taunt.is_none() && look.is_some(), "the look back, not the taunt, for a rider behind");
+                }
+            }
+
             // G20c3f: landing backward, the first ground tick reverts (state 4, clip 0x200); the clip runs on into
             // 0x1ff (the disc's clip chain), so `ChangeFakieControl_Update` goes to cruise 3 (5 only after clip 0x202)
             let mut back = drop_full(&world, at, std::f32::consts::PI, 0.0, 200.0, &|r| {

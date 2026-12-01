@@ -105,7 +105,7 @@ impl ControlEnv for World {
     fn play_disappointed(&mut self, _: &mut Rider) {}
     fn play_wind_up(&mut self, _: &mut Rider) {}
     fn play_takeoff(&mut self, _: &mut Rider) {}
-    fn ai_taunt_check(&mut self, _: &mut Rider) {}
+    fn ai_taunt_check(&mut self, _: &mut Rider, _: &mut f32) {}
     fn random_flourish(&mut self, _: &mut Rider) {}
     fn stop(&mut self, _: &mut Rider) {}
     fn race_riders(&mut self) -> i32 {
