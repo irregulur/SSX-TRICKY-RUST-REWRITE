@@ -239,6 +239,8 @@ fn step(r: &mut Runner, pc: u32) -> Result<Next, Error> {
             c.set_gpr(rt, sext32(imm << 16)); // lui
             Ok(Next::Seq)
         }
+        // COP0 ei / di: interrupt enable/disable (no interrupts in the single-threaded runner)
+        16 if w == 0x4200_0038 || w == 0x4200_0039 => Ok(Next::Seq),
         17 => cop1(r, pc, w, rs, rt, rd, sa as usize, fun, btarget),
         18 => cop2(r, pc, w, rs, rt, rd, sa, fun),
         25 => {

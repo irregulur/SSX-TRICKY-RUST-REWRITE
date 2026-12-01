@@ -4911,3 +4911,108 @@ pub fn ps2_render_clip_line(m: &mut Mem, this: u32, verts: u32, scr: u32, codes:
 
     1
 }
+
+// ---- Row G7z4: final 7 render functions (FP save/restore, VIF1/VBLANK/DMA IRQ handlers, RenderThread, CullBox cached) ----
+
+pub const D1_TADR: u32 = 0x1000_9030;
+
+/// `Gfx_SaveFpRegs` 0x1c09d0(dst): save `$f0..$f31` as 32 sign-extended 64-bit words (`mfc1` + `sd`) at `dst`.
+pub fn gfx_save_fp_regs(m: &mut Mem, dst: u32, fpr: &[u32; 32]) {
+    for (i, &bits) in fpr.iter().enumerate() {
+        w64(m, dst.wrapping_add((i as u32) << 3), bits as i32 as i64 as u64);
+    }
+}
+
+/// `Gfx_RestoreFpRegs` 0x1c0b60(src): restore `$f0..$f31` from the 32 64-bit slots at `src` (`ld` + `mtc1`).
+pub fn gfx_restore_fp_regs(m: &Mem, src: u32, fpr: &mut [u32; 32]) {
+    for (i, slot) in fpr.iter_mut().enumerate() {
+        *slot = m.r32(src.wrapping_add((i as u32) << 3));
+    }
+}
+
+/// `Gfx_Vif1Interrupt` 0x1c0c70(): save FP regs to `sp_buf`, force-break VIF1 (`VIF1_FBRST = 8`) if
+/// `VIF1_STAT & 0x400 != 0`, increment `*(gVif1Irq + 0xc)`, restore FP regs, and return 1.
+pub fn gfx_vif1_interrupt(m: &mut Mem, fpr: &mut [u32; 32], sp_buf: u32) -> u32 {
+    gfx_save_fp_regs(m, sp_buf, fpr);
+    if (m.r32(VIF1_STAT) & 0x400) != 0 {
+        m.w32(VIF1_FBRST, 8);
+    }
+    let cnt = m.r32(G_VIF1_IRQ + 0xc).wrapping_add(1);
+    m.w32(G_VIF1_IRQ + 0xc, cnt);
+    gfx_restore_fp_regs(m, sp_buf, fpr);
+    1
+}
+
+/// `cPS2GraphicsMan::vf81_1e1e68` 0x1e1e68(this, min_ptr, max_ptr): frustum-cull an AABB against the cached
+/// clip matrix at `this+0x510` via VU0 micro program `0x320` (`cull::box_test`).
+pub fn ps2_gfx_cull_box_cached(m: &Mem, this: u32, min_ptr: u32, max_ptr: u32) -> u32 {
+    crate::cull::box_test(m, this.wrapping_add(0x510), min_ptr, max_ptr)
+}
+
+/// `Gfx_VblankStartHandler` 0x1e3fa8(cause, arg): assert `cause == 2` (else trap), call `Gfx_OnVblankStart(arg)`,
+/// and return 1.
+pub fn gfx_vblank_start_handler(m: &mut Mem, env: &mut dyn RenderEnv, cause: u32, arg: u32) -> Option<u32> {
+    if cause != 2 {
+        return None;
+    }
+    gfx_on_vblank_start(m, env, arg);
+    Some(1)
+}
+
+/// `Gfx_Vif1DmaHandler` 0x1e4028(ch, arg): assert `ch == 1` (else trap), call `Gfx_OnVif1DmaDone(arg)`, and
+/// return 1.
+pub fn gfx_vif1_dma_handler(m: &mut Mem, env: &mut dyn RenderEnv, ch: u32, arg: u32) -> Option<u32> {
+    if ch != 1 {
+        return None;
+    }
+    gfx_on_vif1_dma_done(m, env, arg);
+    Some(1)
+}
+
+/// `Gfx_RenderThread` 0x1e4140(this): run one iteration of the render thread loop (`WaitSema(+0x700)`,
+/// `WaitSema(+0x704)`, handle state 5 display flip, state 0 buffer kick, or state 2 lens-buffer + callback kick,
+/// and `SignalSema(+0x704)`).
+pub fn gfx_render_thread_step(m: &mut Mem, env: &mut dyn RenderEnv, this: u32) {
+    env.call(m, WAIT_SEMA, &[m.r32(this + 0x700)]);
+    env.call(m, WAIT_SEMA, &[m.r32(this + 0x704)]);
+
+    if m.r32(this + 0x6d8) == 5 {
+        let cur = m.r32(this + 0x6e4);
+        m.w32(this + 0x6dc + (cur << 2), 0);
+        m.w32(this + 0x6d8, 0);
+        env.call(m, GFX_PROGRAM_DISPLAY, &[this, 1, 0]);
+    }
+
+    let mut kicked_main = false;
+    if m.r32(this + 0x6d8) == 0 {
+        let next = m.r32(this + 0x6e8);
+        if m.r32(this + 0x6dc + (next << 2)) == 2 {
+            m.w32(this + 0x6e4, next);
+            let cur = m.r32(this + 0x6e4);
+            m.w32(this + 0x6dc + (cur << 2), 3);
+            m.w32(this + 0x6d8, 1);
+            env.call(m, FLUSH_CACHE, &[0]);
+            m.w32(D1_TADR, m.r32(this + 0x6ec));
+            // Hardware clears STR (bit 8) of 0x185 once started.
+            m.w32(D1_CHCR, 0x0085);
+            kicked_main = true;
+        }
+    }
+
+    if !kicked_main && m.r32(this + 0x6d8) == 2 {
+        let lens = m.r32(this + 0x694);
+        w64(m, lens + 8, 0);
+        w64(m, lens, 0x7000_0000u64);
+        let cb = m.r32(this + 0x1d88);
+        if cb != 0 {
+            let arg = m.r32(this + 0x1d8c);
+            env.call(m, cb, &[arg]);
+        }
+        m.w32(this + 0x6d8, 3);
+        env.call(m, FLUSH_CACHE, &[0]);
+        m.w32(D1_TADR, m.r32(this + 0x694));
+        m.w32(D1_CHCR, 0x0085);
+    }
+
+    env.call(m, SIGNAL_SEMA, &[m.r32(this + 0x704)]);
+}

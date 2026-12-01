@@ -2672,9 +2672,9 @@ address,size,name,system,status
 0x1c0958,52,Gfx_StopVif1Irq,render,checked
 0x1c0990,52,Gfx_ResetVif1IrqCounts,render,checked
 0x1c09c8,8,Gfx_UpdateVif1Irq,render,checked
-0x1c09d0,396,Gfx_SaveFpRegs,render,not started
-0x1c0b60,268,Gfx_RestoreFpRegs,render,not started
-0x1c0c70,100,Gfx_Vif1Interrupt,render,not started
+0x1c09d0,396,Gfx_SaveFpRegs,render,checked
+0x1c0b60,268,Gfx_RestoreFpRegs,render,checked
+0x1c0c70,100,Gfx_Vif1Interrupt,render,checked
 0x1c0cd8,204,TexMan_Init,render,checked
 0x1c0da8,208,TexMan_CalcLodParams,render,checked
 0x1c0e78,124,TexMan_Shutdown,render,checked
@@ -3082,7 +3082,7 @@ address,size,name,system,status
 0x1e1730,988,cPS2GraphicsMan::vf78_1e1730,render,checked
 0x1e1b10,768,cPS2GraphicsMan::CullBox,render,checked
 0x1e1e10,88,cPS2GraphicsMan::vf80_1e1e10,render,checked
-0x1e1e68,92,cPS2GraphicsMan::vf81_1e1e68,render,not started
+0x1e1e68,92,cPS2GraphicsMan::vf81_1e1e68,render,checked
 0x1e1ec8,96,PS2Render_ProjectToScreen,render,checked
 0x1e1f28,68,PS2Render_ClipTransform,render,checked
 0x1e1f70,2516,cPS2GraphicsMan::DrawModel,render,checked
@@ -3091,14 +3091,14 @@ address,size,name,system,status
 0x1e2e60,1024,cPS2GraphicsMan::vf75_1e2e60,render,checked
 0x1e3260,2100,cPS2GraphicsMan::vf70_1e3260,render,checked
 0x1e3a98,1292,cPS2GraphicsMan::vf76_1e3a98,render,checked
-0x1e3fa8,52,Gfx_VblankStartHandler,render,not started
+0x1e3fa8,52,Gfx_VblankStartHandler,render,checked
 0x1e3fe0,68,Gfx_OnVblankStart,render,checked
-0x1e4028,52,Gfx_Vif1DmaHandler,render,not started
+0x1e4028,52,Gfx_Vif1DmaHandler,render,checked
 0x1e4060,64,Gfx_OnVif1DmaDone,render,checked
 0x1e40a0,76,Gfx_BeginBuffer,render,checked
 0x1e40f0,44,Gfx_FlushIfIdle,render,checked
 0x1e4120,28,Gfx_RenderThreadEntry,render,checked
-0x1e4140,324,Gfx_RenderThread,render,not started
+0x1e4140,324,Gfx_RenderThread,render,checked
 0x1e4288,2964,Gfx_ProgramDisplay,render,checked
 0x1e4e20,148,Gfx_LoadImageToFrame,render,checked
 0x1e4eb8,536,Gfx_LoadImage,render,checked

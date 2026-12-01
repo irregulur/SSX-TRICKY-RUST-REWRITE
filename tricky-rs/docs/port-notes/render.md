@@ -278,3 +278,27 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `u32 -> f32`) color-channel interpolation when `c1 < c0`.
 - Checked bit-for-bit across all 6 planes and ~40 randomized/edge cases in `tests/render_clipline_tail.rs`
   (reducing `render` `not started` from 8 to 7).
+
+## Final 7 `render` functions: FP register save/restore, VIF1/VBLANK/DMA handlers, render thread & cached `CullBox` (row G7z4, `rendertail.rs`, checked: `tests/render_final_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **FP register context & VIF1 IRQ (`Gfx_SaveFpRegs` `0x1c09d0`, `Gfx_RestoreFpRegs` `0x1c0b60`,
+  `Gfx_Vif1Interrupt` `0x1c0c70`)**: `SaveFpRegs`/`RestoreFpRegs` save and reload all 32 FPRs `$f0..$f31` as
+  sign-extended 64-bit slots (`mfc1`/`sd`, `ld`/`mtc1`). `Gfx_Vif1Interrupt` saves FP regs, writes `8` to
+  `VIF1_FBRST` (`0x1000_3c10`) when `VIF1_STAT & 0x400 != 0`, increments `*(gVif1Irq + 0xc)`, restores FP
+  regs, executes `sync`/`ei`, and returns 1.
+- **Cached AABB frustum cull (`cPS2GraphicsMan::vf81_1e1e68` `0x1e1e68`)**: invokes VU0 micro program `0x320`
+  (`cull::box_test`) on the cached clip matrix at `this+0x510` (sibling of `vf80_1e1e10`).
+- **INTC/DMAC wrappers (`Gfx_VblankStartHandler` `0x1e3fa8`, `Gfx_Vif1DmaHandler` `0x1e4028`)**: assert
+  `cause == 2` / `ch == 1` (trapping via `break` otherwise), invoke `Gfx_OnVblankStart` / `Gfx_OnVif1DmaDone`,
+  execute `sync`/`ei`, and return 1. Added COP0 `ei`/`di` (`0x4200_0038`/`0x4200_0039`) as single-threaded
+  no-ops in `tools/r5900/src/exec.rs`.
+- **Render thread loop (`Gfx_RenderThread` `0x1e4140`)**: waits on semaphores `+0x700` and `+0x704`; on state
+  `5` clears active buffer slot and state `0` and calls `Gfx_ProgramDisplay(this, 1, 0)`; on state `0` with
+  slot `*(+0x6e8) == 2` advances `+0x6e4`, sets slot `3` and state `1`, flushes cache, and kicks VIF1 chain
+  DMA (`D1_TADR = *(+0x6ec)`, `D1_CHCR = 0x185`); on state `2` writes a `0x7000_0000` DMAend tag at `*(+0x694)`,
+  invokes optional callback `*(+0x1d88)(*(+0x1d8c))`, sets state `3`, flushes cache, and kicks `D1_TADR = *(+0x694)`
+  / `D1_CHCR = 0x185`; signals semaphore `+0x704`.
+- Checked bit-for-bit across all 7 functions in `tests/render_final_tail.rs`, bringing **`render` to 0
+  `not started`** (every game system in `SLUS_203.26` is now at 0 `not started`; only `lib-snd: 264` remains).
