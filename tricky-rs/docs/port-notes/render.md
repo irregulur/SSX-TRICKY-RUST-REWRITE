@@ -197,3 +197,29 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   flips display, completing all `cPS2VideoPlayer` functions.
 - Checked bit-for-bit across all 9 functions in `tests/render_display_swizzle_video_tail.rs` (reducing
   `render` `not started` from 26 to 17).
+
+## `cPS2GraphicsMan` init, orthographic projection & `Gfx_ProgramDisplay` (row G7z, `rendertail.rs`, checked: `tests/render_gfxman_display_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Graphics manager init (`cPS2GraphicsMan::vf1_1dbad8` `0x1dbad8`)**: allocates 16-byte-aligned blended
+  matrices (`0x4010`), 128-byte-aligned VIF buffer (`0x331f40`), lens VIF buffer (`0x8000`), texture manager
+  (`0x80`), draw-state pool (`0xfa70`, writing `tPS2DrawState::vtable` `0x390ad0` at `+0xfa40`), and
+  `cPS2BezierMan` (`0x5b0`); resets VIF0/VU0/VU1/VIF1/DMAC/GIF and issues a 1-qword scratchpad VIF1 kick;
+  creates render semaphores (`+0x700`/`+0x704`) and thread (`Gfx_RenderThreadEntry` `0x1e4120`, priority 5,
+  stack `+0x710`); installs VBLANK INTC2 (`0x1e3fa8`) and VIF1 DMAC1 (`0x1e4028`) handlers; loads the default
+  4×4 Bayer dither matrix (`0x3931d8`), clears color/scale/fade, sets 512×448 24-bit mode via virtual `+0x30`,
+  and calls `PS2Render_ResetMeshCache`.
+- **Orthographic projection (`cPS2GraphicsMan::vf21_1dce08` `0x1dce08`)**: writes ortho mode (`1`) and bounds
+  to the active viewport stack slot (`+0xe4`, stride `0x34`), builds the GS screen-space ortho matrix (`+0x1730`),
+  clip bounds (`+0x17b0`/`+0x17c0`), NDC clip matrix (`+0x570`), guard-band matrix (`+0x4d0`, guard-band sizes
+  `896.0356 - 2|cx|` and `1024.0325 - 2|cy|`, GS center `2047.5`), 24-bit (`0x31`) vs 16-bit Z scaling, clamps
+  integer viewport rect (`+0x610`), and writes fog/depth constants (`+0x620..+0x63c`).
+- **Display programming (`Gfx_ProgramDisplay` `0x1e4288`)**: increments frame counter `+0x6c4`, toggles
+  draw/display pages (`+0x6d0`/`+0x6d4`), waits for VIF1/GIF/GS FIFO idle (and optional VSYNC on `GS_CSR`),
+  programs GS `PMODE`/`SMODE2`/`DISPFB2`/`DISPLAY2`/`BGCOLOR`, builds the GIF packet at `0x3d1070` (optional
+  2-sprite color-fade pass when `+0x668 != 0`, 16-entry A+D GS context reset, and either 14-entry letterbox
+  clear or 6-entry full-screen clear based on `*(f32*)(+0x17dc) == 1.0`), flushes cache, and tail-calls
+  `Dma_SendGif`.
+- Checked bit-for-bit across all 3 functions in `tests/render_gfxman_display_tail.rs` (reducing `render`
+  `not started` from 17 to 14).

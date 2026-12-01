@@ -3031,7 +3031,7 @@ address,size,name,system,status
 0x1db9f0,100,PS2LightMan_Create,render,ported
 0x1dba58,84,PS2GraphicsMan_Create,render,ported
 0x1dbab0,36,cGraphicsMan::~cGraphicsMan,render,checked
-0x1dbad8,1680,cPS2GraphicsMan::vf1_1dbad8,render,not started
+0x1dbad8,1680,cPS2GraphicsMan::vf1_1dbad8,render,checked
 0x1dc168,164,cPS2GraphicsMan::vf2_1dc168,render,checked
 0x1dc210,184,cPS2GraphicsMan::vf6_1dc210,render,checked
 0x1dc2c8,92,cPS2GraphicsMan::vf5_1dc2c8,render,checked
@@ -3039,7 +3039,7 @@ address,size,name,system,status
 0x1dc3b0,48,cPS2GraphicsMan::vf25_1dc3b0,render,checked
 0x1dc3e0,2092,cPS2GraphicsMan::vf20_1dc3e0,render,checked
 0x1dcc10,504,cPS2GraphicsMan::vf22_1dcc10,render,checked
-0x1dce08,1608,cPS2GraphicsMan::vf21_1dce08,render,not started
+0x1dce08,1608,cPS2GraphicsMan::vf21_1dce08,render,checked
 0x1dd450,156,cPS2GraphicsMan::vf35_1dd450,render,checked
 0x1dd4f0,216,cPS2GraphicsMan::vf15_1dd4f0,render,checked
 0x1dd5c8,1072,cPS2GraphicsMan::vf71_1dd5c8,render,checked
@@ -3099,7 +3099,7 @@ address,size,name,system,status
 0x1e40f0,44,Gfx_FlushIfIdle,render,checked
 0x1e4120,28,Gfx_RenderThreadEntry,render,checked
 0x1e4140,324,Gfx_RenderThread,render,not started
-0x1e4288,2964,Gfx_ProgramDisplay,render,not started
+0x1e4288,2964,Gfx_ProgramDisplay,render,checked
 0x1e4e20,148,Gfx_LoadImageToFrame,render,checked
 0x1e4eb8,536,Gfx_LoadImage,render,checked
 0x1e50d8,5120,PS2Render_ClipLine,render,not started

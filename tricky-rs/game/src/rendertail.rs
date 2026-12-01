@@ -3459,3 +3459,712 @@ pub fn ps2_video_player_step(m: &mut Mem, env: &mut dyn RenderEnv, this: u32) {
     let gfx = m.r32(m.r32(G_APP) + 0x724);
     env.call(m, GFX_FLIP_DISPLAY, &[gfx, 1]);
 }
+
+// ---- Row G7z: cPS2GraphicsMan::vf1_1dbad8 (Init), vf21_1dce08 (SetOrtho), Gfx_ProgramDisplay ----
+
+pub const GIF_CTRL: u32 = 0x1000_3000;
+pub const VIF1_STAT: u32 = 0x1000_3c00;
+pub const VIF1_FBRST: u32 = 0x1000_3c10;
+pub const VIF1_ERR: u32 = 0x1000_3c20;
+pub const D1_CHCR: u32 = 0x1000_9000;
+pub const D1_MADR: u32 = 0x1000_9010;
+pub const D1_QWC: u32 = 0x1000_9020;
+pub const D_STAT: u32 = 0x1000_e010;
+
+pub const GS_PMODE: u32 = 0x1200_0000;
+pub const GS_SMODE2: u32 = 0x1200_0020;
+pub const GS_DISPFB2: u32 = 0x1200_0070;
+pub const GS_DISPLAY2: u32 = 0x1200_0080;
+pub const GS_BGCOLOR: u32 = 0x1200_00e0;
+
+pub const G_VIF1_IRQ: u32 = 0x0033_d7b0;
+pub const STR_BLENDEDMATS: u32 = 0x0039_3190;
+pub const STR_VIFBUFF: u32 = 0x0039_31a0;
+pub const STR_LENS_VIFBUFF: u32 = 0x0039_31a8;
+pub const STR_TEX_MAN: u32 = 0x0039_31b8;
+pub const STR_REND_MAN: u32 = 0x0039_31c0;
+pub const STR_BEZ_MAN: u32 = 0x0039_31d0;
+pub const G_DEFAULT_DITHER: u32 = 0x0039_31d8;
+pub const G_GP_REG: u32 = 0x003c_38f0;
+pub const G_DISPLAY_PKT: u32 = 0x003d_1070;
+
+pub const GFX_START_VIF1_IRQ: u32 = 0x001c_0920;
+pub const TEXMAN_INIT: u32 = 0x001c_0cd8;
+pub const GFX_INIT_STATE_POOLS: u32 = 0x001c_4088;
+pub const CPS2BEZIERMAN_CTOR: u32 = 0x001d_9be0;
+pub const PS2RENDER_RESET_MESH_CACHE: u32 = 0x001d_ea88;
+pub const RENDER_FORMAT_VRAM_STATS: u32 = 0x001e_04b8;
+pub const RENDER_SET_COLOR_SCALE: u32 = 0x001e_0db8;
+pub const RENDER_SET_FADE: u32 = 0x001e_0fb8;
+pub const GFX_VBLANK_START_HANDLER: u32 = 0x001e_3fa8;
+pub const GFX_VIF1_DMA_HANDLER: u32 = 0x001e_4028;
+pub const GFX_RENDER_THREAD_ENTRY: u32 = 0x001e_4120;
+pub const DMA_SEND_GIF: u32 = 0x0024_03a8;
+pub const SCE_DEV_VIF1_RESET: u32 = 0x002e_55b0;
+pub const SCE_DMA_RESET: u32 = 0x002e_5860;
+pub const SCE_DEV_VU0_RESET: u32 = 0x002e_62c8;
+pub const SCE_DEV_VU1_RESET: u32 = 0x002e_6778;
+pub const SCE_DEV_VIF0_RESET: u32 = 0x002e_6c18;
+pub const ADD_INTC_HANDLER2: u32 = 0x0030_64d0;
+pub const ADD_DMAC_HANDLER2: u32 = 0x0030_6500;
+pub const CREATE_THREAD: u32 = 0x0030_65e0;
+pub const START_THREAD: u32 = 0x0030_6600;
+pub const CREATE_SEMA: u32 = 0x0030_67e0;
+pub const ENABLE_DMAC: u32 = 0x0030_7340;
+
+fn call_draw_state_vf(m: &mut Mem, env: &mut dyn RenderEnv, obj: u32, off: u32) -> u32 {
+    let vt = m.r32(obj + 0x18);
+    let adj = m.r16(vt + off) as i16 as i32 as u32;
+    let func = m.r32(vt + off + 4);
+    env.call(m, func, &[obj.wrapping_add(adj)])
+}
+
+/// `cPS2GraphicsMan::vf1_1dbad8` 0x1dbad8(this): initialize `cPS2GraphicsMan` — allocate blended-matrix, VIF,
+/// lens-VIF, texture-manager, draw-state-pool, and Bezier-manager buffers, reset VIF0/VU0/VU1/VIF1/DMAC/GIF,
+/// create render semaphores/thread and install INTC/DMAC handlers, initialize default dither/color/fade/display
+/// mode (512×448 24-bit), and reset the mesh cache. `sp_frame` is the 0x160-byte stack scratch area.
+pub fn ps2_gfx_init(m: &mut Mem, env: &mut dyn RenderEnv, this: u32, sp_frame: u32) {
+    let bm = env.call(m, EAMEM_ALLOC, &[STR_BLENDEDMATS, 0x4010, 0]);
+    if bm != 0 {
+        eamem::set(m, bm, 0xdead_c0ed, 0x4010);
+    }
+    m.w32(this + 0x3f8, bm.wrapping_add(0xf) & !0xf);
+    m.w32(this + 0x3f4, this.wrapping_add(0xf0));
+    m.w32(this + 0x3f0, 0);
+    m.w32(this + 0xe4, 0);
+    m.w32(this + 0x34, 0);
+    let st_ptr = this.wrapping_add(0x3fc);
+    m.w32(this + 0x470, st_ptr);
+    call_draw_state_vf(m, env, st_ptr, 8);
+    m.w32(this + 0x474, 1);
+    m.w32(this + 0x478, 1);
+    m.w32(this + 0x46c, 0);
+    m.w32(this + 0x650, 0xffff_ffff);
+
+    env.call(m, SCE_DEV_VIF0_RESET, &[]);
+    env.call(m, SCE_DEV_VU0_RESET, &[]);
+    env.call(m, SCE_DEV_VU1_RESET, &[]);
+    env.call(m, SCE_DEV_VIF1_RESET, &[]);
+    env.call(m, SCE_DMA_RESET, &[1]);
+    m.w32(this + 0x17d0, 0);
+
+    let vif = env.call(m, EAMEM_ALLOC, &[STR_VIFBUFF, 0x0033_1f40, 0]);
+    if vif != 0 {
+        eamem::set(m, vif, 0xdead_c0ed, 0x0033_1f40);
+    }
+    let vif_aligned = vif.wrapping_add(0x7f) & !0x7f;
+    m.w32(this + 0x688, vif);
+    m.w32(this + 0x690, 0);
+    m.w32(this + 0x680, vif_aligned);
+    m.w32(this + 0x68c, vif_aligned);
+    m.w32(this + 0x684, vif_aligned);
+
+    let lens = env.call(m, EAMEM_ALLOC, &[STR_LENS_VIFBUFF, 0x8000, 0]);
+    if lens != 0 {
+        eamem::set(m, lens, 0xdead_c0ed, 0x8000);
+    }
+    m.w32(this + 0x694, lens);
+    call_gfx_vf(m, env, this, 0x318, &[0, 0]);
+
+    m.w32(D_STAT, 0xa006);
+    m.w32(D1_CHCR, 0x81);
+    m.w32(D2_CHCR, 0x81);
+    m.w32(GIF_CTRL, 1);
+    m.w32(VIF1_FBRST, 9);
+    m.w32(VIF1_ERR, 0);
+
+    w64(m, SCRATCHPAD_BASE, 0);
+    w64(m, SCRATCHPAD_BASE + 8, 0);
+    while (m.r32(D1_CHCR) & 0x100) != 0 {}
+    m.w32(D1_MADR, 0x8000_0000);
+    m.w32(D1_QWC, 1);
+    // Hardware clears STR (bit 8) once the 1-qword VIF1 kick finishes.
+    m.w32(D1_CHCR, 0x0001);
+    while (m.r32(D1_CHCR) & 0x100) != 0 {}
+    while (m.r32(D2_CHCR) & 0x100) != 0 {}
+    while (m.r32(VIF1_STAT) & 0x1f00_0003) != 0 {}
+    while (r64(m, GS_CSR) & 0xc000) != 0x4000 {}
+
+    m.w32(this + 0x6d8, 0);
+    m.w32(this + 0x6dc, 0);
+    m.w32(this + 0x6e0, 0);
+    m.w32(this + 0x6e4, 0xffff_ffff);
+    m.w32(this + 0x6e8, 1);
+    m.w32(this + 0x6f0, 1);
+    m.w32(this + 0x6f4, 0);
+
+    for i in 0..0x18u32 {
+        m.w8(sp_frame.wrapping_add(i), 0);
+    }
+    m.w32(sp_frame + 4, 0x10);
+    m.w32(sp_frame + 8, 0);
+    let sema0 = env.call(m, CREATE_SEMA, &[sp_frame]);
+    m.w32(this + 0x700, sema0);
+    m.w32(sp_frame + 8, 1);
+    m.w32(sp_frame + 4, 1);
+    let sema1 = env.call(m, CREATE_SEMA, &[sp_frame]);
+    m.w32(this + 0x704, sema1);
+
+    let tp = sp_frame.wrapping_add(0x20);
+    for i in 0..0x30u32 {
+        m.w8(tp.wrapping_add(i), 0);
+    }
+    m.w32(tp, 0x10);
+    m.w32(tp + 4, GFX_RENDER_THREAD_ENTRY);
+    m.w32(tp + 8, this.wrapping_add(0x710));
+    m.w32(tp + 0xc, 0x1000);
+    m.w32(tp + 0x10, G_GP_REG);
+    m.w32(tp + 0x14, 5);
+    m.w32(tp + 0x18, 5);
+    m.w32(tp + 0x1c, 0);
+    m.w32(tp + 0x20, 0);
+    let tid = env.call(m, CREATE_THREAD, &[tp]);
+    m.w32(this + 0x708, tid);
+
+    env.call(m, DISABLE_INTC, &[2]);
+    let intc_id = env.call(m, ADD_INTC_HANDLER2, &[2, GFX_VBLANK_START_HANDLER, 0, this]);
+    m.w32(this + 0x6f8, intc_id);
+    env.call(m, ENABLE_INTC, &[2]);
+
+    env.call(m, DISABLE_DMAC, &[1]);
+    let dmac_id = env.call(m, ADD_DMAC_HANDLER2, &[1, GFX_VIF1_DMA_HANDLER, 0, this]);
+    m.w32(this + 0x6fc, dmac_id);
+    env.call(m, ENABLE_DMAC, &[1]);
+
+    env.call(m, START_THREAD, &[m.r32(this + 0x708), this]);
+    env.call(m, RENDER_FORMAT_VRAM_STATS, &[this]);
+
+    let texman = env.call(m, EAMEM_ALLOC, &[STR_TEX_MAN, 0x80, 0]);
+    if texman != 0 {
+        eamem::set(m, texman, 0xdead_c0de, 0x80);
+    }
+    m.w32(this + 0x47c, texman);
+    env.call(m, TEXMAN_INIT, &[texman]);
+
+    let rendman = env.call(m, EAMEM_ALLOC, &[STR_REND_MAN, 0xfa70, 0]);
+    if rendman != 0 {
+        eamem::set(m, rendman, 0xdead_c0de, 0xfa70);
+    }
+    m.w32(this + 0x480, rendman);
+    m.w32(rendman.wrapping_add(0xfa40), VT_PS2_DRAW_STATE);
+    env.call(m, GFX_INIT_STATE_POOLS, &[rendman]);
+
+    let bez_raw = env.call(m, EAMEM_ALLOC, &[STR_BEZ_MAN, 0x5b0, 0]);
+    if bez_raw != 0 {
+        eamem::set(m, bez_raw, 0xdead_c0de, 0x5b0);
+    }
+    let bez = env.call(m, CPS2BEZIERMAN_CTOR, &[bez_raw]);
+    m.w32(this + 0x484, bez);
+    call_obj_vf(m, env, bez, 0x10, &[]);
+
+    env.call(m, GFX_START_VIF1_IRQ, &[G_VIF1_IRQ]);
+    call_gfx_vf(m, env, this, 0x1b0, &[]);
+
+    m.w32(this + 0x658, 1);
+    let dither_dst = sp_frame.wrapping_add(0x50);
+    for i in 0..16u32 {
+        w64(m, dither_dst + i * 8, r64(m, G_DEFAULT_DITHER + i * 8));
+    }
+    gfx_set_dither_matrix(m, this, dither_dst);
+
+    let rgb = sp_frame.wrapping_add(0xd0);
+    m.w32(rgb, 0);
+    m.w32(rgb + 4, 0);
+    m.w32(rgb + 8, 0);
+    call_gfx_vf(m, env, this, 0x68, &[rgb]);
+
+    m.w32(this + 0x668, 1);
+    let one_bits = 1.0f32.to_bits();
+    m.w32(rgb, one_bits);
+    m.w32(rgb + 4, one_bits);
+    m.w32(rgb + 8, one_bits);
+    m.w32(this + 0x67c, one_bits);
+    env.call(m, RENDER_SET_COLOR_SCALE, &[this, rgb]);
+    env.call(m, RENDER_SET_FADE, &[this, 0]);
+    call_gfx_vf(m, env, this, 0x120, &[0]);
+
+    m.w32(this + 0x640, 1);
+    call_gfx_vf(m, env, this, 0x30, &[0x200, 0x1c0, 0x18, 0x18]);
+    m.w32(this + 0x1d90, 0);
+    env.call(m, PS2RENDER_RESET_MESH_CACHE, &[this]);
+}
+
+/// `cPS2GraphicsMan::vf21_1dce08` 0x1dce08(this, left, top, width, height, near, far): configure orthographic
+/// projection on the current viewport stack entry (`+0xe4`), build the screen-space (`+0x1730`), clip-space
+/// (`+0x570`), and guard-band (`+0x4d0`) matrices and clip/scale vectors, clamp integer viewport rect (`+0x610`),
+/// and write fog/depth constants (`+0x620..+0x63c`).
+#[allow(clippy::too_many_arguments)]
+pub fn ps2_gfx_set_ortho(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    left: F,
+    top: F,
+    width: F,
+    height: F,
+    near: F,
+    far: F,
+) {
+    let slot = m.r32(this + 0xe4);
+    let zpsm = m.r32(this + 0x6a4);
+    let entry = this.wrapping_add(slot.wrapping_mul(0x34));
+    let e14 = entry.wrapping_add(0x14);
+    m.w32(e14 + 0x18, far.0.to_bits());
+    m.w32(e14 + 0x24, left.0.to_bits());
+    m.w32(e14 + 0x28, top.0.to_bits());
+    m.w32(e14 + 0x2c, width.0.to_bits());
+    m.w32(e14 + 0x30, height.0.to_bits());
+    m.w32(e14 + 0x14, near.0.to_bits());
+    m.w32(e14, 1);
+
+    let vx = F(f32::from_bits(m.r32(entry + 0x18)));
+    let vy = F(f32::from_bits(m.r32(entry + 0x1c)));
+    let vw = F(f32::from_bits(m.r32(entry + 0x20)));
+    let vh = F(f32::from_bits(m.r32(entry + 0x24)));
+
+    let zscale = if zpsm == 0x31 {
+        F(f32::from_bits(0x4b7f_ffff))
+    } else {
+        F(f32::from_bits(0x477f_ff00))
+    };
+
+    let sw_x8 = call_gfx_vf(m, env, this, 0x58, &[]) << 3;
+    let sw_x8_f = if (sw_x8 as i32) < 0 {
+        let t = F((sw_x8 >> 1) as i32 as f32);
+        t + t
+    } else {
+        F(sw_x8 as i32 as f32)
+    };
+    let off_x = F(32768.0) - sw_x8_f;
+
+    let sh_x8 = call_gfx_vf(m, env, this, 0x60, &[]) << 3;
+    let sh_x8_f = if (sh_x8 as i32) < 0 {
+        let t = F((sh_x8 >> 1) as i32 as f32);
+        t + t
+    } else {
+        F(sh_x8 as i32 as f32)
+    };
+    let off_y = F(32768.0) - sh_x8_f;
+
+    let c16 = F(16.0);
+    let one = F(1.0);
+    let dz = far - near;
+    let sx = (vw / width) * c16;
+    let sy = (vh / height) * c16;
+    let sz = (-zscale) / dz;
+    let vx16 = vx * c16;
+    let vy16 = vy * c16;
+    let tx = (vx16 - sx * left) + off_x;
+    let ty = (vy16 - sy * top) + off_y;
+    let tz = (-far) * sz;
+
+    m.w32(this + 0x1730, sx.0.to_bits());
+    m.w32(this + 0x1734, 0);
+    m.w32(this + 0x1738, 0);
+    m.w32(this + 0x173c, 0);
+    m.w32(this + 0x1740, 0);
+    m.w32(this + 0x1744, sy.0.to_bits());
+    m.w32(this + 0x1748, 0);
+    m.w32(this + 0x174c, 0);
+    m.w32(this + 0x1750, 0);
+    m.w32(this + 0x1754, 0);
+    m.w32(this + 0x1758, sz.0.to_bits());
+    m.w32(this + 0x175c, 0);
+    m.w32(this + 0x1760, tx.0.to_bits());
+    m.w32(this + 0x1764, ty.0.to_bits());
+    m.w32(this + 0x1768, tz.0.to_bits());
+    m.w32(this + 0x176c, one.0.to_bits());
+
+    m.w32(this + 0x17b0, (vx16 + off_x).0.to_bits());
+    m.w32(this + 0x17b4, (vy16 + off_y).0.to_bits());
+    m.w32(this + 0x17b8, (sz * near + tz).0.to_bits());
+    m.w32(this + 0x17bc, one.0.to_bits());
+
+    m.w32(this + 0x17c0, ((vx + vw) * c16 + off_x).0.to_bits());
+    m.w32(this + 0x17c4, ((vy + vh) * c16 + off_y).0.to_bits());
+    m.w32(this + 0x17c8, (sz * far + tz).0.to_bits());
+    m.w32(this + 0x17cc, one.0.to_bits());
+    m.w32(this + 0x17d0, 0);
+
+    let (z_neg, z_pos) = if m.r32(this + 0x6a4) == 0x31 {
+        (F(f32::from_bits(0xcaff_ff0c)), F(f32::from_bits(0x4aff_ff0c)))
+    } else {
+        (F(f32::from_bits(0xc6ff_ff00)), F(f32::from_bits(0x46ff_ff00)))
+    };
+
+    let inv_h2 = F(2.0) / height;
+    let inv_w2 = F(2.0) / width;
+
+    let sw2 = call_gfx_vf(m, env, this, 0x58, &[]);
+    let half = F(0.5);
+    let cx = (-(u32_to_ps2f(sw2) * half) + vw * half) + vx;
+    let sh2 = call_gfx_vf(m, env, this, 0x60, &[]);
+    let cy = (-(u32_to_ps2f(sh2) * half) + vh * half) + vy;
+
+    let abs_cx2 = F(crate::ps2f::load(cx.0).abs());
+    let gb_w = F(f32::from_bits(0x4460_0247)) - (abs_cx2 + abs_cx2);
+    let abs_cy2 = F(crate::ps2f::load(cy.0).abs());
+    let gb_h = F(f32::from_bits(0x4480_010a)) - (abs_cy2 + abs_cy2);
+    let gs_c = F(f32::from_bits(0x44ff_f000));
+
+    let gx = vw / gb_w;
+    let gy = vh / gb_h;
+    let z_a = F(2.0) / dz;
+    let z_b = (-(far + near)) / dz;
+    let neg_one = F(-1.0);
+
+    m.w32(this + 0x570, inv_w2.0.to_bits());
+    m.w32(this + 0x574, 0);
+    m.w32(this + 0x578, 0);
+    m.w32(this + 0x57c, 0);
+    m.w32(this + 0x580, 0);
+    m.w32(this + 0x584, inv_h2.0.to_bits());
+    m.w32(this + 0x588, 0);
+    m.w32(this + 0x58c, 0);
+    m.w32(this + 0x590, 0);
+    m.w32(this + 0x594, 0);
+    m.w32(this + 0x598, z_a.0.to_bits());
+    m.w32(this + 0x59c, 0);
+    m.w32(this + 0x5a0, neg_one.0.to_bits());
+    m.w32(this + 0x5a4, neg_one.0.to_bits());
+    m.w32(this + 0x5a8, z_b.0.to_bits());
+    m.w32(this + 0x5ac, one.0.to_bits());
+
+    m.w32(this + 0x5f0, (vw * half).0.to_bits());
+    m.w32(this + 0x5f4, (vh * half).0.to_bits());
+    m.w32(this + 0x5f8, z_neg.0.to_bits());
+    m.w32(this + 0x5fc, 0);
+    let ox = cx + gs_c;
+    let oy = cy + gs_c;
+    m.w32(this + 0x600, ox.0.to_bits());
+    m.w32(this + 0x604, oy.0.to_bits());
+    m.w32(this + 0x608, z_pos.0.to_bits());
+    m.w32(this + 0x60c, 0);
+
+    m.w32(this + 0x4d0, (gx * inv_w2).0.to_bits());
+    m.w32(this + 0x4d4, 0);
+    m.w32(this + 0x4d8, 0);
+    m.w32(this + 0x4dc, 0);
+    m.w32(this + 0x4e0, 0);
+    m.w32(this + 0x4e4, (gy * inv_h2).0.to_bits());
+    m.w32(this + 0x4e8, 0);
+    m.w32(this + 0x4ec, 0);
+    m.w32(this + 0x4f0, 0);
+    m.w32(this + 0x4f4, 0);
+    m.w32(this + 0x4f8, z_a.0.to_bits());
+    m.w32(this + 0x4fc, 0);
+    m.w32(this + 0x500, (-gx).0.to_bits());
+    m.w32(this + 0x504, (-gy).0.to_bits());
+    m.w32(this + 0x508, z_b.0.to_bits());
+    m.w32(this + 0x50c, one.0.to_bits());
+
+    m.w32(this + 0x550, (gb_w * half).0.to_bits());
+    m.w32(this + 0x554, (gb_h * half).0.to_bits());
+    m.w32(this + 0x558, z_neg.0.to_bits());
+    m.w32(this + 0x55c, 0);
+    m.w32(this + 0x560, ox.0.to_bits());
+    m.w32(this + 0x564, oy.0.to_bits());
+    m.w32(this + 0x568, z_pos.0.to_bits());
+    m.w32(this + 0x56c, 0);
+
+    let ix = crate::ps2f::load(vx.0) as i32;
+    let sw3 = call_gfx_vf(m, env, this, 0x58, &[]) as i32;
+    let cx_i = if ix < 0 { 0 } else { ix.min(sw3.wrapping_sub(1)) };
+    m.w16(this + 0x610, cx_i as u16);
+
+    let iy = crate::ps2f::load(vy.0) as i32;
+    let sh3 = call_gfx_vf(m, env, this, 0x60, &[]) as i32;
+    let cy_i = if iy < 0 { 0 } else { iy.min(sh3.wrapping_sub(1)) };
+    m.w16(this + 0x612, cy_i as u16);
+
+    let iw = crate::ps2f::load(vw.0) as i32;
+    let sw4 = call_gfx_vf(m, env, this, 0x58, &[]);
+    let max_w = sw4.wrapping_sub(m.r16(this + 0x610) as u32) as i32;
+    let cw_i = if iw < 0 { 0 } else { iw.min(max_w) };
+    m.w16(this + 0x614, cw_i as u16);
+
+    let ih = crate::ps2f::load(vh.0) as i32;
+    let sh4 = call_gfx_vf(m, env, this, 0x60, &[]);
+    let max_h = sh4.wrapping_sub(m.r16(this + 0x612) as u32) as i32;
+    let ch_i = if ih < 0 { 0 } else { ih.min(max_h) };
+    m.w16(this + 0x616, ch_i as u16);
+
+    m.w32(this + 0x620, 0x471c_4000);
+    m.w32(this + 0x630, 0x447f_c000);
+    m.w32(this + 0x634, 0);
+    m.w32(this + 0x638, 0);
+    m.w32(this + 0x63c, 0x3cd1_82aa);
+}
+
+/// `Gfx_ProgramDisplay` 0x1e4288(this, pmode_val, do_vsync): flip draw/display framebuffer indices, wait for
+/// VIF1/GIF/GS idle (and optional VSYNC), program GS `PMODE`/`SMODE2`/`DISPFB2`/`DISPLAY2`/`BGCOLOR`, assemble
+/// the static GIF packet at `0x3d1070` (optional color-fade pass, GS context reset, full-screen or letterbox
+/// clear), flush cache, and tail-call `Dma_SendGif`.
+pub fn gfx_program_display(m: &mut Mem, env: &mut dyn RenderEnv, this: u32, pmode_val: u32, do_vsync: u32) -> u32 {
+    let fade_on = m.r32(this + 0x668);
+    let frame = m.r32(this + 0x6c4).wrapping_add(1);
+    m.w32(this + 0x6c4, frame);
+
+    let (draw_fb, disp_fb) = if fade_on != 0 || (frame & 1) == 0 {
+        (m.r32(this + 0x6cc), m.r32(this + 0x6c8))
+    } else {
+        (m.r32(this + 0x6c8), m.r32(this + 0x6cc))
+    };
+    m.w32(this + 0x6d0, draw_fb);
+    m.w32(this + 0x6d4, disp_fb);
+
+    let fbw = m.r32(this + 0x6b0);
+    let interlace = m.r16(this + 0x6a8);
+    let field_mode = m.r16(this + 0x6aa);
+    let psm = m.r32(this + 0x6a0);
+    let magh = m.r32(this + 0x6b8);
+    let height = m.r32(this + 0x69c);
+    let dx_off = m.r32(this + 0x6b4);
+    let width = m.r32(this + 0x698);
+    let zbase = m.r32(this + 0x1710);
+    let zpsm = m.r32(this + 0x6a4);
+    let dither_en = m.r32(this + 0x658);
+    let clear_rgba = m.r32(this + 0x1724);
+    let lb_frac = F(f32::from_bits(m.r32(this + 0x17dc)));
+
+    while (m.r32(D1_CHCR) & 0x100) != 0 {}
+    while (m.r32(D2_CHCR) & 0x100) != 0 {}
+    while (m.r32(VIF1_STAT) & 0x1f00_0003) != 0 {}
+    while (r64(m, GS_CSR) & 0xc000) != 0x4000 {}
+
+    if do_vsync != 0 {
+        w64(m, GS_CSR, 8);
+        while (r64(m, GS_CSR) & 8) == 0 {}
+        let _ = r64(m, GS_CSR);
+    }
+
+    w64(m, GS_PMODE, (pmode_val as u64) | 0xff20u64);
+    let smode2 = (interlace as i16 as i64 as u64) | ((field_mode as i16 as i64 as u64) << 1);
+    w64(m, GS_SMODE2, smode2);
+    let dispfb2 = (disp_fb as u64) | ((fbw as u64) << 9) | ((psm as u64) << 15);
+    w64(m, GS_DISPFB2, dispfb2);
+
+    let h_mul = if interlace != 0 && (field_mode as i16) == 1 { 2u32 } else { 1u32 };
+    let h_m1 = height.wrapping_sub(1);
+    let dh = h_m1.wrapping_mul(h_mul);
+    let display2 = ((magh as u64) << 23)
+        | ((dh as u64) << 44)
+        | ((dx_off as u64) << 27)
+        | 0x0003_2281u64
+        | (0xa000u64 << 28);
+    w64(m, GS_DISPLAY2, display2);
+    w64(m, GS_BGCOLOR, 0);
+
+    let mut p = G_DISPLAY_PKT;
+    if fade_on != 0 {
+        let fade_alpha = m.r32(this + 0x678);
+        let frame_reg = (disp_fb as u64) | ((fbw as u64) << 16) | ((psm as u64) << 24);
+        let tex0 = ((draw_fb << 5) as u64)
+            | ((fbw as u64) << 14)
+            | ((psm as u64) << 20)
+            | (0x9000u64 << 18)
+            | 0x2800_0000u64;
+        let scissor = ((width.wrapping_sub(1) as u64) << 16) | ((h_m1 as u64) << 48);
+        let prim = (u64::from(fade_alpha != 0x80) << 6) | 0x11eu64;
+
+        w64(m, p, 0x1000_0000_0000_0009u64);
+        w64(m, p + 8, 0xe);
+        w64(m, p + 0x10, frame_reg);
+        w64(m, p + 0x18, 0x4c);
+        w64(m, p + 0x20, 0x61);
+        w64(m, p + 0x28, 0x14);
+        w64(m, p + 0x30, tex0);
+        w64(m, p + 0x38, 6);
+        w64(m, p + 0x40, 0x0003_0002u64);
+        w64(m, p + 0x48, 0x47);
+        w64(m, p + 0x50, (0x80u64 << 32) | 0x44u64);
+        w64(m, p + 0x58, 0x42);
+        w64(m, p + 0x60, 5);
+        w64(m, p + 0x68, 8);
+        w64(m, p + 0x70, scissor);
+        w64(m, p + 0x78, 0x40);
+        w64(m, p + 0x80, scissor);
+        w64(m, p + 0x88, 0x41);
+        w64(m, p + 0x90, 0);
+        w64(m, p + 0x98, 0x3f);
+        w64(m, p + 0xa0, 0xa400_0000_0000_0001u64);
+        w64(m, p + 0xa8, 0x0053_5353_5310u64);
+        w64(m, p + 0xb0, prim);
+        p = p.wrapping_add(0xb8);
+
+        let scale = F(f32::from_bits(m.r32(this + 0x67c)));
+        let r_c = (u32_to_ps2f(m.r32(this + 0x66c)) * scale).0 as i32 as i64 as u64;
+        let b_c = (u32_to_ps2f(m.r32(this + 0x674)) * scale).0 as i32 as i64 as u64;
+        let g_c = (u32_to_ps2f(m.r32(this + 0x670)) * scale).0 as i32 as i64 as u64;
+        let q_bits = 1.0f32.to_bits() as i32 as i64 as u64;
+        let rgbaq = r_c | (g_c << 8) | (b_c << 16) | ((fade_alpha as u64) << 24) | (q_bits << 32);
+        w64(m, p, rgbaq);
+        p = p.wrapping_add(8);
+
+        let hw = width >> 1;
+        let hh = height >> 1;
+        let neg_hw = (0u32.wrapping_sub(hw)) << 4;
+        let neg_hh = (0u32.wrapping_sub(hh)) << 4;
+        let pos_hw = hw << 4;
+        let pos_hh = hh << 4;
+        let z_bit = 0x8000u64 << 32;
+
+        w64(m, p, 0x0008_0000u64);
+        p = p.wrapping_add(8);
+
+        let x0 = neg_hw.wrapping_add(0x7ff8) as u64;
+        let y0 = (neg_hh.wrapping_add(0x7ff8) as u64) << 16;
+        w64(m, p, x0 | y0 | z_bit);
+        p = p.wrapping_add(8);
+
+        let u1 = (width << 4) as u64;
+        let v1 = ((height << 4).wrapping_sub(8) as u64) << 16;
+        let uv_br = u1 | v1;
+        w64(m, p, uv_br);
+        p = p.wrapping_add(8);
+
+        let x1 = pos_hw.wrapping_add(0x7ff8) as u64;
+        let y1_a = (pos_hh.wrapping_add(0x7fe8) as u64) << 16;
+        w64(m, p, x1 | y1_a | z_bit);
+        p = p.wrapping_add(8);
+
+        w64(m, p, v1);
+        p = p.wrapping_add(8);
+
+        let x0_b = neg_hw.wrapping_add(0x8000) as u64;
+        w64(m, p, x0_b | y1_a | z_bit);
+        p = p.wrapping_add(8);
+
+        w64(m, p, uv_br);
+        p = p.wrapping_add(8);
+
+        let x1_b = pos_hw.wrapping_add(0x8000) as u64;
+        let y1_b = (pos_hh.wrapping_add(0x7ff8) as u64) << 16;
+        w64(m, p, x1_b | y1_b | z_bit);
+        p = p.wrapping_add(8);
+    }
+
+    let mut push = |m: &mut Mem, v: u64| {
+        w64(m, p, v);
+        p = p.wrapping_add(8);
+    };
+
+    // 16-entry GS context reset.
+    let draw_frame = (draw_fb as u64) | ((fbw as u64) << 16) | ((psm as u64) << 24);
+    let zbuf_reg = (zbase as u64) | ((zpsm.wrapping_sub(0x30) as u64) << 24);
+    let hh = height >> 1;
+    let hw = width >> 1;
+    let off_y_px = 0x800u32.wrapping_sub(hh);
+    let off_x_px = 0x800u32.wrapping_sub(hw);
+    let off_y_16 = off_y_px << 4;
+    let off_x_16 = off_x_px << 4;
+    let xyoffset = (off_x_16 as u64) | ((off_y_16 as u64) << 32);
+
+    push(m, 0x1000_0000_0000_8010u64);
+    push(m, 0xe);
+    push(m, draw_frame);
+    push(m, 0x4c);
+    push(m, draw_frame);
+    push(m, 0x4d);
+    push(m, zbuf_reg);
+    push(m, 0x4e);
+    push(m, zbuf_reg);
+    push(m, 0x4f);
+    push(m, xyoffset);
+    push(m, 0x18);
+    push(m, xyoffset);
+    push(m, 0x19);
+    push(m, 0);
+    push(m, 0x4a);
+    push(m, 0);
+    push(m, 0x4b);
+    push(m, (0x80u64 << 32) | 0x80u64);
+    push(m, 0x3b);
+    push(m, 1);
+    push(m, 0x1a);
+    push(m, 1);
+    push(m, 0x46);
+    push(m, dither_en as u64);
+    push(m, 0x45);
+    let dimx = r64(m, this + 0x660);
+    push(m, dimx);
+    push(m, 0x44);
+    push(m, 0);
+    push(m, 0x49);
+    push(m, 0);
+    push(m, 0x22);
+    push(m, 0);
+    push(m, 0x3f);
+
+    if crate::ps2f::load(lb_frac.0) != 1.0f32 {
+        let vis_h = (lb_frac * u32_to_ps2f(height)).0 as i32 as u32;
+        let bar_h = height.wrapping_sub(vis_h) >> 1;
+        let x0_16 = off_x_16 as i32 as i64 as u64;
+        let x1_16 = (width.wrapping_add(off_x_px) << 4) as i32 as i64 as u64;
+        let y0_16 = off_y_16 as i32 as i64 as u64;
+        let y1_px = bar_h.wrapping_add(off_y_px);
+        let y1_16 = (y1_px << 4) as i32 as i64 as u64;
+        let y2_px = bar_h.wrapping_add(vis_h).wrapping_add(off_y_px);
+        let y2_16 = (y2_px << 4) as i32 as i64 as u64;
+        let y3_px = y1_px.wrapping_add(height.wrapping_sub(bar_h));
+        let y3_16 = (y3_px << 4) as i32 as i64 as u64;
+        let black_rgbaq = 0x3f80_0000_8000_0000u64;
+        let clear_rgbaq = ((clear_rgba | 0x8000_0000) as u64) | (0xfe00u64 << 46);
+
+        push(m, 0x1000_0000_0000_800eu64);
+        push(m, 0xe);
+        push(m, 0x0003_0000u64);
+        push(m, 0x47);
+        push(m, 6);
+        push(m, 0);
+        push(m, black_rgbaq);
+        push(m, 1);
+        push(m, x0_16 | (y0_16 << 16));
+        push(m, 5);
+        push(m, x1_16 | (y1_16 << 16));
+        push(m, 5);
+        push(m, 6);
+        push(m, 0);
+        push(m, clear_rgbaq);
+        push(m, 1);
+        push(m, x0_16 | (y1_16 << 16));
+        push(m, 5);
+        push(m, x1_16 | (y2_16 << 16));
+        push(m, 5);
+        push(m, 6);
+        push(m, 0);
+        push(m, black_rgbaq);
+        push(m, 1);
+        push(m, x0_16 | (y2_16 << 16));
+        push(m, 5);
+        push(m, x1_16 | (y3_16 << 16));
+        push(m, 5);
+        push(m, 0x0005_00adu64);
+        push(m, 0x47);
+    } else {
+        let clear_rgbaq = ((clear_rgba | 0x8000_0000) as u64) | (0xfe00u64 << 46);
+        let x0_16 = off_x_16 as i32 as i64 as u64;
+        let y0_16 = off_y_16 as i32 as i64 as u64;
+        let x1_16 = (width.wrapping_add(off_x_px) << 4) as i32 as i64 as u64;
+        let y1_16 = (height.wrapping_add(off_y_px) << 4) as i32 as i64 as u64;
+
+        push(m, 0x1000_0000_0000_8006u64);
+        push(m, 0xe);
+        push(m, 0x0003_0000u64);
+        push(m, 0x47);
+        push(m, 6);
+        push(m, 0);
+        push(m, clear_rgbaq);
+        push(m, 1);
+        push(m, x0_16 | (y0_16 << 16));
+        push(m, 5);
+        push(m, x1_16 | (y1_16 << 16));
+        push(m, 5);
+        push(m, 0x0005_00adu64);
+        push(m, 0x47);
+    }
+
+    env.call(m, FLUSH_CACHE, &[0]);
+    let qwc = p.wrapping_sub(G_DISPLAY_PKT) >> 4;
+    env.call(m, DMA_SEND_GIF, &[G_DISPLAY_PKT, qwc, 6])
+}
