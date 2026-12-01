@@ -865,9 +865,9 @@ fn mmi(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, fun: u3
                 set_hi1(c, sext32(n % d));
             }
         }
-        // the 128-bit lane arithmetic and logic: paddw / psubw / paddb / psubb (MMI0), pand / pxor (MMI2),
-        // por / pnor (MMI3)
-        0x08 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08, 0x00 | 0x01 | 0x08 | 0x09) | (0x09, 0x12 | 0x13) | (0x29, 0x12 | 0x13)) => {
+        // the 128-bit lane arithmetic and logic: paddw / psubw / paddb / psubb / pmaxw (MMI0),
+        // pminw (MMI1), pand / pxor (MMI2), por / pnor (MMI3)
+        0x08 | 0x28 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08, 0x00 | 0x01 | 0x03 | 0x08 | 0x09) | (0x28, 0x03) | (0x09, 0x12 | 0x13) | (0x29, 0x12 | 0x13)) => {
             let (s, t) = (r.cpu.gpr[rs], r.cpu.gpr[rt]);
             let lanes = |bits: u32, f: &dyn Fn(u128, u128) -> u128| -> u128 {
                 let mask = (1u128 << bits) - 1;
@@ -876,6 +876,8 @@ fn mmi(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, fun: u3
             let v = match (fun, (w >> 6) & 0x1f) {
                 (0x08, 0x00) => lanes(32, &|x, y| x.wrapping_add(y)),
                 (0x08, 0x01) => lanes(32, &|x, y| x.wrapping_sub(y)),
+                (0x08, 0x03) => lanes(32, &|x, y| (x as u32 as i32).max(y as u32 as i32) as u32 as u128),
+                (0x28, 0x03) => lanes(32, &|x, y| (x as u32 as i32).min(y as u32 as i32) as u32 as u128),
                 (0x08, 0x08) => lanes(8, &|x, y| x.wrapping_add(y)),
                 (0x08, 0x09) => lanes(8, &|x, y| x.wrapping_sub(y)),
                 (0x09, 0x12) => s & t,
@@ -887,12 +889,30 @@ fn mmi(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, fun: u3
                 r.cpu.gpr[rd] = v;
             }
         }
+        // psraw rd, rt, sa: arithmetic right shift of four 32-bit lanes
+        0x3f => {
+            let t = r.cpu.gpr[rt];
+            let sa = (w >> 6) & 0x1f;
+            let v = (0..4).fold(0u128, |acc, i| {
+                let lane = ((t >> (32 * i)) as u32 as i32) >> sa;
+                acc | (lane as u32 as u128) << (32 * i)
+            });
+            if rd != 0 {
+                r.cpu.gpr[rd] = v;
+            }
+        }
         // the 128-bit shuffles (MMI0 / MMI1 / MMI2 / MMI3 groups, the operation in the sa field)
-        0x08 | 0x28 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08 | 0x28, 0x12) | (0x09 | 0x29, 0x0e) | (0x29, 0x1b)) => {
+        0x08 | 0x28 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08, 0x17) | (0x08 | 0x28, 0x12) | (0x09 | 0x29, 0x0e) | (0x29, 0x1b)) => {
             let (s, t) = (r.cpu.gpr[rs], r.cpu.gpr[rt]);
             let word = |v: u128, i: u32| (v >> (32 * i)) as u32 as u128;
             let half = |v: u128, i: u32| (v >> (16 * i)) as u16 as u128;
             let v = match (fun, (w >> 6) & 0x1f) {
+                // ppach: low 16 bits of rt's 4 words into halfwords 0..3, rs's 4 words into halfwords 4..7
+                (0x08, 0x17) => {
+                    let lo = (0..4).fold(0u128, |acc, i| acc | (word(t, i) & 0xffff) << (16 * i));
+                    let hi = (0..4).fold(0u128, |acc, i| acc | (word(s, i) & 0xffff) << (64 + 16 * i));
+                    lo | hi
+                }
                 // pcpyh: rt's halfword 0 into the low four, its halfword 4 into the high four
                 (0x29, 0x1b) => (0..8).fold(0, |acc, i| acc | half(t, i / 4 * 4) << (16 * i)),
                 // pextlw: rt0, rs0, rt1, rs1

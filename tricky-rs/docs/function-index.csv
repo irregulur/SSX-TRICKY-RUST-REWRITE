@@ -6776,28 +6776,28 @@ address,size,name,system,status
 0x2e31e8,1080,SndMt_DecodeFrame,lib-snd,checked
 0x2e3620,940,SndMt_LpcSynth,lib-snd,checked
 0x2e39d0,116,SndFx_PcmOut_Pull,lib-snd,ported
-0x2e3a48,20,SndFx_PcmOut_Init,lib-snd,not started
+0x2e3a48,20,SndFx_PcmOut_Init,lib-snd,checked
 0x2e3a5c,208,Snd_FloatToPcm16,lib-snd,ported
-0x2e3b2c,132,SndMix_ClampToPcm16,lib-snd,not started
-0x2e3c00,144,SndFx_Lowpass_Pull,lib-snd,not started
-0x2e3c90,44,SndFx_Lowpass_SetCoef,lib-snd,not started
-0x2e3cc0,36,SndFx_Lowpass_Init,lib-snd,not started
-0x2e3ce8,288,SndFx_Fir_Process,lib-snd,not started
-0x2e3e08,52,SndFx_Fir_Init,lib-snd,not started
-0x2e3e40,208,SndMath_Sin,lib-snd,not started
-0x2e3f10,208,SndMath_Cos,lib-snd,not started
-0x2e3fe0,600,SndFx_Fir_Design,lib-snd,not started
-0x2e4238,40,SndFx_Fir_DesignUnity,lib-snd,not started
-0x2e4260,28,SndFx_Fir_DesignGain,lib-snd,not started
-0x2e4280,128,SndFx_Fir_Pull,lib-snd,not started
-0x2e4300,384,SndFx_Distort_Pull,lib-snd,not started
-0x2e4480,124,SndFx_Distort_SetLevel,lib-snd,not started
-0x2e4500,16,SndFx_Distort_Init,lib-snd,not started
-0x2e45a0,296,SndFx_Resample_Interp,lib-snd,not started
-0x2e46c8,32,SndFx_Resample_SetStep,lib-snd,not started
-0x2e46e8,912,SndFx_Resample_Pull,lib-snd,not started
-0x2e4a78,128,SndFx_Resample_Init,lib-snd,not started
-0x2e4bd8,44,SndMath_ISqrt,lib-snd,not started
+0x2e3b2c,132,SndMix_ClampToPcm16,lib-snd,checked
+0x2e3c00,144,SndFx_Lowpass_Pull,lib-snd,checked
+0x2e3c90,44,SndFx_Lowpass_SetCoef,lib-snd,checked
+0x2e3cc0,36,SndFx_Lowpass_Init,lib-snd,checked
+0x2e3ce8,288,SndFx_Fir_Process,lib-snd,checked
+0x2e3e08,52,SndFx_Fir_Init,lib-snd,checked
+0x2e3e40,208,SndMath_Sin,lib-snd,checked
+0x2e3f10,208,SndMath_Cos,lib-snd,checked
+0x2e3fe0,600,SndFx_Fir_Design,lib-snd,checked
+0x2e4238,40,SndFx_Fir_DesignUnity,lib-snd,checked
+0x2e4260,28,SndFx_Fir_DesignGain,lib-snd,checked
+0x2e4280,128,SndFx_Fir_Pull,lib-snd,checked
+0x2e4300,384,SndFx_Distort_Pull,lib-snd,checked
+0x2e4480,124,SndFx_Distort_SetLevel,lib-snd,checked
+0x2e4500,16,SndFx_Distort_Init,lib-snd,checked
+0x2e45a0,296,SndFx_Resample_Interp,lib-snd,checked
+0x2e46c8,32,SndFx_Resample_SetStep,lib-snd,checked
+0x2e46e8,912,SndFx_Resample_Pull,lib-snd,checked
+0x2e4a78,128,SndFx_Resample_Init,lib-snd,checked
+0x2e4bd8,44,SndMath_ISqrt,lib-snd,checked
 0x2e4c08,152,SndMath_MsToPrimeSamples,sdk,host
 0x2e4ca0,540,SoftReverb_Setup,sdk,host
 0x2e4ec0,84,SoftReverb_FreeBuffers,sdk,host

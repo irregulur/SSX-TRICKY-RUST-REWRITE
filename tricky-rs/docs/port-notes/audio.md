@@ -2117,3 +2117,30 @@ Proven (`SLUS_203.26` disassembly + runner):
   `+0x24 < 2.7`) on volume slot 6, stopping the live `+0x7458` handle under `SND_Lock`/`SND_Unlock` before cues `0`/`2`.
 - Checked bit-for-bit across `tests/audio_final_tail.rs` (**bringing the entire 791-function `audio` system to 0
   `not started`!**).
+
+## `lib-snd` software DSP, FX, resampler & math (row G10w, `libsnd_dsp.rs`, checked: `tests/libsnd_dsp_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **`SndMix_ClampToPcm16` (`0x2e3b2c`)**: EE MMI loop (`lq`/`psraw 7`/`pminw 0x7fff`/`pmaxw -0x8000`/`ppach`/`sq`)
+  processing 16 `i32` samples per iteration in a do-while loop (runs at least once even for `count <= 0`); added
+  `pmaxw`, `pminw`, `ppach`, and `psraw` to `tools/r5900/src/exec.rs`.
+- **Math (`SndMath_Sin` `0x2e3e40`, `SndMath_Cos` `0x2e3f10`, `SndMath_ISqrt` `0x2e4bd8`)**: `Sin`/`Cos` reduce
+  `x > 2π` (`0x40c90fdb`) by repeated subtraction and evaluate 6-term odd/even Taylor polynomials; `ISqrt` loops
+  `i = 0, 1, ...` comparing `i*i` against `n` (`-1` for `n < 0`).
+- **Lowpass (`SndFx_Lowpass_Init` `0x2e3cc0`, `SetCoef` `0x2e3c90`, `Pull` `0x2e3c00`) & PCM out (`SndFx_PcmOut_Init`
+  `0x2e3a48`)**: `Lowpass_Init` sets pull `0x2e3c00` and inner loop `0x2e3bb0`; `SetCoef` stores `cvt.w.s(c*32768)`
+  at `+0x16` and `0x8000 - v` at `+0x14`; `Pull` swaps buffers for upstream `*(prev+4)`, copies `count*2` bytes via
+  `Snd_MemCopy` (`0x2decac`), and calls `*(node+0x18)`.
+- **9-tap symmetric FIR (`SndFx_Fir_Init` `0x2e3e08`, `Design` `0x2e3fe0`, `DesignUnity` `0x2e4238`, `DesignGain`
+  `0x2e4260`, `Process` `0x2e3ce8`, `Pull` `0x2e4280`)**: windowed-sinc Hamming design (`max_norm = 0.8`, spectral
+  inversion `+1` at tap 4, alternating-sign normalization) and float MAC loop with `[-32768, 32767]` clamping and
+  post-write reload of `*src` into delay slot `+0x24`.
+- **Distortion (`SndFx_Distort_Init` `0x2e4500`, `SetLevel` `0x2e4480`, `Pull` `0x2e4300`)**: `SetLevel` fills 8-lane
+  tables at `+0x10/+0x20/+0x30` with `min = s - 0x8000`, `max = 0x7fff - s`, `gain = 0x3fde00 / max` (`s = level *
+  0x7d00 >> 15`); `Pull` clamps 4 samples/iter to `[min, max]` and scales by `gain >> 7`.
+- **Resampler (`SndFx_Resample_Init` `0x2e4a78`, `SetStep` `0x2e46c8`, `Interp` `0x2e45a0`, `Pull` `0x2e46e8`)**:
+  16.16 fixed-point phase stepping 4 samples/iter (`a + (((b - a) * frac) as u32 >> 16)`), unity-step (`0x10000`)
+  fast pass-through with overlap history at `+0x2c`, and general resampled pull with fractional phase retention.
+- Checked bit-for-bit across all 21 functions in `tests/libsnd_dsp_tail.rs` (reducing `lib-snd` `not started` from
+  264 to 243).

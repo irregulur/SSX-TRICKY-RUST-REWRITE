@@ -278,3 +278,4 @@ pub mod loadscreen;
 pub mod statics;
 pub mod mockup;
 pub mod rendertail;
+pub mod libsnd_dsp;
