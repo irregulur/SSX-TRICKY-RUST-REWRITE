@@ -2391,3 +2391,18 @@ off) is not run on the port's side. The bump (2) has no control in the port yet 
   about its x, about the pivot bone's height). App trace of a front flip: the hips stay ~73 cm above the position and
   the board circles them in the vertical plane along the heading (nose over tail). Not yet compared with the running
   game (PINE: rider+0x170, +0x1d4 through a flip).
+
+## The flip against the running game (PINE, irregulur/lynx, 2026-11-30)
+
+Recorded in PCSX2 (`pine.py record`, windows 4aa0:40 the pose frame, 46c0:80 the animation controller), the player
+(JP, stats+0x3c 6) doing prewound flips on Garibaldi:
+- Proven the same as ours: the flip turns the frame about its x (the board's side, level and square to the travel,
+  within 2–3°); forward and up turn in the vertical plane along the heading (nose over tail); steer and lean 0 in the
+  air; a full flip in ~1.1 s (5.5 rad/s falling to ~4); the frame turns about the pivot bone (+0x4ad0 70..115 cm
+  over the position in the game, 68..80 in ours with Mac: the pivot is the clip's pose).
+- Layer 0 in the game: wind-up 0x219 at the jump, launch 0x226 (back flip), then a grab clip (0x27f, the player held a
+  grab). Ours (front flip, no grab): 0x21a, 0x227.
+- Layer 1: the game plays 0x216 (`frA_LANDBOBBLE`) at take-off and 0x20c..0x20e (`frL_ARMS`) after landing; ours plays
+  none (row G5f). Layer 2: the idle cycles 0x2f0..0x2f8 exist only for some characters (the table at 0x3c2fc8: Eddie,
+  Kaori, Luther, JP, Psymon, Brodi, Marisol; none for Mac, Moby, Zoe, Elise, Seeiah, so `AnimClip_ResolveAnmIndex`
+  answers 0x585 and nothing plays), as in the game.
