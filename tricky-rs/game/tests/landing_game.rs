@@ -274,7 +274,7 @@ fn landings_are_the_games() {
 
             // G20c3g: `Boarder_Stumble` 0x124dd0 from the cruise, knocked from the side (the board's side +0x190):
             // −0.02 to the meter (`Boarder_AddMeter`), a side clip (0x246 / 0x247, or 0x248 / 0x249 fast), `Speech_OnStumble`, state 2
-            // (`BumpControl_Enter`: the lean record's rate 2, target 0); `BumpControl_Update` while the clip plays
+            // (`BumpControl_Enter`: the side lean record +0x268's rate 2, target 0); `BumpControl_Update` while the clip plays
             // (type 1), then cruise 3 with `BumpControl_Exit`'s brake and crouch records and the turn at 0
             {
                 let mut st = firm.clone();
@@ -285,11 +285,11 @@ fn landings_are_the_games() {
                 let side = st.game_attitude().side;
                 st.stumble(side, false);
                 let clip0 = anim.clip(0);
-                println!("stumble: ctl {} clip {clip0:#x} type {} meter {} lean {:?} speech {:?}", st.ctl, anim.clip_type(0), st.boost, st.lean, st.speech);
+                println!("stumble: ctl {} clip {clip0:#x} type {} meter {} lean {:?} speech {:?}", st.ctl, anim.clip_type(0), st.boost, st.vf7.eases[4], st.speech);
                 assert_eq!(st.ctl, tricky_game::rider::control_tick::BUMP, "the bump state");
                 assert!((0x246..=0x249).contains(&clip0), "a side stumble clip");
                 assert!(st.boost < 0.5, "−0.02 to the meter (`Boarder_AddMeter`, scaled by the meter stat)");
-                assert_eq!(&st.lean[1..], &[2.0, 0.0], "BumpControl_Enter's lean record");
+                assert_eq!(&st.vf7.eases[4][1..], &[2.0, 0.0], "BumpControl_Enter's side lean record (+0x26c, +0x270)");
                 assert!(st.speech.iter().any(|s| matches!(s, tricky_game::rider::RiderSpeech::Stumble { .. })), "Speech_OnStumble");
                 // a second knock in state 2: no meter, no new clip
                 let m = st.boost;

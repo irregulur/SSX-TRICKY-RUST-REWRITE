@@ -2525,3 +2525,35 @@ Port:
   a stumble was only a timer, so the bump never interrupted the cruise.
 - `TRICKY_SIM=600` (gari): 21 stumbles (44 before, since a rider in state 2 can't stumble again), 7 wipe-outs (2),
   finished at 507 s. The autopilot rides far off the line, so the counts are not comparable run to run.
+
+## G20c3h: the control states' enters through the game's routines (irregulur/lynx, 2026-12-01)
+
+Proven (read from the code, `states::run_routine` checked on the runner):
+- `Rider::run_state_routine(s, enter, a1)` (`rider/control_tick.rs`) runs a state's enter (`Boarder_EnterControlState`
+  0x11c8e8, table 0x366110) or exit (`Boarder_ExitControlState` 0x11c840, table 0x3660b0) on the rider's fields:
+  brake and crouch records +0x1fc..+0x210, steer rate/target +0x218/+0x21c, the side lean record +0x268..+0x270, the
+  rail kind +0x1dc, the state's object (+8, +0xc, +0x10: bump turn, cruise look/taunt/braking, land-normal crouch,
+  natural-air steer, prewind started), and its calls (boost off, `AnimCtl_BlendOutAll`, `AnimCtl_PlayClip`; the
+  virtual +0x9c `cBoarder::vf18` 0x122d70 is empty). `ground_exit` and the enters of bump 2, cruise 3, prewind 0xe
+  and natural air 0xd now go through it.
+- `CruiseControl_Enter` 0x102fb0 clears the rail kind +0x1dc (the port did not). It does not touch +0x1c8.
+- rider+0x1c8 (`Rider::jump_c`) is read only by `GateLaunchControl_Update` 0x1063c0 and `Jump_ApplyImpulse` 0x128530,
+  written by prewind 0x10521c, the gate 0x106168/0x1061d8/0x1061dc, init 0x116944, `Boarder_RiderHit` 0x124aa0 and
+  0x1284c4. The port's cruise enter still clears it (STANDIN): the port's own late jump in `Rider::air_motion_update`
+  reads it and would jump with the gate's launch speed after the start (row G20c3i).
+- Fixed a wrong record: `control::Rider`'s `lean`/`lean_rate`/`lean_target` are +0x268..+0x270 (the side lean,
+  `vf7.eases[4]`), but the port mapped them to `Rider::lean` (+0x244, the lean record of the ground probe). So the
+  bump enter (G20c3g), the change-fakie enter and the exits' lean writes, and every control update's lean, went to the
+  wrong record. They now go to `vf7.eases[4]`.
+- Fixed a lost record: `control::Rider`'s `x1f0..x1f8` (the air's crouch-out, `vf7.eases[0]`) were not mapped, so
+  `NaturalAirControl_Update`'s writes to them were dropped. `RailSlideControl_Enter` 0x106dc8 sets its rate 3.3333333
+  (0x40555555) and target 0; the port's rail enter does now.
+- `WipeoutMotion_Enter` 0x10c198 (0x10c288..0x10c2e0) sets rate 2, target 0 on six records: +0x1fc, +0x208, +0x214,
+  +0x268, +0x244 and +0x1f0. The port missed +0x268 and +0x1f0.
+- Not changed, already as the game: `LandNormalControl_Enter` 0x1049f8 (`land_normal_enter`), the gate enters 8, 9 and
+  7 (G1r), the change-fakie enter 0x103eb8 (the port's `set_switch` + `anim_switch` and `ctl_from_ground`),
+  `WipeOutControl_Enter` 0x108110 (only the empty virtual).
+- Left (row G20c3j): the rest of `RailSlideControl_Enter` 0x106dc8, the board's turn (±π/2 across, π to switch) and
+  the stance for the rail kind, which the port's rail enter does not do through the routine.
+- Test: `control_enters_write_the_games_records` (`rider/control_tick.rs`); it fails with the enters or the +0x1f0
+  write-back taken out.

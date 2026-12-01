@@ -679,11 +679,14 @@ impl Rider {
         let anim = self.anim.clone();
         let mut glue = Glue { world: None, last: &mut self.last_hit, s: &mut s, k, lean: self.lean[0], who, anim: anim.as_ref() };
         motion.enter(&mut rag, &mut wr, &mut glue);
-        // `WipeoutMotion_Enter` 0x10c198 sets the six ease pairs (brake, crouch, steer, lean, ...) to rate 2.0, target 0.
+        // `WipeoutMotion_Enter` 0x10c198 (0x10c288..0x10c2e0) sets six ease records to rate 2.0, target 0: brake +0x1fc,
+        // crouch +0x208, steer +0x214, the side lean +0x268, the lean +0x244 and the air's crouch-out +0x1f0
         self.rec.brake[1..].copy_from_slice(&[2.0, 0.0]);
         self.rec.crouch[1..].copy_from_slice(&[2.0, 0.0]);
         self.rec.steer[1..].copy_from_slice(&[2.0, 0.0]);
+        self.vf7.eases[4][1..].copy_from_slice(&[2.0, 0.0]);
         self.lean[1..].copy_from_slice(&[2.0, 0.0]);
+        self.vf7.eases[0][1..].copy_from_slice(&[2.0, 0.0]);
         self.att = Some((Orient { q: rag.q, fwd: wr.fwd, side: wr.side, up: rag.up, yaw: s.yaw }, self.yaw));
         // the stance word `WipeoutMotion_Enter` wrote (rider+0x1b4: 1 only for a goofy rider on an alpine board)
         self.switch = (wr.x1b4 != 0) != self.data.goofy;

@@ -546,17 +546,19 @@ impl Rider {
     /// `Boarder_SetState` 0x11f608 for the ground, landing, air, rail and wipe-out states, with their enters/exits:
     /// - `RailSlideControl_Exit` 0x1075f0 (when leaving 0xf): clears boost (`Boarder_UpdateBoost(0, 0)`) and finishes
     ///   any queued quarter-turn clip (`RailSlideControl_PlayQueuedClip` 0x107628).
-    /// - `CruiseControl_Enter` 0x102fb0: clears cruise state and `rider+0x1dc`.
-    /// - `PrewindControl_Enter` 0x105070: steer & brake target 0 at 6.6666665/s, `prewind_started = 0`.
-    /// - `NaturalAirControl_Enter` 0x1000b8: brake target 0 at 4.0/s, `natural_air_ctl.steer = steer`.
+    /// - `BumpControl_Enter` 0x104190, `CruiseControl_Enter` 0x102fb0, `PrewindControl_Enter` 0x105070,
+    ///   `NaturalAirControl_Enter` 0x1000b8 and the snow states' exits: through `states::run_routine`
+    ///   ([`Rider::run_state_routine`], row G20c3h).
     /// - `RailSlideControl_Enter` 0x106dc8: clears rail control state, zeroes rail spin (`Score_UpdateSpin(0)`), sets
-    ///   brake target 0, and swaps `rail_kind` `1 <-> 2` for alpine goofy riders.
+    ///   brake target 0, the air's crouch-out rate 3.3333333 / target 0, and swaps `rail_kind` `1 <-> 2` for alpine
+    ///   goofy riders (the board's turn and stance for the kind: row G20c3j).
     /// - `SpinControl_Enter` 0x100598: enters `spin_enter_game` if no spin state is active yet.
     /// - `WipeOutControl_Enter` 0x108110: no record mutation.
     pub fn set_control(&mut self, s: u32) {
         if s == self.ctl {
             return;
         }
+        let old = self.ctl;
         self.ground_exit(s);
         if self.ctl == SPIN {
             // `SpinControl_Exit` 0x1029d0: fold remaining spin/flip into `att` and keep pivot bone put.
@@ -603,34 +605,29 @@ impl Rider {
             // `Gate2BaseControl_Enter` 0x105d80: a player's camera script (0x175de0, the name at 0x360630);
             // STANDIN: the app's camera follows the rider (row E11)
             GATE2BASE => {}
-            // `BumpControl_Enter` 0x104190: the lean record's rate 2 and target 0 (+0x26c, +0x270)
-            BUMP => {
-                self.lean[1] = 2.0;
-                self.lean[2] = 0.0;
-            }
+            // `BumpControl_Enter` 0x104190, `CruiseControl_Enter` 0x102fb0, `PrewindControl_Enter` 0x105070 through
+            // `states::run_routine` (checked)
+            BUMP | PREWIND => self.run_state_routine(s, true, old),
             CRUISE => {
-                self.cruise = control::Cruise::default();
+                self.run_state_routine(s, true, old);
+                // STANDIN: the game keeps +0x1c8 (only `Jump_ApplyImpulse` 0x1284e0 and the gate's launch read it);
+                // cleared for the port's own late jump in the air (`Rider::air_motion_update`), which reads it and
+                // would jump with the gate's launch speed after the start (row G20c3i)
                 self.jump_c = 0.0;
             }
-            PREWIND => {
-                let r = f32::from_bits(0x40d5_5555);
-                self.rec.steer[1..].copy_from_slice(&[r, 0.0]);
-                self.rec.brake[1..].copy_from_slice(&[r, 0.0]);
-                self.prewind_started = 0;
-                if let Some(a) = &self.anim {
-                    a.blend_out_all();
-                    a.play_clip(0x217, 0, 5, &mut crate::rand::rand_game);
-                }
-            }
+            // `NaturalAirControl_Enter` 0x1000b8 (the brake record's rate 4, target 0; the state's +8 the steer)
             NATURAL_AIR => {
                 self.records_from_port();
-                self.rec.brake[1..].copy_from_slice(&[4.0, 0.0]);
-                self.natural_air_ctl.steer = self.rec.steer[0];
+                self.run_state_routine(s, true, old);
                 self.spin_st = None;
             }
             RAIL => {
                 self.records_from_port();
+                // STANDIN: the rest of `RailSlideControl_Enter` 0x106dc8 as the port had it, not yet through
+                // `states::run_routine`: the board's turn and stance for the rail kind are missing (row G20c3j)
                 self.rail_ctl = RailControl::default();
+                // the air's crouch-out record's rate 3.3333333 and target 0 (+0x1f4, +0x1f8)
+                self.vf7.eases[0][1..].copy_from_slice(&[f32::from_bits(0x4055_5555), 0.0]);
                 self.rail_turn_t = 0.0;
                 self.sc.update_spin(0);
                 let mut f = fin(&self.control_rider(), self.boost_lvl);
@@ -660,31 +657,79 @@ impl Rider {
     }
 
     /// `Boarder_ExitControlState` 0x11c840 for the snow's states (bump 2, cruise 3, change fakie 4, fakie cruise 5,
-    /// land hard 0xb, land normal 0xc, prewind 0xe; `states::run_routine`, checked), `new` the state being entered:
-    /// the brake and crouch records (+0x1fc..+0x210), the lean record (+0x268..+0x270) and the bump state's turn
-    /// (+8, +0xc) as the exit leaves them, the boost turned off (`Boarder_UpdateBoost`(0, 0)). The rider's virtual
-    /// +0x9c (`cBoarder::vf18` 0x122d70) is empty.
+    /// land hard 0xb, land normal 0xc, prewind 0xe), `new` the state being entered. The rider's virtual +0x9c
+    /// (`cBoarder::vf18` 0x122d70) the land states' exits call is empty.
     fn ground_exit(&mut self, new: u32) {
-        if !matches!(self.ctl, BUMP | CRUISE | CHANGE_FAKIE | FAKIE_CRUISE | LAND_HARD | LAND_NORMAL | PREWIND) {
-            return;
+        if matches!(self.ctl, BUMP | CRUISE | CHANGE_FAKIE | FAKIE_CRUISE | LAND_HARD | LAND_NORMAL | PREWIND) {
+            self.run_state_routine(self.ctl, false, new);
         }
-        let Some(f) = crate::states::control_exit(self.ctl) else { return };
-        let [b, c] = [self.rec.brake, self.rec.crouch];
-        let mut sr = crate::states::StateRider { x1fc: [b[0], b[1], b[2], c[0], c[1], c[2]], x268: self.lean, state: self.ctl, ..Default::default() };
-        let mut o = crate::states::StateObj { w8: self.bump.turn.to_bits(), wc: self.bump.done.to_bits(), w10: 0 };
-        let calls = crate::states::run_routine(f.addr, &mut sr, &mut o, new).unwrap_or_default();
+    }
+
+    /// State `s`'s exit (`enter` false; `a1` the state being entered) or enter (`a1` the state left) routine
+    /// (`states::control_exit` / `control_enter`) through `states::run_routine` (checked) on the rider's fields it
+    /// touches: the brake and crouch records (+0x1fc..+0x210), the steer record's rate and target (+0x218, +0x21c), the
+    /// side lean record (+0x268..+0x270, `vf7.eases[4]`), the rail kind (+0x1dc) and the state's object; and its
+    /// calls: the boost off (`Boarder_UpdateBoost`(0, 0)), `AnimCtl_BlendOutAll`, `AnimCtl_PlayClip`. For the states
+    /// whose routines touch nothing else (2, 3, 4 and 5's exits, 0xb, 0xc's exit, 0xd's enter, 0xe).
+    fn run_state_routine(&mut self, s: u32, enter: bool, a1: u32) {
+        let f = if enter { crate::states::control_enter(s) } else { crate::states::control_exit(s) };
+        let Some(f) = f else { return };
+        let [b, c, st] = [self.rec.brake, self.rec.crouch, self.rec.steer];
+        let mut sr = crate::states::StateRider {
+            x1fc: [b[0], b[1], b[2], c[0], c[1], c[2]],
+            steer: st[0],
+            x218: st[1],
+            x21c: st[2],
+            x268: self.vf7.eases[4],
+            kind: self.rail_kind,
+            class: self.stats.kind as u32,
+            state: self.ctl,
+            ..Default::default()
+        };
+        let mut o = match s {
+            BUMP => crate::states::StateObj { w8: self.bump.turn.to_bits(), wc: self.bump.done.to_bits(), w10: 0 },
+            CRUISE => crate::states::StateObj { w8: self.cruise.look.to_bits(), wc: self.cruise.taunt.to_bits(), w10: self.cruise.braking },
+            LAND_NORMAL => crate::states::StateObj { w8: self.land_normal_ctl.crouch.to_bits(), ..Default::default() },
+            NATURAL_AIR => crate::states::StateObj { w8: self.natural_air_ctl.steer.to_bits(), ..Default::default() },
+            PREWIND => crate::states::StateObj { w8: self.prewind_started, ..Default::default() },
+            _ => crate::states::StateObj::default(),
+        };
+        let calls = crate::states::run_routine(f.addr, &mut sr, &mut o, a1).unwrap_or_default();
         self.rec.brake = [sr.x1fc[0], sr.x1fc[1], sr.x1fc[2]];
         self.rec.crouch = [sr.x1fc[3], sr.x1fc[4], sr.x1fc[5]];
-        self.lean = sr.x268;
-        if self.ctl == BUMP {
-            self.bump = control::Bump { turn: f32::from_bits(o.w8), done: f32::from_bits(o.wc) };
+        self.rec.steer[1..].copy_from_slice(&[sr.x218, sr.x21c]);
+        self.vf7.eases[4] = sr.x268;
+        self.rail_kind = sr.kind;
+        match s {
+            BUMP => self.bump = control::Bump { turn: f32::from_bits(o.w8), done: f32::from_bits(o.wc) },
+            CRUISE => self.cruise = control::Cruise { look: f32::from_bits(o.w8), taunt: f32::from_bits(o.wc), braking: o.w10 },
+            LAND_NORMAL => self.land_normal_ctl.crouch = f32::from_bits(o.w8),
+            NATURAL_AIR => self.natural_air_ctl.steer = f32::from_bits(o.w8),
+            PREWIND => self.prewind_started = o.w8,
+            _ => {}
         }
+        use crate::states::RoutineCall as C;
         for c in calls {
-            if c == crate::states::RoutineCall::BoostOff {
-                let mut fl = Fields { meter: self.boost, boost_level: self.boost_lvl, ..Default::default() };
-                boarder::update_boost(false, false, true, self.tricky(), &mut fl);
-                (self.boost, self.boost_lvl) = (fl.meter, fl.boost_level);
-                self.boosting = false;
+            match c {
+                C::BoostOff => {
+                    let mut fl = Fields { meter: self.boost, boost_level: self.boost_lvl, ..Default::default() };
+                    boarder::update_boost(false, false, true, self.tricky(), &mut fl);
+                    (self.boost, self.boost_lvl) = (fl.meter, fl.boost_level);
+                    self.boosting = false;
+                }
+                C::BlendOutAll => {
+                    if let Some(a) = &self.anim {
+                        a.blend_out_all();
+                    }
+                }
+                C::PlayClip(clip) => {
+                    if let Some(a) = &self.anim {
+                        a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
+                    }
+                }
+                // the rider's virtual +0x9c (`cBoarder::vf18` 0x122d70) is empty
+                C::Virtual9c => {}
+                _ => {}
             }
         }
     }
@@ -725,6 +770,10 @@ impl Rider {
         control::Rider {
             vel: ground_tick::to_game(self.vel, 100.0, 0.0),
             board: ground_tick::to_game(self.forward(), 1.0, 0.0),
+            // the air's crouch-out record +0x1f0..+0x1f8 (`vf7.eases[0]`)
+            x1f0: self.vf7.eases[0][0],
+            x1f4: self.vf7.eases[0][1],
+            x1f8: self.vf7.eases[0][2],
             brake: b[0],
             brake_rate: b[1],
             brake_target: b[2],
@@ -740,9 +789,10 @@ impl Rider {
             x22c: fl[0],
             x230: fl[1],
             x234: fl[2],
-            lean: self.lean[0],
-            lean_rate: self.lean[1],
-            lean_target: self.lean[2],
+            // the side lean record +0x268..+0x270 (the lean +0x244 is `Rider::lean`)
+            lean: self.vf7.eases[4][0],
+            lean_rate: self.vf7.eases[4][1],
+            lean_target: self.vf7.eases[4][2],
             air: self.air_time,
             surface: if self.rail.is_some() {
                 if self.rail_word != 0 { self.rail_word } else { self.surface.max(1) as u32 }
@@ -774,7 +824,8 @@ impl Rider {
         self.rec.steer = [r.steer, r.steer_rate, r.steer_target];
         self.rec.spin = [r.x220, r.x224, r.x228];
         self.rec.flip = [r.x22c, r.x230, r.x234];
-        self.lean = [r.lean, r.lean_rate, r.lean_target];
+        self.vf7.eases[4] = [r.lean, r.lean_rate, r.lean_target];
+        self.vf7.eases[0] = [r.x1f0, r.x1f4, r.x1f8];
     }
 
     /// `NaturalAirControl_Update` 0x1000e0 (state `0xd`): settles brake/steer/lean/windups and handles air crouch &
@@ -1276,8 +1327,9 @@ impl Rider {
         // parts the game-side rider does not keep
         self.ground_exit(CHANGE_FAKIE);
         self.ctl = CHANGE_FAKIE;
-        self.lean[1] = 2.0;
-        self.lean[2] = 0.0;
+        // the side lean record's rate 2 and target 0 (+0x26c, +0x270)
+        self.vf7.eases[4][1] = 2.0;
+        self.vf7.eases[4][2] = 0.0;
         let clip = if self.stats.kind != 2 || self.stance() != self.data.goofy as u32 { 0x200 } else { 0x1ff };
         if let Some(a) = &self.anim {
             a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
@@ -1566,6 +1618,55 @@ impl Rider {
 mod tests {
     use super::*;
     use glam::Vec3;
+
+    /// The enters through `states::run_routine` (G20c3h): what each touches and what it leaves alone
+    #[test]
+    fn control_enters_write_the_games_records() {
+        let k = f32::from_bits(0x40d5_5555);
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.grounded = true;
+        r.set_control(SCRIPTED);
+        // `CruiseControl_Enter` 0x102fb0: the state's +8, +0xc, +0x10 and the rail kind +0x1dc cleared
+        r.rail_kind = 3;
+        r.cruise = control::Cruise { look: 1.5, taunt: 2.0, braking: 1 };
+        r.set_control(CRUISE);
+        assert_eq!(r.rail_kind, 0);
+        assert_eq!(r.cruise, control::Cruise::default());
+        // `BumpControl_Enter` 0x104190: the side lean record +0x268 (rate 2, target 0); the lean +0x244 untouched
+        r.lean = [0.3, 66.0, 0.4];
+        r.vf7.eases[4] = [0.2, 9.0, 0.7];
+        r.set_control(BUMP);
+        assert_eq!(r.vf7.eases[4], [0.2, 2.0, 0.0]);
+        assert_eq!(r.lean, [0.3, 66.0, 0.4]);
+        // `PrewindControl_Enter` 0x105070: steer +0x218/+0x21c, side lean, brake to 0 at 6.6666665/s, +8 cleared
+        r.set_control(CRUISE);
+        r.rec.steer = [0.5, 1.0, 0.5];
+        r.rec.brake = [0.25, 1.0, 1.0];
+        r.rec.crouch = [0.75, 3.0, 1.0];
+        r.vf7.eases[4] = [0.2, 9.0, 0.7];
+        r.prewind_started = 1;
+        r.set_control(PREWIND);
+        assert_eq!(r.rec.steer, [0.5, k, 0.0]);
+        assert_eq!(r.rec.brake, [0.25, k, 0.0]);
+        assert_eq!(r.rec.crouch, [0.75, 3.0, 1.0]);
+        assert_eq!(r.vf7.eases[4], [0.2, k, 0.0]);
+        assert_eq!(r.prewind_started, 0);
+        // `PrewindControl_Exit` then `NaturalAirControl_Enter` 0x1000b8: brake rate 4, target 0, +8 the steer
+        r.grounded = false;
+        r.motion = 1;
+        r.set_control(NATURAL_AIR);
+        assert_eq!(r.rec.brake[1..], [4.0, 0.0]);
+        assert_eq!(r.natural_air_ctl.steer, r.rec.steer[0]);
+        // the air's crouch-out record +0x1f0 is kept through the states' updates
+        r.vf7.eases[0] = [0.5, 1.0, 0.5];
+        // at rest (every record settled, no crouch): the crouch-out 1 − crouch on +0x1f0 and +0x1f8, +0x1f4 0
+        r.rec = Default::default();
+        r.vf7.eases[4] = [0.0; 3];
+        r.port_from_records();
+        r.natural_air_control(&Input::default());
+        let c = r.rec.crouch[0];
+        assert_eq!(r.vf7.eases[0], [1.0 - c, 0.0, 1.0 - c], "NaturalAirControl_Update at rest writes +0x1f0..+0x1f8");
+    }
 
     #[test]
     fn natural_air_settles_enters_spin_and_handles_reset() {
