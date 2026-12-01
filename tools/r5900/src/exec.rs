@@ -168,8 +168,8 @@ fn step(r: &mut Runner, pc: u32) -> Result<Next, Error> {
                     }
                     return Ok(Next::Seq);
                 }
-                33 => sext32((a as u32).wrapping_add(b as u32)), // addu
-                35 => sext32((a as u32).wrapping_sub(b as u32)), // subu
+                32 | 33 => sext32((a as u32).wrapping_add(b as u32)), // add, addu
+                34 | 35 => sext32((a as u32).wrapping_sub(b as u32)), // sub, subu
                 36 => a & b,
                 37 => a | b,
                 38 => a ^ b,
@@ -901,12 +901,33 @@ fn mmi(r: &mut Runner, pc: u32, w: u32, rs: usize, rt: usize, rd: usize, fun: u3
                 r.cpu.gpr[rd] = v;
             }
         }
+        // phmadh rd, rs, rt (MMI2 sa=0x11): parallel halfword multiply-add into 4 32-bit word lanes + LO/HI
+        0x09 if (w >> 6) & 0x1f == 0x11 => {
+            let (s, t) = (r.cpu.gpr[rs], r.cpu.gpr[rt]);
+            let half = |v: u128, i: u32| ((v >> (16 * i)) as u16 as i16) as i32;
+            let w0 = half(s, 0).wrapping_mul(half(t, 0)).wrapping_add(half(s, 1).wrapping_mul(half(t, 1)));
+            let w1 = half(s, 2).wrapping_mul(half(t, 2)).wrapping_add(half(s, 3).wrapping_mul(half(t, 3)));
+            let w2 = half(s, 4).wrapping_mul(half(t, 4)).wrapping_add(half(s, 5).wrapping_mul(half(t, 5)));
+            let w3 = half(s, 6).wrapping_mul(half(t, 6)).wrapping_add(half(s, 7).wrapping_mul(half(t, 7)));
+            r.cpu.lo = (sext32(w0 as u32) as u128) | ((sext32(w2 as u32) as u128) << 64);
+            r.cpu.hi = (sext32(w1 as u32) as u128) | ((sext32(w3 as u32) as u128) << 64);
+            if rd != 0 {
+                r.cpu.gpr[rd] = (w0 as u32 as u128)
+                    | ((w1 as u32 as u128) << 32)
+                    | ((w2 as u32 as u128) << 64)
+                    | ((w3 as u32 as u128) << 96);
+            }
+        }
         // the 128-bit shuffles (MMI0 / MMI1 / MMI2 / MMI3 groups, the operation in the sa field)
-        0x08 | 0x28 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08, 0x17) | (0x08 | 0x28, 0x12) | (0x09 | 0x29, 0x0e) | (0x29, 0x1b)) => {
+        0x08 | 0x28 | 0x09 | 0x29 if matches!((fun, (w >> 6) & 0x1f), (0x08, 0x16 | 0x17) | (0x08 | 0x28, 0x12) | (0x09 | 0x29, 0x0e) | (0x29, 0x1b)) => {
             let (s, t) = (r.cpu.gpr[rs], r.cpu.gpr[rt]);
             let word = |v: u128, i: u32| (v >> (32 * i)) as u32 as u128;
             let half = |v: u128, i: u32| (v >> (16 * i)) as u16 as u128;
             let v = match (fun, (w >> 6) & 0x1f) {
+                // pextlh: interleave lower 4 halfwords of rt (even) and rs (odd)
+                (0x08, 0x16) => (0..4).fold(0u128, |acc, i| {
+                    acc | (half(t, i) << (32 * i)) | (half(s, i) << (32 * i + 16))
+                }),
                 // ppach: low 16 bits of rt's 4 words into halfwords 0..3, rs's 4 words into halfwords 4..7
                 (0x08, 0x17) => {
                     let lo = (0..4).fold(0u128, |acc, i| acc | (word(t, i) & 0xffff) << (16 * i));

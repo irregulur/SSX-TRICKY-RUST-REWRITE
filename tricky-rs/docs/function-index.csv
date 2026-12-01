@@ -6742,30 +6742,30 @@ address,size,name,system,status
 0x2e1530,72,SoftMix_RegisterPcm16,lib-snd,not started
 0x2e1578,72,SoftMix_RegisterXa,lib-snd,not started
 0x2e15c0,52,SoftMix_RegisterMicroTalk,lib-snd,not started
-0x2e15f8,8,SndMt_GetPosOneShot,lib-snd,not started
-0x2e1600,348,SndMt_PullOneShot,lib-snd,not started
-0x2e1760,108,SndMt_InitOneShot,lib-snd,not started
+0x2e15f8,8,SndMt_GetPosOneShot,lib-snd,checked
+0x2e1600,348,SndMt_PullOneShot,lib-snd,checked
+0x2e1760,108,SndMt_InitOneShot,lib-snd,checked
 0x2e17d0,408,SndMt_PullStream,lib-snd,ported
-0x2e1968,120,SndMt_InitStream,lib-snd,not started
-0x2e19e0,8,SndPcm_GetPosOneShot,lib-snd,not started
-0x2e19e8,196,SndPcm_PullOneShot,lib-snd,not started
-0x2e1ab0,56,SndPcm_InitOneShot,lib-snd,not started
-0x2e1ae8,8,SndPcm_GetPosLoop,lib-snd,not started
-0x2e1af0,184,SndPcm_PullLoop,lib-snd,not started
-0x2e1ba8,64,SndPcm_InitLoop,lib-snd,not started
-0x2e1be8,288,SndPcm_PullStream,lib-snd,not started
-0x2e1d08,116,SndPcm_InitStream,lib-snd,not started
-0x2e1d80,544,SndXa_PullOneShot,lib-snd,not started
-0x2e1fa0,8,SndXa_GetPosOneShot,lib-snd,not started
-0x2e1fa8,72,SndXa_InitOneShot,lib-snd,not started
-0x2e1ff0,652,SndXa_DecodeToLoopEnd,lib-snd,not started
-0x2e2280,560,SndXa_PullLoop,lib-snd,not started
-0x2e24b0,8,SndXa_GetPosLoop,lib-snd,not started
-0x2e24b8,88,SndXa_InitLoop,lib-snd,not started
-0x2e2510,684,SndXa_PullStream,lib-snd,not started
-0x2e27c0,132,SndXa_InitStream,lib-snd,not started
-0x2e2848,124,SndXa_TakeBuffered,lib-snd,not started
-0x2e28c8,720,SndXa_DecodeFrames,lib-snd,not started
+0x2e1968,120,SndMt_InitStream,lib-snd,checked
+0x2e19e0,8,SndPcm_GetPosOneShot,lib-snd,checked
+0x2e19e8,196,SndPcm_PullOneShot,lib-snd,checked
+0x2e1ab0,56,SndPcm_InitOneShot,lib-snd,checked
+0x2e1ae8,8,SndPcm_GetPosLoop,lib-snd,checked
+0x2e1af0,184,SndPcm_PullLoop,lib-snd,checked
+0x2e1ba8,64,SndPcm_InitLoop,lib-snd,checked
+0x2e1be8,288,SndPcm_PullStream,lib-snd,checked
+0x2e1d08,116,SndPcm_InitStream,lib-snd,checked
+0x2e1d80,544,SndXa_PullOneShot,lib-snd,checked
+0x2e1fa0,8,SndXa_GetPosOneShot,lib-snd,checked
+0x2e1fa8,72,SndXa_InitOneShot,lib-snd,checked
+0x2e1ff0,652,SndXa_DecodeToLoopEnd,lib-snd,checked
+0x2e2280,560,SndXa_PullLoop,lib-snd,checked
+0x2e24b0,8,SndXa_GetPosLoop,lib-snd,checked
+0x2e24b8,88,SndXa_InitLoop,lib-snd,checked
+0x2e2510,684,SndXa_PullStream,lib-snd,checked
+0x2e27c0,132,SndXa_InitStream,lib-snd,checked
+0x2e2848,124,SndXa_TakeBuffered,lib-snd,checked
+0x2e28c8,720,SndXa_DecodeFrames,lib-snd,checked
 0x2e2b98,104,SndBits_Read,lib-snd,checked
 0x2e2c00,80,SndBits_Skip,lib-snd,checked
 0x2e2c50,580,SndMt_ReadExcitation,lib-snd,checked

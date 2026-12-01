@@ -2144,3 +2144,27 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   fast pass-through with overlap history at `+0x2c`, and general resampled pull with fractional phase retention.
 - Checked bit-for-bit across all 21 functions in `tests/libsnd_dsp_tail.rs` (reducing `lib-snd` `not started` from
   264 to 243).
+
+## `lib-snd` software codecs (`SndMt_*`, `SndPcm_*`, `SndXa_*`; row G10x, `libsnd_codecs.rs`, checked: `tests/libsnd_codecs_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **MicroTalk (`SndMt_GetPosOneShot` `0x2e15f8`, `PullOneShot` `0x2e1600`, `InitOneShot` `0x2e1760`, `InitStream`
+  `0x2e1968`)**: `PullOneShot` tracks sample position at `+0xd68`, length at `+0xd60`, remaining decoded samples
+  in the `0x1b0`-sample float buffer (`+0x690`) at `+0xd64`, converts slices via embedded `SndFx_PcmOut` at
+  `+0xd50`, decodes frames via `SndMt_DecodeFrame` (`0x2e31e8`), and zero-pads past EOF (`-1` once `pos >= total`).
+- **PCM16 (`SndPcm_{GetPos,Pull,Init}OneShot` `0x2e19e0..0x2e1ab0`, `{GetPos,Pull,Init}Loop` `0x2e1ae8..0x2e1ba8`,
+  `{Pull,Init}Stream` `0x2e1be8..0x2e1d08`)**: copies 16-bit samples via `Snd_MemCopy` (`0x2decac`) when the active
+  flag (`+0x1c`/`+0x20`/`+0x24`) is non-zero, wraps `pos > loop_end` to `loop_start` (`+0x18`), and streams blocks
+  via `SndStreamVoice_GetBuffer`/`Consume` (`0x2df9b8`/`0x2dfc08`) with `memset` zero-fill on mid-pull EOF.
+- **EA XA ADPCM (`SndXa_DecodeFrames` `0x2e28c8`, `TakeBuffered` `0x2e2848`, `{Pull,GetPos,Init}OneShot`
+  `0x2e1d80..0x2e1fa8`, `{DecodeToLoopEnd,Pull,GetPos,Init}Loop` `0x2e1ff0..0x2e24b8`, `{Pull,Init}Stream`
+  `0x2e2510..0x2e27c0`)**: `DecodeFrames` decodes 15-byte / 28-sample frames using the 4-entry predictor table at
+  `0x35a700` (`(0,0)`, `(240,0)`, `(460,-208)`, `(392,-220)`) via EE MMI `phmadh` (`MMI2 sa=0x11`), `pextlh`
+  (`MMI0 sa=0x16`), `pminw`, `pmaxw`, and `add`/`sub` (added `phmadh`, `pextlh`, and `SPECIAL` `add`/`sub` to
+  `tools/r5900/src/exec.rs`). `PullLoop` switches its pull fn at `+4` to `SndXa_DecodeToLoopEnd` once within 28
+  samples of `loop_start` (saving `[h0, h1]` at `+0x3c/+0x3e`), and `DecodeToLoopEnd` handles both 28-aligned and
+  unaligned `loop_start` via a 28-sample stack frame buffer. `PullStream` reads 4-byte `[h0, h1]` block headers,
+  trims partial tail frames, and buffers overshoot into `+0x3c`.
+- Checked bit-for-bit across all 23 functions in `tests/libsnd_codecs_tail.rs` (reducing `lib-snd` `not started`
+  from 243 to 220).
