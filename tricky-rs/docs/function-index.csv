@@ -3089,7 +3089,7 @@ address,size,name,system,status
 0x1e2948,280,cPS2GraphicsMan::vf85_1e2948,render,checked
 0x1e2a60,1024,cPS2GraphicsMan::vf74_1e2a60,render,checked
 0x1e2e60,1024,cPS2GraphicsMan::vf75_1e2e60,render,checked
-0x1e3260,2100,cPS2GraphicsMan::vf70_1e3260,render,not started
+0x1e3260,2100,cPS2GraphicsMan::vf70_1e3260,render,checked
 0x1e3a98,1292,cPS2GraphicsMan::vf76_1e3a98,render,checked
 0x1e3fa8,52,Gfx_VblankStartHandler,render,not started
 0x1e3fe0,68,Gfx_OnVblankStart,render,checked
@@ -3169,7 +3169,7 @@ address,size,name,system,status
 0x1e98f0,124,cPS2GraphicsMan::vf31_1e98f0,render,checked
 0x1e9970,8,cPS2GraphicsMan::vf30_1e9970,render,checked
 0x1e9978,44,cPS2GraphicsMan::vf29_1e9978,render,checked
-0x1e99a8,1244,cPS2GraphicsMan::vf28_1e99a8,render,not started
+0x1e99a8,1244,cPS2GraphicsMan::vf28_1e99a8,render,checked
 0x1e9e88,32,cPS2GraphicsMan::vf27_1e9e88,render,checked
 0x1e9ea8,68,cPS2GraphicsMan::vf26_1e9ea8,render,checked
 0x1e9ef0,8,cPS2GraphicsMan::vf86_1e9ef0,render,checked

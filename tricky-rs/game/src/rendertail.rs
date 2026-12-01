@@ -4555,3 +4555,222 @@ pub fn ps2_gfx_clip_point(m: &mut Mem, env: &mut dyn RenderEnv, this: u32, pt_pt
     }
     code
 }
+
+// ---- Row G7z2: cPS2GraphicsMan::vf28_1e99a8 (SetCameraEuler), vf70_1e3260 (DrawLineStrip) ----
+
+pub const PS2RENDER_CLIP_LINE: u32 = 0x001e_50d8;
+
+fn post_mul_rodrigues(m: &mut Mem, env: &mut dyn RenderEnv, this: u32, ax: F, ay: F, az: F, angle: f32, sin_ptr: u32, cos_ptr: u32) {
+    env.call(m, MATH_SIN_COS, &[sin_ptr, cos_ptr, angle.to_bits()]);
+    let s = F(f32::from_bits(m.r32(sin_ptr)));
+    let c = F(f32::from_bits(m.r32(cos_ptr)));
+    let t = F(1.0) - c;
+    let tx = t * ax;
+    let ty = t * ay;
+    let tz = t * az;
+    let sx = s * ax;
+    let sy = s * ay;
+    let sz = s * az;
+    let rot = [
+        [tx * ax + c, ty * ax - sz, tz * ax + sy, F(0.0)],
+        [tx * ay + sz, ty * ay + c, tz * ay - sx, F(0.0)],
+        [tx * az - sy, ty * az + sx, tz * az + c, F(0.0)],
+        [F(0.0), F(0.0), F(0.0), F(1.0)],
+    ];
+    let mat_ptr = m.r32(this + 0x3f4);
+    let lhs = read_m4(m, mat_ptr);
+    write_m4(m, mat_ptr, mul_m4(&lhs, &rot));
+}
+
+/// `cPS2GraphicsMan::vf28_1e99a8` 0x1e99a8(this, pos_ptr, rx, ry, rz): load `gIdentityMat4` (`0x346440`) into
+/// `*(this+0x3f4)`, swap Y/Z basis axes, post-multiply Rodrigues rotations about X (`-rx`), Z (`-ry`), and Y
+/// (`-rz`) via `Math_SinCos`, apply negated camera translation `(-x, -y, -z, w)` into row 3, and clear
+/// `*(this+0x17d0)`.
+pub fn ps2_gfx_set_camera_euler(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    pos_ptr: u32,
+    rx: f32,
+    ry: f32,
+    rz: f32,
+    sp_frame: u32,
+) {
+    let mat_ptr = m.r32(this + 0x3f4);
+    let id = read_m4(m, G_IDENTITY_MAT4);
+    write_m4(m, mat_ptr, id);
+    let one = 1.0f32.to_bits();
+    m.w32(mat_ptr + 0x14, 0);
+    m.w32(mat_ptr + 0x24, one);
+    m.w32(mat_ptr + 0x18, one);
+    m.w32(mat_ptr + 0x28, 0);
+
+    post_mul_rodrigues(
+        m,
+        env,
+        this,
+        F(1.0),
+        F(0.0),
+        F(0.0),
+        -rx,
+        sp_frame.wrapping_add(0x50),
+        sp_frame.wrapping_add(0x54),
+    );
+    post_mul_rodrigues(
+        m,
+        env,
+        this,
+        F(0.0),
+        F(0.0),
+        F(1.0),
+        -ry,
+        sp_frame.wrapping_add(0x58),
+        sp_frame.wrapping_add(0x5c),
+    );
+    post_mul_rodrigues(
+        m,
+        env,
+        this,
+        F(0.0),
+        F(1.0),
+        F(0.0),
+        -rz,
+        sp_frame.wrapping_add(0x60),
+        sp_frame.wrapping_add(0x64),
+    );
+
+    let p = read_v4(m, pos_ptr);
+    let neg_one = F(-1.0);
+    let neg_p = [
+        p[0] * neg_one,
+        p[1] * neg_one,
+        p[2] * neg_one,
+        F(-(p[3] * neg_one).0),
+    ];
+    let mat_ptr2 = m.r32(this + 0x3f4);
+    let cur = read_m4(m, mat_ptr2);
+    write_v4(m, mat_ptr2 + 0x30, transform_v4(&cur, neg_p));
+    m.w32(this + 0x17d0, 0);
+}
+
+fn copy_bytes(m: &mut Mem, dst: u32, src: u32, len: u32) {
+    for i in 0..len {
+        let b = m.r8(src.wrapping_add(i));
+        m.w8(dst.wrapping_add(i), b);
+    }
+}
+
+/// `cPS2GraphicsMan::vf70_1e3260` 0x1e3260(this, count, verts_ptr): refresh cached matrices if dirty, transform
+/// and clip a `count`-vertex 3D line strip (stride `0x30`) against the frustum via `PS2Render_ClipLine`, emit
+/// clipped segments via `StripPacket_Init`/`Begin`/`AddVertex`/`Destroy(2)`.
+pub fn ps2_gfx_draw_line_strip(
+    m: &mut Mem,
+    env: &mut dyn RenderEnv,
+    this: u32,
+    count: i32,
+    verts_ptr: u32,
+    sp_frame: u32,
+) {
+    update_cached_matrices(m, env, this);
+    let pkt = sp_frame.wrapping_add(0x10);
+    strip_packet_init(m, pkt, this.wrapping_add(0x680));
+
+    let mut prev_code: u32 = 0xffff_ffff;
+    let prev_scr_ptr = sp_frame;
+    let cur_scr_ptr = sp_frame.wrapping_add(0x20);
+
+    for i in 0..count {
+        let v_ptr = verts_ptr.wrapping_add((i as u32).wrapping_mul(0x30));
+        let mat = read_m4(m, this + 0x1770);
+        let tr = transform_v4(&mat, read_v4(m, v_ptr + 0x20));
+        let inv_w = F(1.0) / tr[3];
+        let sx = tr[0] * inv_w;
+        let sy = tr[1] * inv_w;
+        let cur_scr = [sx, sy, tr[2], inv_w];
+        write_v4(m, cur_scr_ptr, cur_scr);
+
+        let min_x = f32::from_bits(m.r32(this + 0x17b0));
+        let max_x = f32::from_bits(m.r32(this + 0x17c0));
+        let min_y = f32::from_bits(m.r32(this + 0x17b4));
+        let max_y = f32::from_bits(m.r32(this + 0x17c4));
+        let near_z = f32::from_bits(m.r32(this + 0x17b8));
+        let far_z = f32::from_bits(m.r32(this + 0x17c8));
+
+        let mut code = 0u32;
+        if crate::ps2f::load(sx.0) < crate::ps2f::load(min_x) {
+            code = 2;
+        }
+        if crate::ps2f::load(max_x) < crate::ps2f::load(sx.0) {
+            code |= 1;
+        }
+        if crate::ps2f::load(sy.0) < crate::ps2f::load(min_y) {
+            code |= 8;
+        }
+        if crate::ps2f::load(max_y) < crate::ps2f::load(sy.0) {
+            code |= 4;
+        }
+        if crate::ps2f::load(inv_w.0) < 0.0f32 {
+            code ^= 0x2f;
+        } else {
+            let z = crate::ps2f::load(tr[2].0);
+            if crate::ps2f::load(near_z) < z {
+                code |= 0x20;
+            }
+            if z < crate::ps2f::load(far_z) {
+                code |= 0x10;
+            }
+        }
+
+        if code == 0 {
+            if prev_code == 0 {
+                strip_packet_add_vertex(m, pkt, v_ptr, cur_scr_ptr);
+            } else if i == 0 {
+                strip_packet_begin(m, pkt, v_ptr, cur_scr_ptr);
+            } else {
+                let v_buf = sp_frame.wrapping_add(0x80);
+                let s_buf = sp_frame.wrapping_add(0x30);
+                let c_buf = sp_frame.wrapping_add(0x50);
+                copy_bytes(m, v_buf, v_ptr.wrapping_sub(0x30), 0x30);
+                copy_bytes(m, v_buf.wrapping_add(0x30), v_ptr, 0x30);
+                copy_bytes(m, s_buf, prev_scr_ptr, 0x10);
+                copy_bytes(m, s_buf.wrapping_add(0x10), cur_scr_ptr, 0x10);
+                m.w32(c_buf, prev_code);
+                m.w32(c_buf + 4, code);
+                env.call(m, PS2RENDER_CLIP_LINE, &[this, v_buf, s_buf, c_buf]);
+                strip_packet_begin(m, pkt, v_buf, s_buf);
+                strip_packet_add_vertex(m, pkt, v_ptr, cur_scr_ptr);
+            }
+        } else if prev_code == 0 {
+            let v_buf = sp_frame.wrapping_add(0x30);
+            let s_buf = sp_frame.wrapping_add(0x90);
+            let c_buf = sp_frame.wrapping_add(0xb0);
+            copy_bytes(m, v_buf, v_ptr.wrapping_sub(0x30), 0x30);
+            copy_bytes(m, v_buf.wrapping_add(0x30), v_ptr, 0x30);
+            copy_bytes(m, s_buf, prev_scr_ptr, 0x10);
+            copy_bytes(m, s_buf.wrapping_add(0x10), cur_scr_ptr, 0x10);
+            m.w32(c_buf, prev_code);
+            m.w32(c_buf + 4, code);
+            env.call(m, PS2RENDER_CLIP_LINE, &[this, v_buf, s_buf, c_buf]);
+            strip_packet_add_vertex(m, pkt, v_buf.wrapping_add(0x30), s_buf.wrapping_add(0x10));
+        } else if (prev_code & code) == 0 {
+            let v_buf = sp_frame.wrapping_add(0x30);
+            let s_buf = sp_frame.wrapping_add(0x90);
+            let c_buf = sp_frame.wrapping_add(0xb0);
+            copy_bytes(m, v_buf, v_ptr.wrapping_sub(0x30), 0x30);
+            copy_bytes(m, v_buf.wrapping_add(0x30), v_ptr, 0x30);
+            copy_bytes(m, s_buf, prev_scr_ptr, 0x10);
+            copy_bytes(m, s_buf.wrapping_add(0x10), cur_scr_ptr, 0x10);
+            m.w32(c_buf, prev_code);
+            m.w32(c_buf + 4, code);
+            if env.call(m, PS2RENDER_CLIP_LINE, &[this, v_buf, s_buf, c_buf]) != 0 {
+                strip_packet_begin(m, pkt, v_buf, s_buf);
+                strip_packet_add_vertex(m, pkt, v_buf.wrapping_add(0x30), s_buf.wrapping_add(0x10));
+            }
+        }
+
+        prev_code = code;
+        copy_bytes(m, prev_scr_ptr, cur_scr_ptr, 0x10);
+    }
+
+    strip_packet_destroy(m, env, pkt, 2);
+}

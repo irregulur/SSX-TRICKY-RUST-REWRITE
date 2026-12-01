@@ -248,3 +248,19 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `1/2/4/8/0x10/0x20`, XORing with `0x2f` when `1/w < 0`.
 - Checked bit-for-bit across all 4 functions in `tests/render_gfxman_draw_tail.rs` (reducing `render`
   `not started` from 14 to 10).
+
+## `cPS2GraphicsMan` Euler camera matrix & clipped 3D line strip (row G7z2, `rendertail.rs`, checked: `tests/render_gfxman_lines_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Euler camera matrix (`cPS2GraphicsMan::vf28_1e99a8` `0x1e99a8`)**: copies `gIdentityMat4` (`0x346440`) into
+  `*(this+0x3f4)`, swaps Y/Z basis axes (`+0x14=0, +0x18=1, +0x24=1, +0x28=0`), post-multiplies Rodrigues
+  rotations about X (`-rx`), Z (`-ry`), and Y (`-rz`) via `Math_SinCos`, scales `pos` by `-1.0` via
+  `Vec4_Scale` (flipping `w` back to `+w`), writes `cur * neg_pos` into row 3 (`+0x30`), and clears
+  `*(this+0x17d0)`.
+- **Clipped 3D line strip (`cPS2GraphicsMan::vf70_1e3260` `0x1e3260`)**: refreshes cached matrices if dirty,
+  opens a `StripPacket` (`StripPacket_Init`), transforms each `0x30`-byte vertex by `+0x1770` with 6-bit
+  frustum outcodes, emits unclipped segments via `StripPacket_Begin`/`AddVertex`, clips entering/exiting/
+  crossing segments via `PS2Render_ClipLine` (`0x1e50d8`), and submits via `StripPacket_Destroy(2)`.
+- Checked bit-for-bit across both functions in `tests/render_gfxman_lines_tail.rs` (reducing `render`
+  `not started` from 10 to 8).
