@@ -779,6 +779,12 @@ impl AnimHost {
         let ctl_ptr = Self::ctl_addr(slot);
         let mut rng = || 0u32;
         let mut env = RuntimeEnv { alloc: &mut self.alloc, rand_game: &mut rng };
+        // STANDIN: −1 for a clip whose animation is not loaded. The game's race scenes have their files open
+        // (`AnimData_OpenBig` of `RaceScene_GetAnimList` 0x169948) before they ask; the app loads them in the ride
+        // system, which can come after the scene's first ask, and the original would read past the bank's table
+        if !crate::animctl::clip_found(&mut self.mem, &mut env, ctl_ptr, clip) {
+            return -1;
+        }
         crate::animctl::first_marker_frame(&mut self.mem, &mut env, ctl_ptr, clip)
     }
 

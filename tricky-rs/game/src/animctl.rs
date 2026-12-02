@@ -392,6 +392,13 @@ fn clip_entry(m: &mut Mem, env: &mut dyn SeqEnv, ctl: u32, clip: u32) -> (u32, u
     (entry, id >> 16)
 }
 
+/// Whether the clip resolves to a loaded animation (`AnimData_GetClipId` 0x158d68 answers −1 for none, and the
+/// original then reads its marker from the entry 0xffff past the bank's table: whatever the PS2's memory holds there)
+pub fn clip_found(m: &mut Mem, env: &mut dyn SeqEnv, ctl: u32, clip: u32) -> bool {
+    let anim = env.call(m, RESOLVE, &[clip, m.r32(ctl + 0x24)]);
+    env.call(m, GET_CLIP_ID, &[seq::ANIM_BANK, anim]) & 0xffff != 0xffff
+}
+
 /// `AnimCtl_FindFirstMarkerFrame` 0x15fb08(clip): the frame of the clip's first marker of 0..3 that has one, or −1
 pub fn first_marker_frame(m: &mut Mem, env: &mut dyn SeqEnv, ctl: u32, clip: u32) -> i32 {
     let (e, sub) = clip_entry(m, env, ctl, clip);
