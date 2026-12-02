@@ -2535,3 +2535,32 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   (`0x2bb018..0x2bebb0`).
 - **`lib-snd` is now 100% `checked` (423 `checked`, 0 `ported`, 0 `not started`; total `ported` 774 -> 689,
   total `checked` 5,456 -> 5,541).**
+
+## `audio` `IniReader_*`, `SpeechLib_Clear*`, `Shape_PaletteFormatIndex` & verified existing suites (row X3d, `audio_ini_check.rs`, checked: `tests/audio_ini_tail.rs` + `tests/{sfxcalc,crowdbox,crowdreq,crowdcfg,worldemitter,chantload}.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **All 18 `IniReader_*` functions (`0x221668..0x221fd8`, `audio_ini_check.rs`, `tests/audio_ini_tail.rs`)**:
+  - `IniReader_Open` (`0x221668`): clears `+4/+8`, queries file size via `0x2c7ec8`, returns early if 0;
+    allocates `size + 1` via `0x23d3b0` (when `flags & 0x4000_0000 != 0`) or `0x2ccf70` (`flags & 0x03ff_ffff`),
+    memsets `0` when `(flags as i32) < 0` else `0xdead_c0ed`, reads via `0x2c82f0`, sets cursor `+8 = buf` and
+    NUL-terminates `buf[size] = 0`.
+  - `IniReader_Close` (`0x221788`): frees `this+4` via `0x114f80` and frees `this` when `delete_flags & 1 != 0`.
+  - Low-level scanners & KV parsers (`GetChar`, `SkipSpace`, `SkipComment`, `SkipToNextSection`, `SkipLine`,
+    `NextSection`, `FindSection`, `FindSectionMatching`, `ReadQuoted`, `ReadToken`, `ParseInt`, `Expect`,
+    `AtSectionEnd`, `ReadString`, `ReadFloat`, `ReadInt`): `SkipSpace` skips `#`/`;` comments and
+    `0x20/0x09/0x0a/0x0d`, returning `1` on NUL or `'['`; `Expect` increments its pattern index in the NUL
+    branch delay slot so an exact EOF match returns `0` while a short EOF returns the next expected byte;
+    `FindSectionMatching` accepts a prefix match in either direction (`strstr(pat, sec) == pat || strstr(sec, pat) == sec`).
+  - Verified bit-for-bit without needing `TRICKY_CONFIG_DIR`.
+- **`SpeechLib_Clear*` (`0x2badc0`, `0x2baeb8`, `0x2baed0`) & `Shape_PaletteFormatIndex` (`0x2c2040`)**:
+  - `ClearIdCounts` initializes 8 8-byte slots at `0x3494b0` (`u16 0xffff` at `+0`, `u32 0` at `+4`);
+    `ClearSpareHooks` zeroes `0x348df8..0x348e04`; `ClearCallbacks` zeroes `0x348de0..0x348dec`;
+    `Shape_PaletteFormatIndex` maps `0x0f | 0x10 -> 0x20`, `0x20 -> 0x21`, all else `-> 0`.
+- **Re-verified existing suites (25 tests across 6 suites with zero env skips)**: `tests/sfxcalc.rs`
+  (`Audio_Volume{Up,Down}`, `Sfx_Get{DragAmount,SteerAmount,SnowInput3,SnowInput4}`), `tests/crowdbox.rs`
+  (`CrowdSoundList_{Construct,Add}`), `tests/crowdreq.rs` (`VoiceTable_SetSlotVolume`, `CrowdBox_StartSound`),
+  `tests/crowdcfg.rs` (`Sfx_LoadTrickConfig`), `tests/worldemitter.rs` (`Audio_LoadWorldTriggerBanks`,
+  `WorldEmitter_{UpdateAll,StopAll}`), and `tests/chantload.rs` (`Audio_LoadChantBanks`).
+- Checked bit-for-bit across all 37 `audio` functions (`audio` `ported` 179 -> **142**, total `ported` 689 ->
+  **652**, total `checked` 5,541 -> **5,578**).
