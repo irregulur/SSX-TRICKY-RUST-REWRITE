@@ -2170,8 +2170,8 @@ fn ride(
                     if let Ok(disc) = tricky_data::disc::Disc::open(disc_path) {
                         let mut files = tricky_data::big::Files::new(disc);
                         if files.mount_game_archives().is_ok() {
-                            // `AnimData_OpenBig(RaceScene_GetAnimList)` (`0x169948`, row G11e)
-                            anim.ensure_scene_files_loaded(roster.scenes.anim_file_ids(), |p| files.load(p).ok().flatten());
+                            // the race scenes' own list is open from the race's start (`open_race_scene_files`); this
+                            // loads by name what a played scene asks for besides
                             anim.ensure_scene_clips_loaded(&sc.clips, |p| files.load(p).ok().flatten());
                         }
                     }
@@ -3322,12 +3322,31 @@ fn g21_camera(time: Res<SmoothDt>, cam: Single<&Transform, With<FlyCam>>, mut g:
     }
 }
 
+/// `cAI::vf14` 0x111108 at 0x11143c..0x111474: the race's scenes picked (`RaceScene_SetupFromPicks` 0x169698) and
+/// their files opened with the clip table (`AnimData_OpenBig`(1, now, `RaceScene_GetAnimList` 0x169948)), before any
+/// scene runs.
+// STANDIN: opened when the race's scenes are first stepped (once the rider's animations exist), not while loading
+// the race; the app's clip table is loaded at start-up
+fn open_race_scene_files(anim: Option<&tricky_game::animhost::RiderAnim>, ids: &[i32], lib: &CharLib) {
+    let (Some(anim), Some((_, disc_path))) = (anim, lib.disc_elf.as_ref()) else { return };
+    if !anim.scene_files_missing(ids) {
+        return;
+    }
+    if let Ok(disc) = tricky_data::disc::Disc::open(disc_path) {
+        let mut files = tricky_data::big::Files::new(disc);
+        if files.mount_game_archives().is_ok() {
+            anim.ensure_scene_files_loaded(ids, |p| files.load(p).ok().flatten());
+        }
+    }
+}
+
 fn chase_camera(
     tick: Res<GameTick>, mut shot_before: Local<Option<intro::Shot>>, rider: Res<RiderRes>, world: Res<World>, mut chase: ResMut<CamRes>,
     (game, mut career, mut roster, lib): (Res<ui::Game>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>, Res<CharLib>),
     mut cam: Single<(&mut Transform, &mut Projection), (With<FlyCam>, Without<RiderModel>)>,
     keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut flash: Local<f32>, mut label: Query<&mut Text, With<CamLabel>>,
     mut race: ResMut<RaceRes>, mut director: Local<Option<intro::Director>>, mut started: Local<bool>, opponents: Res<Opponents>,
+    mut scene_files: Local<bool>,
 ) {
     let opponents_n = opponents.0.len();
     let use_game_scenes = roster.scenes.race_scene.has_selection;
@@ -3336,10 +3355,18 @@ fn chase_camera(
     let post = race.0.post;
     if game.screen != ui::Screen::Playing || (race.0.state != RaceState::Countdown && post != 1 && post != 2) {
         *started = false;
+        if game.screen != ui::Screen::Playing {
+            *scene_files = false;
+        }
         if director.is_some() { *director = None; race.0.intro = false; }
         if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
     } else if use_game_scenes {
         let total_riders = (1 + opponents_n) as i32;
+        // once a race, before its first scene step (the rider's animations may come a few frames after the race)
+        if !*scene_files && rider.0.anim.is_some() {
+            open_race_scene_files(rider.0.anim.as_ref(), roster.scenes.anim_file_ids(), &lib);
+            *scene_files = true;
+        }
         if post == 1 || post == 2 {
             if let Some(cml) = race.0.cml.clone() {
                 race.0.post = 2;

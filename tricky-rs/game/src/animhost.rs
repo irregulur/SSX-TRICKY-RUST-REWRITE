@@ -779,13 +779,16 @@ impl AnimHost {
         let ctl_ptr = Self::ctl_addr(slot);
         let mut rng = || 0u32;
         let mut env = RuntimeEnv { alloc: &mut self.alloc, rand_game: &mut rng };
-        // STANDIN: −1 for a clip whose animation is not loaded. The game's race scenes have their files open
-        // (`AnimData_OpenBig` of `RaceScene_GetAnimList` 0x169948) before they ask; the app loads them in the ride
-        // system, which can come after the scene's first ask, and the original would read past the bank's table
-        if !crate::animctl::clip_found(&mut self.mem, &mut env, ctl_ptr, clip) {
-            return -1;
-        }
         crate::animctl::first_marker_frame(&mut self.mem, &mut env, ctl_ptr, clip)
+    }
+
+    /// Whether any of the race scenes' files (`FILES` indices, as [`Self::ensure_scene_files_loaded`] takes them) is
+    /// not loaded yet
+    pub fn scene_files_missing(&self, file_ids: &[i32]) -> bool {
+        file_ids
+            .iter()
+            .take_while(|&&id| 0 <= id && id != crate::scene::NO_RIDER)
+            .any(|&id| self.mem.r32(crate::animseq::ANIM_BANK + 0x724 + id as u32 * 0x18 + 8) == 0)
     }
 
     /// Load `.afl` scene files by their `FILES` (`0x3258b0`) indices from `RaceScene_GetAnimList` (`0x169948`).
@@ -1542,6 +1545,9 @@ impl RiderAnim {
         load_file: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> usize {
         self.lock().ensure_scene_clips_loaded(clip_names, load_file)
+    }
+    pub fn scene_files_missing(&self, file_ids: &[i32]) -> bool {
+        self.lock().scene_files_missing(file_ids)
     }
     pub fn ensure_scene_files_loaded(
         &self,

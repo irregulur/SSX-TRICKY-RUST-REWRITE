@@ -616,3 +616,22 @@ Proven (`SLUS_203.26` disassembly + runner):
     0x16d0a8 (no-op).
 - Checked bit-for-bit in `tests/race_tail.rs` (1,000 player-ctor/find-line-ahead cases + 1,300 career/prerace/
   scene/circuit cases); `race` is now at 0 `not started`.
+
+## The race scenes' files (board row G11g, irregulur/lynx, 2026-12-01)
+
+Proven (disassembly): the scenes' animation files are opened with the race, not by the scenes. `cAI::vf14` 0x111108 at
+0x11143c..0x111474 (loading a race): `AnimData_Reset`(0x3211a8) 0x159070, `RaceScene_SetupFromPicks` 0x169698(scene
+0x32edc0, the career's roster +0x27dc), `RaceScene_GetAnimList` 0x169948(scene, &n) and `AnimData_OpenBig`
+0x158ea0(bank, mode 1, now, the list, its count; "now" is the negation of vf14's third argument). By the time the pre-race or end scene asks a clip's
+marker (`AnimCtl_FindFirstMarkerFrame` 0x15fb08), its file is loaded. That function does not check:
+`AnimData_GetClipId` 0x158d68 answers −1 for a clip with no file, and the original reads the marker from the
+table's entry 0xffff (0x4a18bc, past the bank).
+
+Port: `open_race_scene_files` in `src/main.rs` (once a race, from `chase_camera` before its first scene step, when the
+rider's animations exist; `RiderAnim::scene_files_missing` + `ensure_scene_files_loaded`). The app used to open them in
+the ride system only when a playing scene's clip names were missing, which came after the end scene's first marker
+asks: `TRICKY_POST=rival TRICKY_INTRO=x TRICKY_SCREEN=play` read clips 0x1a2 and 0x1e6 with no file (the user's crash,
+`pathfinder: 0x4a18bc is outside the memory given`). With the files opened first, none (rival, win, lose, the
+pre-race intro). The stand-in guard in `AnimHost::first_marker_frame` is gone. STANDIN left: the app opens them when
+the race's scenes are first stepped, not while loading the race (its clip table is loaded at start-up).
+The ride system still loads by name what a played scene's clips need besides (`ensure_scene_clips_loaded`).
