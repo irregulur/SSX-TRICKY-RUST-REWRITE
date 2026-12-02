@@ -2488,3 +2488,31 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   samples (`* 1000 / rate`) with clamped (`0x3d0900`) buffered-byte fallback.
 - Checked bit-for-bit across all 18 functions in `tests/libsnd_check_tail.rs` (reducing `lib-snd` `ported`
   from 119 to **101**, total `ported` from 808 to **790**).
+
+## `lib-snd` checked handle, PT parser, MicroTalk stream & PCM output functions (row X3b, `libsnd_check2.rs`, checked: `tests/libsnd_check2_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Voice handle API (`SndVoice_Validate` `0x2d50f0`, `SndHandle_{GetState,Fade,SetVolume,SetPitch,Stop,
+  IsDead,SetPan,SetPitchBend,Release}` `0x2d2c10..0x2dfda0`)**: `Validate` checks `handle >= 0`,
+  `(handle & 0xff) < gSnd+0x1e0`, `vp+0x65 != 0`, and `*(vp) == handle`. `SetVolume`/`SetPitch`/`SetPitchBend`
+  short-circuit returning `0` on unchanged values (and `SetPitchBend` when `vp+0x7e == 0`); `SetPan` clamps
+  distance to `[-0x4000, 0x3fff]` and adds `vp+0x4a` base angle; `Release` stops voices with `vp+0x4f < 0`
+  or jumps to envelope segment `vp+0x4f` when `vp+0x4e < vp+0x4f`. `GetState` classifies stream requests into
+  states `0` (unstarted), `1` (queued, rate `s+0x20`), `2` (active, rate `s+0x1c`), and `3` (finished).
+- **EA PT header & layer parsers (`SndPT_NextTag` `0x2dffe8`, `SND_ParsePTLayer` `0x2d5410`,
+  `SndSound_ParseHeader` `0x2d60b0`)**: `SndPT_NextTag` skips `0xfc` padding, terminates on `0xff`, treats
+  `0xfd`/`0xfe` as bare tags, reads 4-byte big-endian extended lengths when `len == 0xff`, and sign-extends
+  1/2/3/4-byte big-endian values via `0x2e5528`. `ParsePTLayer` collects tags `< 0x26` and `0x80..0xa7` into
+  a `0x90`-byte layer struct, remaps `0xa1` flags when `!= 1` and `flags == 8`, applies `gSnd+0x25c` speaker
+  pan offsets, and returns `1` on `0xfe` / `0` on `0xff`. `ParseHeader` initializes defaults via
+  `SndPlayParams_SetDefaults`, copies aux blobs (`0x98..0x9b`/`0xa4..0xa5`) via `SndMem_Alloc` + `Snd_MemCopy`,
+  and relocates channel addresses by `bank_base` (`flags & 4`) and tag `0x8a` (`flags & 0x308`).
+- **MicroTalk stream & float-to-PCM16 (`SndMt_PullStream` `0x2e17d0`, `SndFx_PcmOut_Pull` `0x2e39d0`,
+  `Snd_FloatToPcm16` `0x2e3a5c`)**: `PullStream` consumes the previous pull's count via `SndStreamVoice_Consume`,
+  fetches packets via `SndStreamVoice_GetPacket` (byte 0 != 0 -> `MtInitDecoder`, else inline bitstream ptr
+  at `pkt+2`), decodes `0x1b0`-sample frames, and zero-fills remaining output on underrun. `FloatToPcm16`
+  clamps via COP1 `max.s`/`min.s` to `[-32768.0, 32767.0]` and `cvt.w.s`, processing `count & 3` first then
+  4-sample blocks.
+- Checked bit-for-bit across all 16 functions in `tests/libsnd_check2_tail.rs`, clearing **all** non-`SpeechLib`
+  `lib-snd` functions to 100% `checked` (`lib-snd` `ported` 101 -> **85**, total `ported` 790 -> **774**).

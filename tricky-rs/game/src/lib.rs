@@ -291,3 +291,4 @@ pub mod libsnd_stream;
 pub mod libsnd_dts;
 pub mod libsnd_dts_dsp;
 pub mod libsnd_check;
+pub mod libsnd_check2;
