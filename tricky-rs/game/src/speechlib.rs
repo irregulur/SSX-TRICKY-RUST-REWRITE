@@ -905,3 +905,14 @@ pub fn shuffle(m: &mut dyn Mem, p: u32, count: i32) {
         }
     }
 }
+
+/// `SpeechLib_GetTime` 0x2bebb0: read the clock hook pointer at `0x348e00`; if non-null, invoke it
+/// and return its `i32` result, otherwise return `0`.
+pub fn get_time(m: &dyn Mem, call_hook: &mut dyn FnMut(u32) -> i32) -> i32 {
+    let hook = m.r32(0x348e00);
+    if hook != 0 {
+        call_hook(hook)
+    } else {
+        0
+    }
+}

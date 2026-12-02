@@ -2516,3 +2516,22 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   4-sample blocks.
 - Checked bit-for-bit across all 16 functions in `tests/libsnd_check2_tail.rs`, clearing **all** non-`SpeechLib`
   `lib-snd` functions to 100% `checked` (`lib-snd` `ported` 101 -> **85**, total `ported` 790 -> **774**).
+
+## `lib-snd` `SpeechLib` 100% checked milestone (row X3c, `speechlib.rs`, checked: `tests/libsnd_speech_tail.rs` + `tests/speech{lib,pick,play,rows,start,sys}.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Direct runner check of the 4 remaining `SpeechLib_*` functions (`tests/libsnd_speech_tail.rs`)**:
+  - `SpeechLib_ClearBankTable` (`0x2bb078`): zeroes both bank-table pointer (`0x348dcc`) and count (`0x348dd0`).
+  - `SpeechLib_BankTableBytes` (`0x2bb090`): returns `count << 2` (wrapping 32-bit `sll`).
+  - `SpeechLib_FindEventBank` (`0x2bb650`): scans the 8 slots at `0x348e08` (8B stride) for non-null `bank`
+    with `bank[9] == ev[2] && bank[8] == ev[3]`, writing the matching slot address to `*out_slot` and returning
+    `1`, or leaving `*out_slot` untouched and returning `0`.
+  - `SpeechLib_GetTime` (`0x2bebb0`, `speechlib::get_time`): loads the clock hook at `0x348e00`, invoking it via
+    `jalr` and returning its `i32` result if non-null, or `0` if null.
+- **Full `SpeechLib` suite verification**: re-ran all 6 existing randomized runner test suites
+  (`tests/speech{lib,pick,play,rows,start,sys}.rs`, 35 tests) plus `tests/libsnd_speech_tail.rs` (3 tests)
+  against `SLUS_203.26` — all 38 tests pass bit-for-bit across all 85 `SpeechLib_*` functions
+  (`0x2bb018..0x2bebb0`).
+- **`lib-snd` is now 100% `checked` (423 `checked`, 0 `ported`, 0 `not started`; total `ported` 774 -> 689,
+  total `checked` 5,456 -> 5,541).**
