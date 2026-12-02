@@ -95,6 +95,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3b | Split of X3: final 16 non-`SpeechLib` `ported` `lib-snd` functions (`SndHandle_{GetState,Fade,SetVolume,SetPitch,Stop,IsDead,SetPan,SetPitchBend,Release}` 0x2d2c10..0x2dfda0, `SndVoice_Validate` 0x2d50f0, `SND_ParsePTLayer` 0x2d5410, `SndSound_ParseHeader` 0x2d60b0, `SndPT_NextTag` 0x2dffe8, `SndMt_PullStream` 0x2e17d0, `SndFx_PcmOut_Pull` 0x2e39d0, `Snd_FloatToPcm16` 0x2e3a5c) ported 1:1 in EE memory and checked bit-for-bit in the runner | any | F4 | irregulur/neon (2026-12-01) | Split of X3 (`lib-snd` `ported` 101 -> **85** = `SpeechLib` only; total `ported` 790 -> **774**) |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2159,3 +2160,4 @@ matches the original.
 - 2026-12-01 irregulur/lynx: G20c3i done (no late jump; `Boarder_TakeOff` out of the jump state jumps and spins; a ride off an edge starts a chain); fixed a fact in scoring.md.
 - 2026-12-01 irregulur/neon: added and claimed X3a (split of X3: 18 `ported` `lib-snd` timer/sort/tick/bank/stream functions to check bit-for-bit).
 - 2026-12-01 irregulur/neon: X3a done (checked 18 `lib-snd` timer/sort/tick/bank/stream functions bit-for-bit in `libsnd_check.rs`; `lib-snd` `ported` down to **101**, total `ported` down to **790**).
+- 2026-12-01 irregulur/neon: added and claimed X3b (split of X3: final 16 non-`SpeechLib` `ported` `lib-snd` handle/PT/MT/PCM functions to check bit-for-bit).
