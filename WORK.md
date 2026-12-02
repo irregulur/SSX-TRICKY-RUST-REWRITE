@@ -95,6 +95,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3a | Split of X3: 18 `ported` (unchecked) `lib-snd` timer, radix-sort, tick/lock, `SndBank_*`, `SND_PlayBankSound` & `SndStream_*` functions (`Timer_WaitTicks` 0x2cfbb0, `Sort_Radix16` 0x2cfc00, `SND_{RunTicks,Tick,Lock,Unlock}` 0x2d05a0..0x2d0938, `SndBank_{Register,Unregister,GetResidentSize,Relocate,IsPlaying}` 0x2d0f98..0x2d14d0, `SND_PlayBankSound` 0x2d1718, `SndStream_{OnDataChunk,Queue,GetStatus,SetVolume,FadeVolume,SetPitch}` 0x2d1e88..0x2d2f10) ported 1:1 in EE memory and checked bit-for-bit in the runner | any | F4 | irregulur/neon (2026-12-01) | Split of X3 (`lib-snd` `ported` 119 -> 101; total `ported` 808 -> 790) |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2156,3 +2157,4 @@ matches the original.
 - 2026-12-01 irregulur/neon: added and claimed G10z9 (split of G10: final 20 `lib-snd` DTS VU0-macro DSP kernels, clearing `SLUS_203.26` `not started` to **0**).
 - 2026-12-01 irregulur/neon: G10z9 done (ported and runner-checked final 20 `lib-snd` DTS VU0-macro DSP kernels + full zero-stub E2E DTS 5.1/Quad encode in `libsnd_dts_dsp.rs`; **0 `not started` functions remain in `SLUS_203.26`**!).
 - 2026-12-01 irregulur/lynx: G20c3i done (no late jump; `Boarder_TakeOff` out of the jump state jumps and spins; a ride off an edge starts a chain); fixed a fact in scoring.md.
+- 2026-12-01 irregulur/neon: added and claimed X3a (split of X3: 18 `ported` `lib-snd` timer/sort/tick/bank/stream functions to check bit-for-bit).
