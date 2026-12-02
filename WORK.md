@@ -95,6 +95,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3c | Split of X3: final 85 `ported` `lib-snd` (`SpeechLib_*`) functions (`0x2bb018..0x2bebb0`): verify all 6 existing `tests/speech{lib,pick,play,rows,start,sys}.rs` suites against `SLUS_203.26` (81 already directly fuzzed), add direct bit-for-bit runner tests for the remaining 4 (`SpeechLib_ClearBankTable` 0x2bb078, `SpeechLib_BankTableBytes` 0x2bb090, `SpeechLib_FindEventBank` 0x2bb650, `SpeechLib_GetTime` 0x2bebb0), and promote all 85 to `checked` — bringing `lib-snd` to 0 `ported` & 0 `not started` (100% `checked`) | any | F4 | irregulur/neon (2026-12-01) | Split of X3 |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2162,3 +2163,4 @@ matches the original.
 - 2026-12-01 irregulur/neon: X3a done (checked 18 `lib-snd` timer/sort/tick/bank/stream functions bit-for-bit in `libsnd_check.rs`; `lib-snd` `ported` down to **101**, total `ported` down to **790**).
 - 2026-12-01 irregulur/neon: added and claimed X3b (split of X3: final 16 non-`SpeechLib` `ported` `lib-snd` handle/PT/MT/PCM functions to check bit-for-bit).
 - 2026-12-01 irregulur/neon: X3b done (checked final 16 non-`SpeechLib` `lib-snd` functions bit-for-bit in `libsnd_check2.rs`; `lib-snd` `ported` down to **85** = `SpeechLib` only, total `ported` down to **774**).
+- 2026-12-01 irregulur/neon: added and claimed X3c (split of X3: final 85 `ported` `lib-snd` `SpeechLib_*` functions to verify/test bit-for-bit, clearing `lib-snd` to 100% `checked`).
