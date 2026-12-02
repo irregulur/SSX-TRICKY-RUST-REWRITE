@@ -2592,3 +2592,29 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   decrements `this+0x20`.
 - Checked bit-for-bit across all 16 functions in `tests/audio_stream_tail.rs` (`audio` `ported` 142 -> **126**,
   total `ported` 652 -> **636**, total `checked` 5,578 -> **5,594**).
+
+## `audio` `cMonitor`, `PathX_*`, `PathDriver_*` & `StreamSlot_*` (row X3f, `audio_pathx_check.rs`, checked: `tests/audio_pathx_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **`cMonitor::{cMonitor,~cMonitor}` (`0x222b10`, `0x222ba0`)**: constructs/destructs base `cSndPlayOpts`
+  (`0x226848`/`0x226cc0`), installs vtable `0x0039_fe68` at `+4`, constructs 48 `0x2c`-byte entries at
+  `+0x90..+0x8d0` forward via `0x222998` (and destroys them in reverse via `0x2229b0`), registers/unregisters
+  tick callback `0x0022_2ae0` via `0x2d0968`/`0x2d09a0`, and updates global `0x0034_3128`.
+- **PathX driver lifecycle & helpers (`PathX_Init` `0x223648`, `PathX_StopDriver` `0x223710`, `PathX_TimeMs`
+  `0x223158`, `PathDriver_GetTrackBytes` `0x2231a8`, `PathX_OpenSong` `0x2231d8`, `PathX_FreeTrack` `0x223450`,
+  `PathX_GetPositionMs` `0x2235a0`, `PathX_SetTrackPrebuffer` `0x223a90`)**: 24 `0x3c`-byte slots live at
+  `0x0034_3158`; `Init` clears all 24 slots, stores driver globals `0x34313c..0x343144`, registers `0x223128`
+  timer (`5`, `0x64`), and records `libs/pathxSND.c` (`0x39fef0`) / line `0x17d`. `OpenSong` copies 24-byte
+  opts (or initializes defaults via `0x2d4a60`), walks backward from NUL stripping `'.'` until `'\\'`/`'/'`/`':'`
+  or buffer start and formats `p + 1` via `sprintf(base+0x17, "%-8s", ...)` (preserving the original's `+1`
+  even when no path separator exists), then opens stream (`a3 > 0`, `0x2d2888`) or bank (`a3 <= 0`, `base+0x16=1`,
+  `0x222fe8`). `TimeMs` computes `((ticks as f32) / (gTimerFreq as f32)) * 1000.0` truncated to `i32`.
+- **`StreamSlot_*` (`IsDone` `0x2234e0`, `GetPosition` `0x223780`, `Play` `0x223950`, `Fade` `0x223ac0`,
+  `SetVolume` `0x223b70`, `SetPitch` `0x223b78`, `Stop` `0x223c40`)**: dispatch between bank-voice mode
+  (`base+0x16 != 0`: `0x2d1570`/`0x2d1718`/`0x2d3358`/`0x2d3048`/`0x2d31b8`/`0x2d3260`) and stream mode
+  (`base+0x16 == 0`: `0x2d2b08`/`0x2d2c10`/`0x2d2948`/`0x2d2968`/`0x2d2e50`/`0x2d2f10`), with bank
+  `GetPosition` converting `u32` samples to `f32` via MIPS half-shift-doubling when bit 31 is set and
+  converting `pos * 10` ms.
+- Checked bit-for-bit across all 17 functions in `tests/audio_pathx_tail.rs` (`audio` `ported` 126 -> **109**,
+  total `ported` 636 -> **619**, total `checked` 5,594 -> **5,611**).
