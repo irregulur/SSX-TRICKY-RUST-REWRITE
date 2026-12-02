@@ -2564,3 +2564,31 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `WorldEmitter_{UpdateAll,StopAll}`), and `tests/chantload.rs` (`Audio_LoadChantBanks`).
 - Checked bit-for-bit across all 37 `audio` functions (`audio` `ported` 179 -> **142**, total `ported` 689 ->
   **652**, total `checked` 5,541 -> **5,578**).
+
+## `audio` `Stream_*`, `cStreamSys`, `SndSys_OpenStream`, `StreamSys_*` & `SndHandle_IsDone` (row X3e, `audio_stream_check.rs`, checked: `tests/audio_stream_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Stream lifecycle & controls (`Stream_Delete` `0x229268`, `Stream_SetPan` `0x229348`, `Stream_SetVolume`
+  `0x229398`, `Stream_SetPitch` `0x2293a0`, `Stream_Stop` `0x229868`)**: `Delete` closes `this+4` via
+  `0x2d28a8` and frees `this+0` via `0x14a040` when `this+0 != 0`, frees `this+0x70` via `0x2ccfc0` when
+  non-null, and frees `this` via `0x114f80` when `delete_flags & 1 != 0`. `SetPan` (`0x2d2eb8`) and
+  `SetPitch` (`0x2d2f10`) wrap `SND_Lock`/`SND_Unlock`; `SetVolume` stores `u8` at `this+8`; `Stop`
+  tail-calls `0x2d2968(this+4)`.
+- **Stream state & timing queries (`Stream_GetTimeLeftMs` `0x229578`, `Stream_HasReached` `0x2295c0`,
+  `Stream_IsPlaying` `0x229628`, `Stream_GetPlayTime` `0x2296c0`, `Stream_GetState` `0x229870`,
+  `SndHandle_IsDone` `0x22a0c8`)**: `GetTimeLeftMs`/`IsPlaying`/`GetPlayTime` query `0x2294d8(this, &info, 0)`
+  and treat `info[0] == 2` as playing (`GetTimeLeftMs` returns `info[2] as i32 as f32`, `GetPlayTime` returns
+  `(info[1] + info[2]) as i32 as f32`). `HasReached`/`GetState` query `0x229490`; `HasReached` returns
+  `info[2] >= ms`. `SndHandle_IsDone` locks, calls `SndHandle_GetState` (`0x2d2c10`), unlocks, and returns
+  `1` if `info[0] == 3 || ret < 0`.
+- **`cStreamSys` & `SndSys_OpenStream` (`cStreamSys::~cStreamSys` `0x229948`, `SndSys_OpenStream` `0x229ae8`,
+  `StreamSys_SetFile` `0x229d18`, `StreamSys_StopStream` `0x229fa0`, `StreamSys_GetSlotHandle` `0x22a278`)**:
+  `~cStreamSys` writes vtable `0x003a_0598` at `+4`, deletes each non-null slot in `this+0xa50[0..this+0xa4c]`
+  with `Stream_Delete(slot, 3)`, frees `this+0xa50` via `0x14a040`, and tail-calls `0x222100`. `OpenStream`
+  pushes stack depth `this+0x20`, copies 24 bytes from `this+8..0x20` into `arr24[depth]`, sign-extends its
+  first byte into `arr3c[depth]`, zeroes the 8-byte slot at `this+0x44 + depth*8`, initializes `arr74[depth]`
+  to `[100, 0, 90, 50]` and `arr7c[depth] = 1` / `arr40[depth] = a2`, calls `0x2299f8(this, a1, a3, t0)`, and
+  decrements `this+0x20`.
+- Checked bit-for-bit across all 16 functions in `tests/audio_stream_tail.rs` (`audio` `ported` 142 -> **126**,
+  total `ported` 652 -> **636**, total `checked` 5,578 -> **5,594**).

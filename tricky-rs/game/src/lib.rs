@@ -293,3 +293,4 @@ pub mod libsnd_dts_dsp;
 pub mod libsnd_check;
 pub mod libsnd_check2;
 pub mod audio_ini_check;
+pub mod audio_stream_check;
