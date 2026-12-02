@@ -2462,3 +2462,29 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
 - Checked bit-for-bit across all 20 individual kernels AND full zero-stub end-to-end multi-frame
   `Dts_EncodeFrame` (Quad & 5.1, all 3 window lengths `224`/`352`/`480`) in `tests/libsnd_dts_dsp_tail.rs` —
   clearing `lib-snd` and the ENTIRE `SLUS_203.26` binary to **0 `not started` functions**!
+
+## `lib-snd` checked core timer, radix sort, tick/lock, bank & stream functions (row X3a, `libsnd_check.rs`, checked: `tests/libsnd_check_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Timer, radix sort & tick engine (`Timer_WaitTicks` `0x2cfbb0`, `Sort_Radix16` `0x2cfc00`, `SND_RunTicks`
+  `0x2d05a0`, `SND_Tick` `0x2d0698`, `SND_{Lock,Unlock}` `0x2d0908`/`0x2d0938`)**: `Sort_Radix16` performs a
+  2-pass **descending** 16-bit radix sort on the low 16 bits of each `u32` (bucket 255 down to 0). `SND_RunTicks`
+  resets `gSnd+0x1e4`/`+0x2ac` on rate change, increments deferred ticks at `gSnd+0x2b2` while locked
+  (`gSnd+0x1db`), and catches up `*(gSnd+0x1e8)` while `tick_count <= (calls * 100) / hz`. `SND_Tick` runs
+  `SND_NoOpHook`, `gSnd+0x1dc` tick callbacks, and per-voice pitch/volume LFO wrap, fade clamping (stopping at
+  `< 0`), and envelope segment advancement (`dur < 0 -> 0x7fffffff`, stop past final segment).
+- **Sound banks (`SndBank_{Register,Unregister,GetResidentSize,Relocate,IsPlaying}` `0x2d0f98..0x2d14d0`,
+  `SND_PlayBankSound` `0x2d1718`)**: `Register` writes `SndBank_Unregister` to `gSnd+0x230`, allocates SPU2
+  (`0x100`, `+0x40` pad) and RAM (`8`, `+0x30` pad) regions, uploads in `0x1000`-byte chunks polling
+  `SND_IsUploadDone`, runs `SndBank_FixLayerAddrs`, and returns `7` (resident samples) / `8` (empty) / `-6` (OOM).
+  `Unregister(-1)` recursively unregisters all `gSnd+0x24` slots; per-bank unregister stops matching voices,
+  drains PT layer callbacks (`kind = 2`), and frees SPU2/RAM allocations.
+- **Stream chunking & control (`SndStream_{OnDataChunk,Queue,GetStatus,SetVolume,FadeVolume,SetPitch}`
+  `0x2d1e88..0x2d2f10`)**: `OnDataChunk` trims `0x1e1` samples on the first `0x480`-multiple MicroTalk (`0xf`)
+  packet, tags `ch0[-4] = chunk` and `chunk[0] = req_id`, and packs `(is_cont << 31) | samples` for
+  `SndStreamVoice_QueuePacket`. `Queue` handles file (`mode 0`), handle (`mode 1`), and raw (`mode != 0,1`)
+  requests with `'SCEl'` end-tag and negative-wrap sequence reset (`+0x100`). `GetStatus` converts queued
+  samples (`* 1000 / rate`) with clamped (`0x3d0900`) buffered-byte fallback.
+- Checked bit-for-bit across all 18 functions in `tests/libsnd_check_tail.rs` (reducing `lib-snd` `ported`
+  from 119 to **101**, total `ported` from 808 to **790**).
