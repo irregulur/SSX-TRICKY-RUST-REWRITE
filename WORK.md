@@ -96,6 +96,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3e | Split of X3: 16 `ported` `audio` `Stream_*` / `cStreamSys` / `SndSys_OpenStream` / `StreamSys_*` / `SndHandle_IsDone` functions (`0x229268..0x22a278`) ported 1:1 in `audio_stream_check.rs` and checked bit-for-bit in `tests/audio_stream_tail.rs` | any | F4 | irregulur/neon (2026-12-01) | Split of X3 |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2170,3 +2171,4 @@ matches the original.
 - 2026-12-01 irregulur/neon: X3c done (verified all 85 `SpeechLib_*` functions bit-for-bit across `tests/speech{lib,pick,play,rows,start,sys}.rs` + `tests/libsnd_speech_tail.rs`; **`lib-snd` is now 100% `checked`**, total `ported` down to **689**).
 - 2026-12-01 irregulur/neon: added and claimed X3d (split of X3: 37 `ported` `audio` functions — all 18 `IniReader_*`, 3 `SpeechLib_Clear*`, `Shape_PaletteFormatIndex`, plus 15 verified in `sfxcalc`/`crowdbox`/`crowdreq`/`crowdcfg`/`worldemitter`/`chantload`).
 - 2026-12-01 irregulur/neon: X3d done (checked 37 `audio` functions bit-for-bit in `audio_ini_check.rs` + 6 verified existing suites; `audio` `ported` down to **142**, total `ported` down to **652**).
+- 2026-12-01 irregulur/neon: added and claimed X3e (split of X3: 16 `ported` `audio` `Stream_*`/`cStreamSys`/`SndSys_OpenStream`/`StreamSys_*`/`SndHandle_IsDone` functions `0x229268..0x22a278` to check bit-for-bit).
