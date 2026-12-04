@@ -265,7 +265,8 @@ the game's six volume curves; running into fences, signs, flags and the like kno
 (louder the faster you hit it, quieter further from the camera); and the fireworks bang when their trigger is
 touched. With these files the stand-in `crowd.wav` stays quiet.
 
-**The course's own music in the intro.** With `audio/course/<track>/seg_00..16.wav` (each course's
+**The course's own music in the intro.** Read from your disc with `TRICKY_DISC` (row X6c), or with
+`audio/course/<track>/seg_00..16.wav` (each course's
 `DATA/AUDIO/<COURSE>.BIG`, decoded by `tools/bnk/levelaudio.py`) the flyover plays the course theme as the game
 strings it together (A1, another A, two B, then C parts), the closing part when the intro ends or is skipped, and
 the race song is held back until GO.

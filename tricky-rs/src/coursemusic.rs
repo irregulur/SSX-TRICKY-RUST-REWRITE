@@ -7,7 +7,10 @@
 //! the intro ends (or is skipped) the `end` segment plays; GO cuts it off and the race song,
 //! held back until then, starts.
 //!
-//! Files: `audio/course/<track>/seg_00.wav` .. `seg_16.wav` (tools/bnk/levelaudio.py).
+//! Files: from the player's disc (TRICKY_DISC, row X6c): DATA/CONFIG/INTROMUS.INF's `SONG` for the course
+//! (`tricky_data::audiocfg::intro_song`), its BIG's entries in directory order, each an EA `SCHl` stream
+//! (`tricky_data::pfsong::decode_stream`); or `audio/course/<track>/seg_00.wav` .. `seg_16.wav`
+//! (tools/bnk/levelaudio.py) when they are there.
 
 use crate::rider::RaceState;
 use crate::{ui, LevelList, Mode, RaceRes};
@@ -19,6 +22,22 @@ pub struct CourseMusic {
     /// the current course has its music and it is the intro or countdown
     pub holding: bool,
     dir: std::path::PathBuf,
+    /// the course's segments read from the disc, as wavs: (track, segments)
+    disc: Option<(String, Option<std::sync::Arc<Vec<Vec<u8>>>>)>,
+}
+
+/// The course's intro music from the disc (row X6c): `Music_StartCourseSong` 0x214e60's file from INTROMUS.INF for
+/// the course's archive name, and its BIG's 17 streams by index (0..3 A1..A4, 4..7 B1..B4, 8..15 C1..C8, 16 end),
+/// each decoded to a wav.
+pub fn disc_segments(disc: &str, track: &str) -> Option<Vec<Vec<u8>>> {
+    let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(disc).ok()?);
+    let inf = files.load("data/config/intromus.inf").ok().flatten()?;
+    let path = tricky_data::audiocfg::intro_song(&inf, tricky_data::aip::big_name(track)?.as_bytes())?;
+    let big = files.load(&String::from_utf8_lossy(&path)).ok().flatten()?;
+    let segs: Vec<Vec<u8>> = tricky_data::big::entries(&big).iter()
+        .map(|e| tricky_data::pfsong::decode_stream(&big, e.offset as usize).map(|(rate, ch, pcm)| tricky_data::bnk::encode_wav(&pcm, rate, ch as u8)))
+        .collect::<Option<_>>()?;
+    (segs.len() == 17).then_some(segs)
 }
 
 #[derive(Component, PartialEq)]
@@ -65,7 +84,14 @@ pub fn course_music(
     if cm.dir.as_os_str().is_empty() { cm.dir = sounds.dir.join("course"); }
     let track = list.dirs.get(list.current).and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let dir = cm.dir.join(&track);
-    let have = dir.join("seg_16.wav").is_file();
+    let exported = dir.join("seg_16.wav").is_file();
+    if !exported && cm.disc.as_ref().is_none_or(|d| d.0 != track) {
+        let segs = std::env::var("TRICKY_DISC").ok().and_then(|p| disc_segments(&p, &track));
+        if segs.is_some() { println!("course music: {track} from the disc"); }
+        cm.disc = Some((track.clone(), segs.map(std::sync::Arc::new)));
+    }
+    let from_disc = if exported { None } else { cm.disc.as_ref().and_then(|d| d.1.clone()) };
+    let have = exported || from_disc.is_some();
     let r = &race.0;
     let playing = *mode == Mode::Ride && matches!(game.screen, ui::Screen::Playing | ui::Screen::Paused);
     let now = (list.current, r.intro, r.state, game.screen);
@@ -80,7 +106,7 @@ pub fn course_music(
     if !have || !playing || r.state != RaceState::Countdown { return; }
     let vol = if sounds.music { 0.4 } else { 0.0 };
     for mut s in &mut sinks { s.set_volume(Volume::Linear(vol)); }
-    let load = |i: usize| std::fs::read(dir.join(format!("seg_{i:02}.wav"))).ok();
+    let load = |i: usize| match &from_disc { Some(s) => s.get(i).cloned(), None => std::fs::read(dir.join(format!("seg_{i:02}.wav"))).ok() };
     // the sound system's own random is `Rand_Fx` (cBXAudio::vf3 0x21e6c0 tail-calls it); `Music_StartCourseSong`
     // 0x214e60 turns a draw into a segment as `(r & 0x7fff) * n / 0x7fff`, so n + 1 values and the top one is rare
     let pick = |n: u32| tricky_game::fxrand::segment_pick(tricky_game::rand::rand_fx(), n) as usize;
@@ -115,6 +141,25 @@ pub fn course_music(
             let h = assets.add(AudioSource { bytes: bytes.into() });
             commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), ..default() }, CoursePart::End));
             println!("course music: end");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Row X6c: the segments read from the disc are `tools/bnk/levelaudio.py`'s export of the course's BIG
+    /// (TRICKY_DISC and TRICKY_COURSE_EXPORT = its output folder for GARI.BIG; skipped without them).
+    #[test]
+    fn disc_segments_match_the_levelaudio_export() {
+        let (Ok(disc), Ok(export)) = (std::env::var("TRICKY_DISC"), std::env::var("TRICKY_COURSE_EXPORT")) else { return };
+        let export = std::path::PathBuf::from(export);
+        let segs = super::disc_segments(&disc, "gari").expect("GARI.BIG from the disc");
+        let doc: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(export.join("levelaudio.json")).unwrap()).unwrap();
+        let entries = doc["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), segs.len());
+        for (e, ours) in entries.iter().zip(&segs) {
+            let want = std::fs::read(export.join(e["file"].as_str().unwrap())).unwrap();
+            assert!(&want == ours, "{} differs", e["name"]);
         }
     }
 }

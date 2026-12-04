@@ -310,7 +310,8 @@ impl Layer {
     }
 }
 
-fn encode_wav(samples: &[i16], rate: u32, channels: u8) -> Vec<u8> {
+/// 16-bit PCM samples (interleaved) as a RIFF WAV.
+pub fn encode_wav(samples: &[i16], rate: u32, channels: u8) -> Vec<u8> {
     let ch = channels as u16;
     let data = (samples.len() * 2) as u32;
     let mut w = Vec::with_capacity(44 + data as usize);
