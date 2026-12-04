@@ -452,13 +452,54 @@ impl BoardSounds {
     pub fn level(&self, name: &str) -> f32 { self.meta.get(name).map_or(1.0, |m| m.2 / 127.0) }
 }
 
+/// The rider's sound banks and snow programs as they are on the player's disc (row X6a), in the form
+/// `tools/bnk/bnk2wav.py` exported them to `audio/bnk/`: for every program of the course's BANKS.INF `MAIN`
+/// (slot 0, `zbxsfx.bnk`, "sfx") and `BOARD` (slot 1, `zboard.bnk`, "board") banks (`Audio_LoadInGameConfig`
+/// 0x211098, `tricky_data::audiocfg::ingame_banks`), its first layer's sample cut after the loop end
+/// (`<prefix>_<program>`), the loop alone (`<prefix>_<program>_loop`), and its root note, bend range, volume and
+/// detune; and `DATA/CONFIG/SNOW.INF`'s text.
+pub struct DiscSounds { pub wavs: Vec<(String, Vec<u8>)>, pub meta: HashMap<String, (f32, f32, f32, f32)>, pub snow_inf: String }
+
+pub fn disc_sounds(disc: &str, course_key: &[u8]) -> Option<DiscSounds> {
+    let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(disc).ok()?);
+    files.mount_game_archives().ok()?;
+    let inf = files.load("data/config/banks.inf").ok().flatten()?;
+    let cfg = tricky_data::audiocfg::ingame_banks(&inf, course_key);
+    let mut out = DiscSounds { wavs: Vec::new(), meta: HashMap::new(), snow_inf: String::new() };
+    for (slot, prefix) in [(0u32, "sfx"), (1, "board")] {
+        // the slot's last load wins, as `BankManager_LoadIfChanged` 0x20a460 leaves it
+        let load = cfg.loads.iter().rfind(|l| l.slot == slot)?;
+        let raw = files.load(&String::from_utf8_lossy(&load.path)).ok().flatten()?;
+        let bank = tricky_data::bnk::parse(&raw)?;
+        for (i, prog) in &bank.programs {
+            let Some(l) = prog.layers.first() else { continue };
+            out.wavs.push((format!("{prefix}_{i}"), l.wav()));
+            if let Some(w) = l.loop_wav() { out.wavs.push((format!("{prefix}_{i}_loop"), w)); }
+            out.meta.insert(format!("{prefix}_{i}"), (l.root as f32, l.bend_range as f32, l.vol as f32, l.detune as f32));
+        }
+    }
+    out.snow_inf = String::from_utf8_lossy(&files.load("data/config/snow.inf").ok().flatten()?).into_owned();
+    Some(out)
+}
+
 pub fn setup_board_sound(mut commands: Commands, level: Res<LevelRes>, mut assets: ResMut<Assets<AudioSource>>) {
     commands.insert_resource(RiderLoops::default());
     let audio_of = |p: &std::path::Path| p.parent().and_then(|p| p.parent()).map(|p| p.join("audio"));
     let given = std::path::absolute(&level.0.dir).unwrap_or(level.0.dir.clone());
     let real = std::fs::canonicalize(&level.0.dir).unwrap_or(given.clone());
     let Some(dir) = [audio_of(&given), audio_of(&real)].into_iter().flatten().find(|d| d.join("bnk").is_dir()) else {
-        commands.insert_resource(BoardSounds::default());
+        // no export: the banks from the player's disc (row X6a)
+        let mut s = BoardSounds::default();
+        let track = level.0.dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let key = tricky_data::aip::big_name(&track).unwrap_or("gari").to_ascii_uppercase();
+        if let Some(d) = std::env::var("TRICKY_DISC").ok().and_then(|p| disc_sounds(&p, key.as_bytes())) {
+            for (name, bytes) in d.wavs { s.files.insert(name, assets.add(AudioSource { bytes: bytes.into() })); }
+            s.meta = d.meta;
+            s.programs = Programs::parse(&d.snow_inf);
+            s.on = s.files.contains_key("board_4") && s.programs.0.iter().any(|m| !m.is_empty());
+            println!("board sounds: {} samples, {} snow programs from the disc{}", s.files.len(), s.programs.0.iter().map(Vec::len).sum::<usize>(), if s.on { "" } else { " (not used)" });
+        }
+        commands.insert_resource(s);
         return;
     };
     let mut s = BoardSounds::default();
@@ -574,6 +615,37 @@ pub fn board_sound(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Row X6a: the banks read from the disc are what `tools/bnk/bnk2wav.py` exported (TRICKY_DISC and
+    /// TRICKY_BNK_EXPORT = an `audio` folder with `bnk/` and `snow.inf`; skipped without them).
+    #[test]
+    fn disc_sounds_match_the_bnk2wav_export() {
+        let (Ok(disc), Ok(export)) = (std::env::var("TRICKY_DISC"), std::env::var("TRICKY_BNK_EXPORT")) else { return };
+        let export = std::path::PathBuf::from(export);
+        let d = disc_sounds(&disc, b"GARI").expect("banks from the disc");
+        let wavs: HashMap<_, _> = d.wavs.into_iter().collect();
+        let mut n = 0;
+        for e in std::fs::read_dir(export.join("bnk")).unwrap().flatten() {
+            let p = e.path();
+            let stem = p.file_stem().unwrap().to_string_lossy().to_string();
+            // the export's extra layers and premixes are not used by the app
+            if p.extension().is_none_or(|x| x != "wav") || stem.ends_with("_mix") || stem.contains("_l") && !stem.ends_with("_loop") { continue; }
+            let want = std::fs::read(&p).unwrap();
+            assert!(wavs.get(&stem) == Some(&want), "{stem} differs from the export");
+            n += 1;
+        }
+        assert!(n > 100, "only {n} samples compared");
+        for prefix in ["board", "sfx"] {
+            let text = std::fs::read_to_string(export.join("bnk").join(format!("{prefix}.json"))).unwrap();
+            let v: HashMap<String, serde_json::Value> = serde_json::from_str(&text).unwrap();
+            for (k, m) in v {
+                let g = |n: &str| m[n].as_f64().unwrap() as f32;
+                assert_eq!(d.meta[&format!("{prefix}_{k}")], (g("root"), g("bend"), g("vol"), g("detune")), "{prefix}_{k}");
+            }
+        }
+        assert_eq!(d.snow_inf.replace("\r", ""), std::fs::read_to_string(export.join("snow.inf")).unwrap().replace("\r", ""));
+    }
+
     #[test]
     fn snow_inf() {
         let text = "[PACK]\n[ICE]\n    [GLIDE]\n        Load Dig\n        Map 127\n        AssignVol\n        Load 64\n        AssignBend\n[POWDER]\n    [GLIDE]\n        Load Slip\n        Bound 0, 10\n        AssignVol\n";

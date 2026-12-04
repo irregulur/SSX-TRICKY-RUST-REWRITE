@@ -409,7 +409,8 @@ and constant found so far, one file per system, with the function addresses. Don
   in-air loops over big air and its own Tricky phrase.
 - **Pickups as in the game:** the multiplier gems spin and stay where they are when you go through them (the
   game never removes them), as do the speed and trick boost pads.
-- **The game's own board sounds:** with `audio/bnk/` (the original zboard and zbxsfx banks exported by
+- **The game's own board sounds:** read from your disc with `TRICKY_DISC` (the course's BANKS.INF `MAIN` and
+  `BOARD` banks and DATA/CONFIG/SNOW.INF, row X6a), or with `audio/bnk/` (the original zboard and zbxsfx banks exported by
   `tools/bnk/bnk2wav.py BANK.bnk audio/bnk board|sfx`: each program's sample, its loop, and its root note, bend
   range and volume, which set the pitch as the game's sound driver does) and `audio/snow.inf` (DATA/CONFIG/SNOW.INF) next to the levels, the board
   plays the original glide, carve and scrape loops for each surface (packed snow, powder, ice, rock, metal, wood,
