@@ -354,7 +354,7 @@ impl WorldSounds {
     /// when hit (`Sfx_InstanceCollision` 0x216c50 reads `*(inst+0xf4)` word 0), each shape an emitter (word 0 its
     /// form, 1 the sound id, 2..4 its offset from the instance, then for a sphere 5 the radius and 6 the curve).
     /// A "bank" id plays the course's `BANK` (BANKS.INF, slot 2) program: its premix or its first layer.
-    /// Gap: the level scripts' SoundPlay (op 8) need the course's scripts from the disc (row E9b2).
+    /// Gap (row X6f): the level scripts' SoundPlay (op 8, the fireworks) are not taken from the disc yet.
     fn load_level_disc(&mut self, dir: &std::path::Path) {
         let Some(path) = self.disc.as_ref().map(|d| d.path.clone()) else { return };
         let track = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();

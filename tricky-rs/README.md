@@ -264,7 +264,7 @@ cats, birds, rivers, cowbells and chants placed on the course's objects fade in 
 the game's six volume curves; running into fences, signs, flags and the like knocks with that object's own sound
 (louder the faster you hit it, quieter further from the camera); and the fireworks bang when their trigger is
 touched. With these files the stand-in `crowd.wav` stays quiet. Without them they are read from your disc with
-`TRICKY_DISC` (row X6d), all but the fireworks (they come from the level scripts, row E9b2); the crowds then come
+`TRICKY_DISC` (row X6d), all but the fireworks (the level scripts' SoundPlay, row X6f); the crowds then come
 from the game's crowd boxes alone.
 
 **The course's own music in the intro.** Read from your disc with `TRICKY_DISC` (row X6c), or with
