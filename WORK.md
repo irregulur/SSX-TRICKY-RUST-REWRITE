@@ -103,7 +103,7 @@ matches the original.
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
 | X6f | `worldsound.rs`'s script sounds (SoundPlay, op 8, `Sfx_ScriptSoundPlay` 0x2165c8: the fireworks) from the disc: the course's scripts' op-8 programs on the course `BANK`, as the disc path of X6d takes emitters and knocks (`WorldSounds::load_level_disc`) | any | | | Gap of X6d |
-| X6e | `sound.rs`'s by-ear effects (`audio/<name>.wav`, STANDIN) and menu sounds on the game's banks and calls (`cBXAudio::PlayFESound` 0x20eaf0, the `Sfx_*` events) from the disc | any | X6a | irregulur/lynx (2026-12-04) | Of X6 |
+| X6g | `sound.rs`'s last by-ear shots (`glass`, `levelup`, `go`, the ride/air/grind/slide/crowd loops used without the board sounds): find the game's calls for them (the prop shatter, the boost tier change) and play those programs | any | X6e | | Gap of X6e |
 | X7 | The app's test `spray::tests::board_effects_step_and_draw_through_vu1_program6_and_rand_fx` (`tricky-rs/src/spray.rs` ~1011) fails about one run in six: it compares the global `Rand_Fx` stream across two runs while other tests in the same process draw from it in parallel; give it its own stream or a lock | any | | | Found 2026-12-01 (irregulur/lynx, G11g) |
 
 ## P5 Later
@@ -119,6 +119,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| X6e | `sound.rs`'s by-ear effects (`audio/<name>.wav`, STANDIN) and menu sounds on the game's banks and calls (`cBXAudio::PlayFESound` 0x20eaf0, the `Sfx_*` events) from the disc. Countdown (`Audio_PlayCountdownBeep` 0x216930, zbxsfx 0x4e) and menu click (`Sfx_PlayMenuSelect` 0x2138f0, 0x70) on the game's programs via `sound::game_sfx`; the board, world, music and speech already from the disc (X6a–X6d) | P4 | irregulur/lynx | 2026-12-04 | 1f17bd5 |
 | X6d | The courses' world sounds from the disc: `worldsound.rs` takes its banks from `DATA/AUDIO/AUDIO.BIG` and its emitters from the course's own files instead of `audio/world/` and `levelaudio.json` (`tools/bnk/levelaudio.py`, `worldsounds.py`). `WorldSounds::load_disc` / `load_level_disc`; `SoundId_ToBankProgram` 0x22d8a8 ported + runner-checked (`game/tests/soundid_bank.rs`); test `disc_wavs_match_the_world_export`: 277 wavs byte-identical. 16 ambient banks the game names are not on the disc | P4 | irregulur/lynx | 2026-12-04 | 5d0345e |
 | X6c | The courses' intro music from the disc: `coursemusic.rs` reads `DATA/AUDIO/<COURSE>.BIG`'s 17 segments in memory instead of `audio/course/` (`tools/bnk/levelaudio.py`). `coursemusic::disc_segments`; test `disc_segments_match_the_levelaudio_export` (TRICKY_COURSE_EXPORT): GARI.BIG's 17 segments byte-identical to the export | P4 | irregulur/lynx | 2026-12-04 | 0c139b1 |
 | X6b | The race songs from the disc: `pathmusic.rs` reads the Pathfinder songs (`DATA/AUDIO/MUSIC.BIG`: `.mpf` graphs and their audio) in memory instead of `audio/pf/` (`tools/music/musicbig.py`). `tricky_data::pfsong` (graph + SCHl EA-XA segments) and `music::song_params`; test `song_matches_the_mus2wav_export`: bassinvader's graph and all 445 segments sample-identical to mus2wav.py (the export's ogg was lossy) | P4 | irregulur/lynx | 2026-12-04 | 838afd4 |
@@ -2198,3 +2199,5 @@ matches the original.
 - 2026-12-04 irregulur/lynx: X6c done (0c139b1); claimed X6d.
 
 - 2026-12-04 irregulur/lynx: X6d done (5d0345e); added X6f (gap of X6d); claimed X6e.
+
+- 2026-12-04 irregulur/lynx: X6e done (1f17bd5); added X6g (gap of X6e).
