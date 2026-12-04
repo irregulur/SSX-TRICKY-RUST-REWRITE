@@ -115,3 +115,42 @@ pub fn course_songs(map: &[u8], table: &MusicTable, course: &[u8]) -> (u32, u32)
     }
     (mask, count)
 }
+
+/// A song's settings in MUSIC.INF for the app's player (row X6b): its files and the levels and tempo the player's
+/// fallback walk and air loops use, with `SongInstance_Init` 0x223d60's defaults (BPM 120, PhraseAlign 16, PathLevel
+/// and AsyncLevel 100); every LOOPDATA in order. STANDIN: our reading of the section (the game's own is
+/// `tricky_game::musichost`'s, run when the song starts), for the app's list of songs.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct SongParams {
+    pub path_data: Vec<u8>,
+    pub mus_data: Vec<u8>,
+    pub loop_data: Vec<Vec<u8>>,
+    pub bpm: f32,
+    pub phrase_align: i32,
+    pub path_level: i32,
+    pub async_level: i32,
+}
+
+/// Every song section of MUSIC.INF (all but `[GLOBAL]`), in order.
+pub fn song_params(bytes: &[u8]) -> Vec<SongParams> {
+    let mut out = Vec::new();
+    let mut r = IniReader::new(bytes);
+    while let Some(name) = r.next_section() {
+        if eq_ignore_case(&name, b"GLOBAL") {
+            continue;
+        }
+        let mut s = SongParams { bpm: 120.0, phrase_align: 16, path_level: 100, async_level: 100, ..Default::default() };
+        while !r.at_section_end() {
+            r.read_token();
+            if let Some(v) = r.read_string(b"PATHDATA") { s.path_data = v; }
+            else if let Some(v) = r.read_string(b"MUSDATA") { s.mus_data = v; }
+            else if let Some(v) = r.read_string(b"LOOPDATA") { s.loop_data.push(v); }
+            else if let Some(v) = r.read_float(b"BPM") { s.bpm = v.unwrap_or(s.bpm); }
+            else if let Some(v) = r.read_int(b"PhraseAlign") { s.phrase_align = v.unwrap_or(s.phrase_align); }
+            else if let Some(v) = r.read_int(b"PathLevel") { s.path_level = v.unwrap_or(s.path_level); }
+            else if let Some(v) = r.read_int(b"AsyncLevel") { s.async_level = v.unwrap_or(s.async_level); }
+        }
+        out.push(s);
+    }
+    out
+}

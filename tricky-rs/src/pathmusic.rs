@@ -15,7 +15,8 @@
 //! takes the song down.
 //!
 //! Data: `audio/pf/<song>/{song.ogg, graph.json, loops/}` and `audio/pf/songs.json`, made by
-//! tools/music/musicbig.py + pack.py. Without them the plain songs in `sound.rs` play.
+//! tools/music/musicbig.py + pack.py; without them, the songs on the player's disc (TRICKY_DISC, row X6b: MUSIC.INF,
+//! the `.mpf`/`.mus`/loop banks of MUSIC.BIG, read in memory). Without either the plain songs in `sound.rs` play.
 //!
 //! With the player's disc (TRICKY_DISC, rows G10b2c1, G10b2c2b) the song runs on the game's music system
 //! (`tricky_game::musichost`: `Audio_StartRaceMusic` on the ported layers, MUSIC.INF read by the game's code, the
@@ -96,6 +97,24 @@ impl Song {
         if target < 0 { return if flags & 2 != 0 { Some((flags & 0x80 != 0, -1)) } else { None }; }
         Some((flags & 0x80 != 0, target))
     }
+    /// The song from the player's disc (row X6b): its `.mpf` graph and `.mus` audio as `tricky_data::pfsong` reads
+    /// them (the same graph and samples `tools/music/musicbig.py` + `pack.py` exported, the audio not re-encoded).
+    pub fn from_disc(mpf: &[u8], mus: &[u8]) -> Option<Song> {
+        let s = tricky_data::pfsong::load(mpf, mus)?;
+        let g = &s.graph;
+        let nodes = g.nodes.iter().enumerate().map(|(i, n)| (i as i32, PNode {
+            seg: n.seg as i32, col: n.col as usize, lp: n.lp, router: n.router as usize,
+            br: n.branches.iter().map(|b| (b.0 as i32, b.1 as i32, b.2 as i32)).collect(),
+        })).collect();
+        Some(Song {
+            rate: s.rate, ch: s.channels as u16, pcm: s.pcm,
+            segs: s.segs.iter().map(|(k, v)| (*k as i32, *v)).collect(), nodes,
+            events: g.events.first().map(|t| t.iter().map(|e| e.iter().map(|&a| a as usize).collect()).collect()).unwrap_or_default(),
+            actions: g.actions.iter().map(|a| (a.1, a.2 as i32)).collect(),
+            routers: g.routers.clone(),
+        })
+    }
+
     pub fn load(dir: &std::path::Path) -> Option<Song> {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("graph.json")).ok()?).ok()?;
         let bytes = std::fs::read(dir.join("song.ogg")).ok()?;
@@ -381,7 +400,50 @@ pub fn plugin(app: &mut App) { app.add_audio_source::<PfStream>().init_resource:
 
 /// MUSIC.INF settings of a song.
 #[derive(Clone, Default)]
-struct Params { bpm: f32, path_level: f32, async_level: f32, phrases: HashMap<u32, Vec<u32>> }
+struct Params { bpm: f32, path_level: f32, async_level: f32, phrases: HashMap<u32, Vec<u32>>, disc: Option<DiscSong> }
+
+/// A song's files on the disc (row X6b): MUSIC.INF's PATHDATA, MUSDATA and first LOOPDATA, under its BASEPATH.
+#[derive(Clone)]
+struct DiscSong { mpf: String, mus: String, loops: Option<String> }
+
+/// The songs of the disc's MUSIC.INF by their key (PATHDATA without `.mpf`, lower case, as `musicbig.py` names them),
+/// with the phrases of their loop bank (program / PhraseAlign → program % PhraseAlign, `musicbig.py`'s table).
+fn disc_params(files: &mut tricky_data::big::Files) -> Option<HashMap<String, Params>> {
+    let inf = files.load("data/config/music.inf").ok().flatten()?;
+    let base = String::from_utf8_lossy(&tricky_data::music::music_table(&inf).base).into_owned();
+    let mut out = HashMap::new();
+    for s in tricky_data::music::song_params(&inf) {
+        if s.path_data.is_empty() || s.mus_data.is_empty() { continue; }
+        let name = |b: &[u8]| format!("{base}{}", String::from_utf8_lossy(b));
+        let key = String::from_utf8_lossy(&s.path_data).to_ascii_lowercase().trim_end_matches(".mpf").to_string();
+        let loops = s.loop_data.first().map(|l| name(l));
+        let mut phrases: HashMap<u32, Vec<u32>> = HashMap::new();
+        if let Some(bank) = loops.as_deref().and_then(|l| files.load(l).ok().flatten()).and_then(|b| tricky_data::bnk::parse(&b)) {
+            let al = s.phrase_align.max(1) as u32;
+            for &p in bank.programs.keys() { phrases.entry(p as u32 / al).or_default().push(p as u32 % al); }
+        }
+        out.insert(key, Params { bpm: s.bpm, path_level: s.path_level as f32 / 100.0, async_level: s.async_level as f32 / 100.0, phrases,
+            disc: Some(DiscSong { mpf: name(&s.path_data), mus: name(&s.mus_data), loops }) });
+    }
+    Some(out)
+}
+
+/// What loading a song gives: the song, and its loop bank's samples by the names the air loops ask for.
+type Loaded = (Song, Vec<(String, Vec<u8>)>);
+
+fn load_disc_song(key: &str, d: &DiscSong) -> Option<Loaded> {
+    let disc = std::env::var("TRICKY_DISC").ok()?;
+    let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(&disc).ok()?);
+    files.mount_game_archives().ok()?;
+    let song = Song::from_disc(&files.load(&d.mpf).ok().flatten()?, &files.load(&d.mus).ok().flatten()?)?;
+    let mut loops = Vec::new();
+    if let Some(bank) = d.loops.as_deref().and_then(|l| files.load(l).ok().flatten()).and_then(|b| tricky_data::bnk::parse(&b)) {
+        for (p, prog) in &bank.programs {
+            if let Some(l) = prog.layers.first() { loops.push((format!("{key}/loops/loops_{p}.wav"), l.wav())); }
+        }
+    }
+    Some((song, loops))
+}
 
 #[derive(Resource, Default)]
 pub struct PathMusic {
@@ -391,7 +453,7 @@ pub struct PathMusic {
     dir: std::path::PathBuf,
     params: HashMap<String, Params>,
     want: String,
-    loading: Option<(String, Arc<Mutex<Option<Option<Song>>>>)>,
+    loading: Option<(String, Arc<Mutex<Option<Option<Loaded>>>>)>,
     song: Option<(String, Arc<Song>)>,
     shared: Arc<Shared>,
     playing: Option<Entity>,
@@ -435,10 +497,23 @@ pub fn path_music(
                 if let Some(ph) = s.pointer("/loops/0/phrases").and_then(|p| p.as_object()) {
                     for (k, l) in ph { if let (Ok(k), Some(l)) = (k.parse::<u32>(), l.as_array()) { phrases.insert(k, l.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect()); } }
                 }
-                pm.params.insert(key.to_string(), Params { bpm: f("BPM", 120.0), path_level: f("PathLevel", 100.0) / 100.0, async_level: f("AsyncLevel", 100.0) / 100.0, phrases });
+                pm.params.insert(key.to_string(), Params { bpm: f("BPM", 120.0), path_level: f("PathLevel", 100.0) / 100.0, async_level: f("AsyncLevel", 100.0) / 100.0, phrases, disc: None });
             }
         }
-        println!("music: {} interactive songs{}", pm.params.len(), if pm.params.is_empty() { " (audio/pf not found)" } else { "" });
+        // no export: the songs on the player's disc (row X6b)
+        if pm.params.is_empty() {
+            if let Some(p) = std::env::var("TRICKY_DISC").ok().and_then(|d| tricky_data::disc::Disc::open(&d).ok()).and_then(|d| {
+                let mut f = tricky_data::big::Files::new(d);
+                f.mount_game_archives().ok()?;
+                disc_params(&mut f)
+            }) {
+                pm.params = p;
+                println!("music: {} interactive songs from the disc", pm.params.len());
+            }
+        }
+        if !pm.params.values().any(|p| p.disc.is_some()) {
+            println!("music: {} interactive songs{}", pm.params.len(), if pm.params.is_empty() { " (audio/pf not found)" } else { "" });
+        }
     }
     if pm.params.is_empty() { return; }
     let r = &rider.0;
@@ -474,12 +549,20 @@ pub fn path_music(
         if pm.loading.as_ref().is_none_or(|l| l.0 != want) {
             let slot = Arc::new(Mutex::new(None));
             let (dir, s2) = (pm.dir.join(&want), slot.clone());
-            std::thread::spawn(move || { let s = Song::load(&dir); *s2.lock().unwrap() = Some(s); });
+            let (key, disc) = (want.clone(), pm.params.get(&want).and_then(|p| p.disc.clone()));
+            std::thread::spawn(move || {
+                let s = match disc { Some(d) => load_disc_song(&key, &d), None => Song::load(&dir).map(|s| (s, Vec::new())) };
+                *s2.lock().unwrap() = Some(s);
+            });
             pm.loading = Some((want.clone(), slot));
         }
         let done = pm.loading.as_ref().and_then(|l| l.1.lock().unwrap().take());
         match done {
-            Some(Some(s)) => { pm.song = Some((want.clone(), Arc::new(s))); pm.loading = None; }
+            Some(Some((s, loops))) => {
+                for (name, bytes) in loops { pm.loops.insert(name, audio.add(AudioSource { bytes: bytes.into() })); }
+                pm.song = Some((want.clone(), Arc::new(s)));
+                pm.loading = None;
+            }
             Some(None) => { println!("music: {want} could not be loaded"); pm.params.remove(&want); pm.loading = None; return; }
             None => return,
         }

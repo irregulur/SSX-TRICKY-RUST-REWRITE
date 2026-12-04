@@ -403,7 +403,8 @@ and constant found so far, one file per system, with the function addresses. Don
   Keyframed objects collide where they are drawn (Megaplex's iris doors open from their buttons, flippers,
   ramps, bumpers, Merqury's trains), Megaplex's glass floors crack and break under you, and a restart puts the
   world back as it was.
-- **Interactive race music:** with `audio/pf/` (all of DATA/AUDIO/MUSIC.BIG, made by `tools/music/musicbig.py`
+- **Interactive race music:** read from your disc with `TRICKY_DISC` (MUSIC.INF and MUSIC.BIG's songs and loop
+  banks, row X6b), or with `audio/pf/` (all of DATA/AUDIO/MUSIC.BIG, made by `tools/music/musicbig.py`
   and `pack.py`) each song plays as the game's Pathfinder graph: bars chosen by your place (or, alone, how full
   the boost meter is), shortcut zones switching sections, an outro at the finish, and the song's beat-synced
   in-air loops over big air and its own Tricky phrase.

@@ -78,9 +78,14 @@ pub fn decode_vag(data: &[u8], mut off: usize, count: usize) -> Vec<i16> {
 }
 
 /// Decode EA-XA ADPCM frames into `count` 16-bit PCM samples.
-pub fn decode_eaxa(data: &[u8], mut off: usize, count: usize) -> Vec<i16> {
+pub fn decode_eaxa(data: &[u8], off: usize, count: usize) -> Vec<i16> {
+    decode_eaxa_from(data, off, count, 0, 0)
+}
+
+/// [`decode_eaxa`] from a given history (the stream blocks of a `.mus` carry theirs: `SndXa_DecodeFrames` 0x2e28c8).
+pub fn decode_eaxa_from(data: &[u8], mut off: usize, count: usize, h1: i32, h2: i32) -> Vec<i16> {
     let mut out = Vec::with_capacity(count);
-    let (mut h1, mut h2) = (0i32, 0i32);
+    let (mut h1, mut h2) = (h1, h2);
     while out.len() < count && off < data.len() {
         let info = data[off];
         if info == 0xee {

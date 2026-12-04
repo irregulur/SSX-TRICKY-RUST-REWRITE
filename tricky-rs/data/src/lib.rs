@@ -26,6 +26,7 @@ pub mod ltg;
 pub mod map;
 pub mod mpf;
 pub mod pbd;
+pub mod pfsong;
 pub mod music;
 pub mod sfn;
 pub mod snowsfx;
