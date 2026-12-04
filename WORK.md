@@ -102,7 +102,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6b | The race songs from the disc: `pathmusic.rs` reads the Pathfinder songs (`DATA/AUDIO/MUSIC.BIG`: `.mpf` graphs and their audio) in memory instead of `audio/pf/` (`tools/music/musicbig.py`) | any | | | Of X6 |
+| X6b | The race songs from the disc: `pathmusic.rs` reads the Pathfinder songs (`DATA/AUDIO/MUSIC.BIG`: `.mpf` graphs and their audio) in memory instead of `audio/pf/` (`tools/music/musicbig.py`) | any | | irregulur/lynx (2026-12-04) | Of X6 |
 | X6c | The courses' intro music from the disc: `coursemusic.rs` reads `DATA/AUDIO/<COURSE>.BIG`'s 17 segments in memory instead of `audio/course/` (`tools/bnk/levelaudio.py`) | any | | | Of X6 |
 | X6d | The courses' world sounds from the disc: `worldsound.rs` takes its banks from `DATA/AUDIO/AUDIO.BIG` and its emitters from the course's own files instead of `audio/world/` and `levelaudio.json` (`tools/bnk/levelaudio.py`, `worldsounds.py`) | any | | | Of X6 |
 | X6e | `sound.rs`'s by-ear effects (`audio/<name>.wav`, STANDIN) and menu sounds on the game's banks and calls (`cBXAudio::PlayFESound` 0x20eaf0, the `Sfx_*` events) from the disc | any | X6a | | Of X6 |
