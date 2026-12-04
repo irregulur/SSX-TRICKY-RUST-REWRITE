@@ -102,8 +102,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6c | The courses' intro music from the disc: `coursemusic.rs` reads `DATA/AUDIO/<COURSE>.BIG`'s 17 segments in memory instead of `audio/course/` (`tools/bnk/levelaudio.py`) | any | | irregulur/lynx (2026-12-04) | Of X6 |
-| X6d | The courses' world sounds from the disc: `worldsound.rs` takes its banks from `DATA/AUDIO/AUDIO.BIG` and its emitters from the course's own files instead of `audio/world/` and `levelaudio.json` (`tools/bnk/levelaudio.py`, `worldsounds.py`) | any | | | Of X6 |
+| X6d | The courses' world sounds from the disc: `worldsound.rs` takes its banks from `DATA/AUDIO/AUDIO.BIG` and its emitters from the course's own files instead of `audio/world/` and `levelaudio.json` (`tools/bnk/levelaudio.py`, `worldsounds.py`) | any | | irregulur/lynx (2026-12-04) | Of X6 |
 | X6e | `sound.rs`'s by-ear effects (`audio/<name>.wav`, STANDIN) and menu sounds on the game's banks and calls (`cBXAudio::PlayFESound` 0x20eaf0, the `Sfx_*` events) from the disc | any | X6a | | Of X6 |
 | X7 | The app's test `spray::tests::board_effects_step_and_draw_through_vu1_program6_and_rand_fx` (`tricky-rs/src/spray.rs` ~1011) fails about one run in six: it compares the global `Rand_Fx` stream across two runs while other tests in the same process draw from it in parallel; give it its own stream or a lock | any | | | Found 2026-12-01 (irregulur/lynx, G11g) |
 
@@ -120,6 +119,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| X6c | The courses' intro music from the disc: `coursemusic.rs` reads `DATA/AUDIO/<COURSE>.BIG`'s 17 segments in memory instead of `audio/course/` (`tools/bnk/levelaudio.py`). `coursemusic::disc_segments`; test `disc_segments_match_the_levelaudio_export` (TRICKY_COURSE_EXPORT): GARI.BIG's 17 segments byte-identical to the export | P4 | irregulur/lynx | 2026-12-04 | 0c139b1 |
 | X6b | The race songs from the disc: `pathmusic.rs` reads the Pathfinder songs (`DATA/AUDIO/MUSIC.BIG`: `.mpf` graphs and their audio) in memory instead of `audio/pf/` (`tools/music/musicbig.py`). `tricky_data::pfsong` (graph + SCHl EA-XA segments) and `music::song_params`; test `song_matches_the_mus2wav_export`: bassinvader's graph and all 445 segments sample-identical to mus2wav.py (the export's ogg was lossy) | P4 | irregulur/lynx | 2026-12-04 | 838afd4 |
 | X6a | The rider's board and effect sounds from the disc: `boardsound.rs` builds its samples, loops and program settings (root, bend range, volume, detune) from the course's BANKS.INF `MAIN` / `BOARD` banks (`zbxsfx.bnk`, `zboard.bnk`, `tricky_data::bnk`) and its snow programs from `DATA/CONFIG/SNOW.INF`, in memory, when there is no `audio/bnk` export; with `TRICKY_DISC` alone the app is silent but for speech today. With `TRICKY_DISC` and no export, `boardsound::disc_sounds` builds them in memory; test `disc_sounds_match_the_bnk2wav_export` (TRICKY_BNK_EXPORT): every sample byte-identical to the export, every program setting and SNOW.INF equal | P4 | irregulur/lynx | 2026-12-04 | 99888ce |
 | G11g | The race scenes' animation files opened before the scenes ask for their clips' markers (`cAI::vf14` 0x111108 → `RaceScene_GetAnimList` 0x169948 → `AnimData_OpenBig`): fixes the crash `pathfinder: 0x4a18bc is outside the memory given` in the rival end scene; the stand-in guard removed | P2 | irregulur/lynx | 2026-12-01 | 252e0a1 |
@@ -2193,3 +2193,5 @@ matches the original.
 - 2026-12-04 irregulur/lynx: X6a done (99888ce).
 
 - 2026-12-04 irregulur/lynx: X6b done (838afd4); claimed X6c.
+
+- 2026-12-04 irregulur/lynx: X6c done (0c139b1); claimed X6d.
