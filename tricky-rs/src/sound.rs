@@ -9,7 +9,8 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 
 // STANDIN: effect samples picked from the banks by ear (audio/<name>.wav, README "Sound and snow"), and when to play them, for the
-// game's own sound programs where boardsound.rs and worldsound.rs have none yet
+// game's own sound programs where boardsound.rs and worldsound.rs have none yet (countdown and menu_move play the
+// game's own programs instead when the board sounds are loaded: `game_sfx`)
 const SHOTS: [&str; 13] = ["land", "jump", "rail_on", "crash", "glass", "menu_move", "countdown", "pickup", "tricky", "go", "boost", "reset", "levelup"];
 
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -104,6 +105,18 @@ pub fn course_songs(track: &str) -> &'static [&'static str] {
     }
 }
 
+/// The zbxsfx program the game plays for one of our moments (kind 0 through the sound system's vf at +0x6c,
+/// `cBXAudio::PlayFESound` 0x20eaf0): `Audio_PlayCountdownBeep` 0x216930 (0x4e, each half second of
+/// `cCountdownHandler::Update` 0x113600's count) and `Sfx_PlayMenuSelect` 0x2138f0 (0x70). The rest of `SHOTS` have
+/// no call found yet and stay on their stand-ins.
+pub fn game_sfx(name: &str) -> Option<u32> {
+    match name {
+        "countdown" => Some(0x4e),
+        "menu_move" => Some(0x70),
+        _ => None,
+    }
+}
+
 #[derive(Default)]
 pub struct Prev { on_snow: bool, air: f32, crashed: bool, rail: bool, uber: bool, gone: usize, cursor: usize, screen: Option<ui::Screen>, count: i32, master: bool, song: usize, boosting: bool, tier: u32, respawns: u32, pause: usize }
 
@@ -152,7 +165,12 @@ pub fn sound(
     let mut play_at = |name: &str, vol: f32, speed: f32| {
         if !sounds.effects { return; }
         if original && matches!(name, "land" | "jump" | "rail_on" | "crash" | "pickup" | "boost" | "reset" | "tricky") { return; }
-        if let Some(h) = sounds.shots.get(name) {
+        // the game's own sound for it where its call is known (row X6e): zbxsfx's program, through the board sounds
+        // (from the disc or audio/bnk), at the program's own level and pitch
+        let game = game_sfx(name).map(|id| format!("sfx_{id}")).and_then(|n| board.get(&n).map(|h| (h, board.level(&n), board.pitch(&n, 64.0))));
+        if let Some((h, level, pitch)) = game {
+            commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(level), speed: pitch, ..default() }));
+        } else if let Some(h) = sounds.shots.get(name) {
             commands.spawn((AudioPlayer::new(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), speed, ..default() }));
         }
     };

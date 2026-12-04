@@ -200,8 +200,10 @@ The show-off medal scores and time limits are the game's own (track table 0x332f
 
 ## Sound and snow
 
-**Sound** comes from the game's own files, decoded into an `audio` folder next to `levels` (it is not part of
-this repository; it is made from your disc). With the folder missing the game is simply silent. M turns the
+**Sound** comes from the game's own files: read straight from your disc with `TRICKY_DISC` (the board and effect
+banks, the songs, the course intro music, the world sounds and the announcer: rows X6a–X6e), or decoded into an
+`audio` folder next to `levels` (it is not part of this repository; it is made from your disc). With neither the
+game is simply silent. The countdown beeps (zbxsfx 0x4e) and the menu click (0x70) are the game's own programs. M turns the
 music off and on, N the effects.
 
 **The announcer** (with `TRICKY_DISC`): the game's own speech system runs on the disc's voice banks, the race's
