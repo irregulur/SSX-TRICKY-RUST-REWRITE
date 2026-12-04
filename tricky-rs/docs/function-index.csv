@@ -4028,7 +4028,7 @@ address,size,name,system,status
 0x22d408,116,WorldEmitter_StopAll,audio,checked
 0x22d480,136,WorldTriggerMgr_StopKey,audio,checked
 0x22d508,928,Sfx_PlayInstanceHit,audio,ported
-0x22d8a8,912,SoundId_ToBankProgram,audio,ported
+0x22d8a8,912,SoundId_ToBankProgram,audio,checked
 0x22dc38,80,WorldTriggerMgr_OtherKeyPlaying,audio,ported
 0x22dc88,88,WorldTriggerMgr_HasSameSound,audio,ported
 0x22dce0,1228,Audio_LoadChantBanks,audio,checked

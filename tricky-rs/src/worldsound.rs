@@ -4,7 +4,8 @@
 //! level scripts' SoundPlay (op 8, `Sfx_ScriptSoundPlay` 0x2165c8: the fireworks).
 //!
 //! Data: `audio/world/` (every bank of DATA/AUDIO/AUDIO.BIG as wav + `worldsounds.json`, made by
-//! tools/bnk/levelaudio.py + worldsounds.py) and each level's `audio/levelaudio.json` placements.
+//! tools/bnk/levelaudio.py + worldsounds.py) and each level's `audio/levelaudio.json` placements; or, without
+//! them, the player's disc (TRICKY_DISC, row X6d, [`DiscWorld`]).
 //!
 //! Emitters: a sphere at Location + offset; inside its radius the volume is curve(d / radius)
 //! (six curves, U6), with no other distance loss; one that drops out fades over 0.25 s; at most
@@ -42,6 +43,9 @@ pub struct WorldSounds {
     /// emitters sounding: emitter -> (entity, current gain, started)
     active: HashMap<usize, (Entity, f32, bool)>,
     cool: HashMap<usize, f32>,
+    /// wavs decoded from the disc, by the name the export gives them (row X6d)
+    bytes: HashMap<String, Vec<u8>>,
+    disc: Option<DiscWorld>,
 }
 
 #[derive(Component)]
@@ -78,7 +82,7 @@ fn falloff(d: f32) -> f32 { let k = ((30.0 - (d - 0.5).max(0.0)) / 30.0).max(0.0
 impl WorldSounds {
     fn get(&mut self, assets: &mut Assets<AudioSource>, name: &str) -> Option<Handle<AudioSource>> {
         if let Some(h) = self.files.get(name) { return Some(h.clone()); }
-        let bytes = std::fs::read(self.dir.join(name)).ok()?;
+        let bytes = match self.bytes.get(name) { Some(b) => b.clone(), None => std::fs::read(self.dir.join(name)).ok()? };
         let h = assets.add(AudioSource { bytes: bytes.into() });
         self.files.insert(name.to_string(), h.clone());
         Some(h)
@@ -151,7 +155,10 @@ impl WorldSounds {
         self.collision.clear();
         self.script.clear();
         self.cool.clear();
-        let Ok(text) = std::fs::read_to_string(dir.join("audio").join("levelaudio.json")) else { return };
+        let Ok(text) = std::fs::read_to_string(dir.join("audio").join("levelaudio.json")) else {
+            if self.disc.is_some() { self.load_level_disc(dir); }
+            return;
+        };
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else { return };
         let Some(p) = v.get("placements") else { return };
         let vec3 = |x: Option<&serde_json::Value>| -> Option<Vec3> {
@@ -209,8 +216,196 @@ pub fn setup_world_sound(mut commands: Commands, level: Res<LevelRes>) {
         }
         ws.dir = dir;
     }
-    println!("world sounds: {}", if ws.on { ws.dir.display().to_string() } else { "not found (audio/world/worldsounds.json)".into() });
+    if !ws.on {
+        if let Some(p) = std::env::var("TRICKY_DISC").ok() { ws.load_disc(&p); }
+    }
+    println!("world sounds: {}", if ws.disc.is_some() { "from the disc".into() } else if ws.on { ws.dir.display().to_string() } else { "not found (audio/world/worldsounds.json)".into() });
     commands.insert_resource(ws);
+}
+
+// ---- From the player's disc (row X6d) ----
+
+/// What the disc gives that is the same on every course: the ambient ("swap") id's wav, and the path of the disc
+/// for the course's own files.
+pub struct DiscWorld {
+    path: String,
+    swap: HashMap<u32, String>,
+}
+
+fn open_disc(path: &str) -> Option<tricky_data::big::Files> {
+    let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(path).ok()?);
+    files.mount_game_archives().ok()?;
+    Some(files)
+}
+
+/// A bank program's wavs as `tools/bnk/bnk2wav.py` names them in `<bank>/`: `<bank>_<p>` its first layer (cut
+/// after its loop end), `<bank>_<p>_loop` its loop, `<bank>_<p>_mix` the premix of its layers.
+#[derive(Clone, Debug, Default)]
+pub struct ProgWavs { pub file: String, pub loop_file: Option<String>, pub mix_file: Option<String> }
+
+/// STANDIN: a program's layers mixed down at note 60 into one sample (tools/bnk/bnk2wav.py's `mix`), for the game
+/// playing them as voices side by side (`SndVoice_PlayLayer` 0x2d59d8 per layer). The first layer whole, the rest
+/// cut after their loop end; each resampled (linear) to the first's rate by its root note and detune, scaled by
+/// its volume, and summed.
+pub fn premix(layers: &[tricky_data::bnk::Layer]) -> Vec<u8> {
+    let rate_out = layers[0].rate as f64;
+    let mut tracks: Vec<Vec<Vec<f64>>> = Vec::new();
+    for (k, l) in layers.iter().enumerate() {
+        let ch = l.channels.max(1) as usize;
+        let frames = l.samples.len() / ch;
+        let end = if k > 0 && l.loop_end >= 0 { (l.loop_end as usize + 1).min(frames) } else { frames };
+        let ratio = 2f64.powf((60.0 - l.root as f64) / 12.0 + l.detune as f64 / 1200.0) * l.rate as f64 / rate_out;
+        let g = l.vol as f64 / 127.0;
+        tracks.push((0..ch).map(|c| {
+            let src: Vec<f64> = (0..end).map(|i| l.samples[i * ch + c] as f64).collect();
+            let n = (src.len() as f64 / ratio) as usize;
+            (0..n).map(|i| {
+                let x = i as f64 * ratio;
+                let (a, f) = (x as usize, x % 1.0);
+                g * (src[a.min(src.len() - 1)] * (1.0 - f) + src[(a + 1).min(src.len() - 1)] * f)
+            }).collect()
+        }).collect());
+    }
+    let nch = tracks.iter().map(Vec::len).max().unwrap_or(1);
+    let n = tracks.iter().map(|t| t[0].len()).max().unwrap_or(0);
+    let mut out = vec![vec![0.0f64; n]; nch];
+    for t in &tracks {
+        for (c, oc) in out.iter_mut().enumerate() {
+            for (i, v) in t[c.min(t.len() - 1)].iter().enumerate() { oc[i] += v; }
+        }
+    }
+    let pcm: Vec<i16> = (0..n).flat_map(|i| out.iter().map(move |c| (c[i] as i64).clamp(-32768, 32767) as i16)).collect();
+    tricky_data::bnk::encode_wav(&pcm, layers[0].rate, nch as u8)
+}
+
+impl WorldSounds {
+    /// Decode a bank of the disc (`|data\audio\<stem>.bnk`) into named wavs, with their tuning.
+    fn add_bank(&mut self, files: &mut tricky_data::big::Files, stem: &str) -> Option<std::collections::BTreeMap<usize, ProgWavs>> {
+        let raw = files.load(&format!("|data\\audio\\{stem}.bnk")).ok().flatten()?;
+        let bank = tricky_data::bnk::parse(&raw)?;
+        let mut out = std::collections::BTreeMap::new();
+        for (&p, prog) in &bank.programs {
+            let Some(l) = prog.layers.first() else { continue };
+            let tune = (l.root as f32, l.vol as f32, l.detune as f32, l.pitch_rand as f32);
+            let mut w = ProgWavs { file: format!("{stem}/{stem}_{p}.wav"), ..default() };
+            self.bytes.insert(w.file.clone(), l.wav());
+            self.meta.insert(w.file.clone(), tune);
+            if let Some(b) = l.loop_wav() {
+                let name = format!("{stem}/{stem}_{p}_loop.wav");
+                self.bytes.insert(name.clone(), b);
+                self.meta.insert(name.clone(), tune);
+                w.loop_file = Some(name);
+            }
+            if prog.layers.len() > 1 {
+                let name = format!("{stem}/{stem}_{p}_mix.wav");
+                self.bytes.insert(name.clone(), premix(&prog.layers));
+                // a premixed set of layers already carries its levels and pitches
+                self.meta.insert(name.clone(), (60.0, 127.0, 0.0, l.pitch_rand as f32));
+                w.mix_file = Some(name);
+            }
+            out.insert(p, w);
+        }
+        Some(out)
+    }
+
+    /// Row X6d: what every course shares, from the disc. The ids: `SoundId_ToBankProgram` 0x22d8a8 (kind 6, the
+    /// ambient banks: "swap"; kind 2, the course's `BANK`: "bank"); the ambient banks' files:
+    /// `Audio_LoadWorldTriggerBanks` 0x22c648; the spectators' chants (id 0x66): CHANT.INF's `[GLOBAL]` banks by
+    /// key, `GENERAL<n>` the general ones and `<NAME><n>` a rider's (`Audio_LoadChantBanks` 0x22dce0).
+    /// The crowd ids (kind 3, `Crowd.bnk`) are left to the game's crowd boxes in `racespeech`.
+    fn load_disc(&mut self, path: &str) {
+        let Some(mut files) = open_disc(path) else { return };
+        let mut swap = HashMap::new();
+        for id in 0..0x100u32 {
+            let (kind, prog) = tricky_game::worldemitter::sound_id_to_bank_program(id);
+            if id == 0x66 {
+                self.kinds.insert(id, ("speech".into(), false));
+            } else if kind == 6 {
+                // the traffic loop as `WorldTriggerMgr_Init` 0x22d098 leaves its flag (+0x4440 = 1)
+                let Some(name) = tricky_game::worldemitter::trigger_bank_name(id, true) else { continue };
+                let Some(w) = self.add_bank(&mut files, name).and_then(|b| b.get(&0).cloned()) else { continue };
+                self.kinds.insert(id, ("swap".into(), w.loop_file.is_some()));
+                swap.insert(id, w.loop_file.unwrap_or(w.file));
+            } else if kind == 2 && prog.is_some() {
+                self.kinds.insert(id, ("bank".into(), false));
+            }
+        }
+        if let Some(inf) = files.load("data/config/chant.inf").ok().flatten() {
+            let mut r = tricky_data::ini::IniReader::new(&inf);
+            if r.find_section(b"GLOBAL") {
+                while !r.at_section_end() {
+                    let key = r.read_token();
+                    let Some(file) = r.read_string(&key) else { continue };
+                    let file = String::from_utf8_lossy(&file).into_owned();
+                    let stem = file.rsplit(['\\', '/']).next().unwrap_or(&file).trim_end_matches(".bnk").to_string();
+                    let Some(w) = self.add_bank(&mut files, &stem).and_then(|b| b.get(&0).cloned()) else { continue };
+                    let who = String::from_utf8_lossy(&key).trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
+                    if who.eq_ignore_ascii_case("GENERAL") { self.speech_general.push(w.file); } else { self.speech_character.entry(who).or_default().push(w.file); }
+                }
+            }
+        }
+        println!("world sounds: {} ambient banks, {} chant banks from the disc", swap.len(), self.speech_general.len() + self.speech_character.values().map(Vec::len).sum::<usize>());
+        self.disc = Some(DiscWorld { path: path.into(), swap });
+        self.on = true;
+    }
+
+    /// Row X6d: a course's placed sounds from the disc. Its `.adl` zones bound to its `.pbd` instances
+    /// (`AudioTGroups_Bind` 0x22a5f0 by `pbd.hash.lists[1]`): each zone's word 0 is the sound the instance makes
+    /// when hit (`Sfx_InstanceCollision` 0x216c50 reads `*(inst+0xf4)` word 0), each shape an emitter (word 0 its
+    /// form, 1 the sound id, 2..4 its offset from the instance, then for a sphere 5 the radius and 6 the curve).
+    /// A "bank" id plays the course's `BANK` (BANKS.INF, slot 2) program: its premix or its first layer.
+    /// Gap: the level scripts' SoundPlay (op 8) need the course's scripts from the disc (row E9b2).
+    fn load_level_disc(&mut self, dir: &std::path::Path) {
+        let Some(path) = self.disc.as_ref().map(|d| d.path.clone()) else { return };
+        let track = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let Some(big) = tricky_data::aip::big_name(&track) else { return };
+        let Some(mut files) = open_disc(&path) else { return };
+        let key = big.to_ascii_uppercase();
+        let course_bank = files.load("data/config/banks.inf").ok().flatten()
+            .and_then(|inf| tricky_data::audiocfg::ingame_banks(&inf, key.as_bytes()).loads.into_iter().rfind(|l| l.slot == 2))
+            .and_then(|l| {
+                let p = String::from_utf8_lossy(&l.path).into_owned();
+                let stem = p.rsplit(['\\', '/']).next().unwrap_or(&p).trim_end_matches(".bnk").to_string();
+                self.add_bank(&mut files, &stem)
+            })
+            .unwrap_or_default();
+        let _ = files.mount(&format!("data/models/{big}.big"));
+        let (Some(pbd), Some(adl)) = (
+            files.load(&format!("|data/models/{big}.pbd")).ok().flatten().and_then(|b| tricky_data::pbd::Pbd::parse(&b)),
+            files.load(&format!("|data/models/{big}.adl")).ok().flatten().and_then(|b| tricky_data::adl::Adl::parse(&b)),
+        ) else { return };
+        let swap = self.disc.as_ref().map(|d| d.swap.clone()).unwrap_or_default();
+        let wav_of = |id: u32| -> Option<String> {
+            match tricky_game::worldemitter::sound_id_to_bank_program(id) {
+                (6, _) => swap.get(&id).cloned(),
+                (2, Some(p)) => course_bank.get(&(p as usize)).map(|w| w.mix_file.clone().unwrap_or(w.file.clone())),
+                _ => None,
+            }
+        };
+        let Some(ht) = &pbd.hash else { return };
+        let by_hash: HashMap<u32, u32> = ht.lists[1].iter().copied().collect();
+        for &(hash, zone_off) in &adl.entries {
+            let (Some(&inst), Some(zone)) = (by_hash.get(&hash), adl.zone(zone_off)) else { continue };
+            let Some(iw) = pbd.instances.get(inst as usize) else { continue };
+            let at = Vec3::new(f32::from_bits(iw[12]), f32::from_bits(iw[13]), f32::from_bits(iw[14]));
+            if zone.word0 != 0 && !matches!(zone.word0, 0x10 | 0x1c | 0x39) {
+                if let Some(w) = wav_of(zone.word0) { self.collision.insert(inst as usize, w); }
+            }
+            for sh in &zone.shapes {
+                let f = |k: usize| sh.words.get(k).copied().map(f32::from_bits).unwrap_or(0.0);
+                let id = sh.words.get(1).copied().unwrap_or(0);
+                // only the sphere records play here (the rest are not on the courses that ship)
+                if sh.kind != 0 { continue; }
+                let Some((kind, looped)) = self.kinds.get(&id).cloned() else { continue };
+                let wav = wav_of(id);
+                if wav.is_none() && kind != "speech" { continue; }
+                self.emitters.push(Emitter {
+                    pos: g2b(at + Vec3::new(f(2), f(3), f(4))), radius: f(5) * 0.01, curve: f(6) as u8, id, wav, looped, swap: kind == "swap",
+                });
+            }
+        }
+        println!("world sounds: {} emitters, {} objects with knocks from the disc", self.emitters.len(), self.collision.len());
+    }
 }
 
 /// The level's sounds (`WorldEmitter_Update` 0x22bf60, `WorldEmitter_GatherForListener` 0x22b370, `Sfx_ScriptSoundPlay` 0x2165c8,
@@ -319,6 +514,31 @@ pub fn world_sound(
 mod tests {
     use super::*;
     use tricky_game::{fxrand, rand, sndlib};
+
+    /// Row X6d: every wav decoded from the disc (the ambient banks, the chant banks, Garibaldi's course bank) is the
+    /// file tools/bnk/levelaudio.py + bnk2wav.py exported for it (TRICKY_DISC, and TRICKY_WORLD_EXPORT = the
+    /// export's `audio/world`; skipped without them). Bank folders are matched without case.
+    #[test]
+    fn disc_wavs_match_the_world_export() {
+        let (Ok(disc), Ok(export)) = (std::env::var("TRICKY_DISC"), std::env::var("TRICKY_WORLD_EXPORT")) else { return };
+        let export = std::path::PathBuf::from(export);
+        let dirs: HashMap<String, String> = std::fs::read_dir(&export).unwrap().flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string()).map(|d| (d.to_lowercase(), d)).collect();
+        let mut ws = WorldSounds::default();
+        ws.load_disc(&disc);
+        let mut files = open_disc(&disc).unwrap();
+        ws.add_bank(&mut files, "garibaldi1").expect("garibaldi1.bnk");
+        let (mut same, mut missing) = (0, Vec::new());
+        for (name, ours) in &ws.bytes {
+            let (bank, file) = name.split_once('/').unwrap();
+            let Some(d) = dirs.get(&bank.to_lowercase()) else { missing.push(name.clone()); continue };
+            let want = std::fs::read(export.join(d).join(file.replacen(bank, d, 1))).unwrap_or_else(|_| panic!("{name}: not in the export"));
+            assert!(&want == ours, "{name} differs ({} vs {} bytes)", want.len(), ours.len());
+            same += 1;
+        }
+        println!("{same} wavs the same; banks not in the export: {missing:?}");
+        assert!(same > 200);
+    }
 
     #[test]
     fn tune_uses_snd_rand_range_only_when_pitch_rand_nonzero() {

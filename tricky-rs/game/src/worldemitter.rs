@@ -902,6 +902,106 @@ pub fn mgr_reset(m: &mut PfMem, this: u32) {
     m.w32(this + 0x4440, 1);
 }
 
+/// `SoundId_ToBankProgram` 0x22d8a8(_this, id, *kind, *program): which bank (kind) and program a world sound id
+/// plays. An ambient id (`SoundId_IsAmbient`) is kind 6 (the swap bank slot), program 0. Otherwise kind 2 (the
+/// course's in-game `BANK`, slot 2) and the program from the switch on `id - 2` (jump table 0x3a1600), except the
+/// crowd ids 0x61..=0x63, kind 3 (`Crowd.bnk`) programs 0..=2. An id the switch has no case for leaves the program
+/// unwritten (`None` here). The game always returns 1.
+pub fn sound_id_to_bank_program(id: u32) -> (u32, Option<u32>) {
+    if sound_id_is_ambient(id) != 0 {
+        return (6, Some(0));
+    }
+    let p = match id {
+        0x2 | 0x47 => 0x22,
+        0x3 => 2,
+        0x4 | 0x9 | 0x30 => 0x30,
+        0x5 | 0x46 => 1,
+        0x6 => 0x20,
+        0x7 | 0x21 | 0x25 => 0x32,
+        0x8 => 0x29,
+        0xa | 0x31 | 0x48 | 0x49 => 0x31,
+        0xb | 0x3c | 0x3e => 0x21,
+        0xc | 0xf | 0x2b | 0x34 => 0x33,
+        0xd | 0x14 | 0x15 | 0x4e => 0x35,
+        0xe | 0x35 | 0x4d => 0x36,
+        0x10 | 0x3d => 0x23,
+        0x11 => 0x25,
+        0x12 | 0x37 => 0x13,
+        0x13 => 0x28,
+        0x16 | 0x4a | 0x4b => 0x34,
+        0x17 | 0x2e => 0x16,
+        0x18 | 0x1c => 0x18,
+        0x19 => 0x12,
+        0x1a => 0x53,
+        0x1b => 0x46,
+        0x1d => 0x51,
+        0x1e => 3,
+        0x1f => 0x10,
+        0x20 => 0x52,
+        0x22 => 0x19,
+        0x23 => 0x3a,
+        0x24 => 0x4f,
+        0x26 | 0x2a => 0x61,
+        0x27 => 0x11,
+        0x28 | 0x40 => 0x17,
+        0x29 | 0x36 | 0x45 => 0x60,
+        0x2c => 0x15,
+        0x2d => 0x14,
+        0x2f => 0x2d,
+        0x32 => 0x2a,
+        0x33 => 0x38,
+        0x38 => 0x47,
+        0x39 => 0x24,
+        0x3a => 0,
+        0x3b => 0x2b,
+        0x3f => 0x40,
+        0x41 => 0x37,
+        0x42 => 0x41,
+        0x43 => 0x70,
+        0x44 => 0x26,
+        0x4c => 0x39,
+        0x61..=0x63 => return (3, Some(id - 0x61)),
+        0x94..=0x97 => id - 0x94 + 6,
+        0x98..=0x9e => id - 0x98 + 0x73,
+        0xb3..=0xb6 => id - 0xb3 + 0xa,
+        _ => return (2, None),
+    };
+    (2, Some(p))
+}
+
+/// `Audio_LoadWorldTriggerBanks` 0x22c648's bank file for an ambient id (its switch on `id - 0x4f`, jump table
+/// 0x3a1430): `|data\audio\<name>.bnk`. 0x5f and 0x86 are the traffic loop, `Trafficloop` while
+/// `WorldTriggerMgr+0x4440` is set (`WorldTriggerMgr_Init` sets it) else `Traffic_Loop2`. 0x66, the spectators'
+/// chants, picks a bank at random (`fxrand::world_chant_pick`): `None` here, as for an id with no bank.
+pub fn trigger_bank_name(id: u32, traffic_flag: bool) -> Option<&'static str> {
+    Some(match id {
+        0x5f | 0x86 => if traffic_flag { "Trafficloop" } else { "Traffic_Loop2" },
+        _ => TRIGGER_BANKS.iter().find(|(i, _)| *i == id)?.1,
+    })
+}
+
+/// `Audio_LoadWorldTriggerBanks` 0x22c648's file names, one case each (read from the strings its cases load).
+const TRIGGER_BANKS: &[(u32, &str)] = &[
+    (0x4f, "Dynkicker1"), (0x50, "Dynkicker2"), (0x51, "GoGo1"), (0x52, "GoGo2"), (0x53, "Gravelpit"),
+    (0x54, "Helicopter2"), (0x55, "Megaplexfan"), (0x56, "Movingramp"), (0x57, "Octocar1"), (0x58, "River"),
+    (0x59, "RiverSmall"), (0x5a, "Snowmachine"), (0x5b, "Snowmachinemist"), (0x5c, "Snowcat"), (0x5d, "Steam1"),
+    (0x5e, "Steam2"), (0x60, "Truckidle"), (0x67, "Birds1"), (0x68, "Cowbell"), (0x69, "CowbellsWoo"),
+    (0x6a, "Dog1"), (0x6b, "Tunnel1"), (0x6c, "Woo1"), (0x6d, "Woo2"), (0x6e, "Bird_Crows"), (0x6f, "Bird_Eagle"),
+    (0x70, "Bird_Flap"), (0x71, "Bird_Owl"), (0x72, "Bird_Woodpecker"), (0x73, "Coyote"), (0x74, "Wind1"),
+    (0x75, "Wind2"), (0x76, "Wolf"), (0x77, "Plane_Far"), (0x78, "Birds_Summer"), (0x79, "Birds_Vulture"),
+    (0x7a, "Birds_Tropical"), (0x7b, "Boat"), (0x7c, "TV1"), (0x7d, "TV2"), (0x7e, "TV3"), (0x7f, "TV4"),
+    (0x80, "Dog2"), (0x81, "Parkade"), (0x82, "MineShaft"), (0x83, "RattleSnake"), (0x84, "Seagulls1"),
+    (0x85, "Seagulls2"), (0x87, "Penguins"), (0x88, "Birds_Nightingale"), (0x89, "Dog3"), (0x8a, "Birds_Hawk"),
+    (0x8b, "Birds_Lark"), (0x8c, "Birds_Pigeon"), (0x8d, "Birds_Falcon"), (0x8e, "Birds_Woodpecker2"),
+    (0x8f, "Birds_Sparrow"), (0x90, "Bird_Crows2"), (0x91, "Bird_Crows3"), (0x92, "Bird_Eagle2"),
+    (0x93, "Bird_Eagle3"), (0x9f, "SkyTrain_Outdoors"), (0xa0, "SkyTrainStation"), (0xa1, "Mall"), (0xa2, "Sewer"),
+    (0xa3, "Office"), (0xa4, "Port"), (0xa5, "Alleyway_1"), (0xa6, "Alleyway_2"), (0xa7, "Alleyway_3"),
+    (0xa8, "Alleyway_4"), (0xa9, "Alleyway_5"), (0xaa, "Alleyway_6"), (0xab, "Alleyway_7"), (0xac, "Alleyway_8"),
+    (0xad, "ElectricRoof"), (0xae, "ElectricRoof2"), (0xaf, "Magnetic_Turbo_Donut"),
+    (0xb0, "Super_Conducting_Collider"), (0xb1, "CopCar"), (0xb2, "Waterfall"), (0xb7, "Construction1"),
+    (0xb8, "Construction2"), (0xb9, "UFO"),
+];
+
 /// `SoundId_IsAmbientExtra` 0x22e3f0(_this, id): returns 1 if `id == 0x66`, else 0.
 pub fn sound_id_is_ambient_extra(id: u32) -> u32 {
     u32::from(id == 0x66)

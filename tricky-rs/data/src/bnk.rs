@@ -26,6 +26,8 @@ pub struct Layer {
     pub pan: u8,
     pub vol: u8,
     pub detune: i32,
+    /// tag 0x11: the random pitch range, cents either way
+    pub pitch_rand: i32,
     pub rate: u32,
     pub channels: u8,
     pub codec: u8,
@@ -236,6 +238,7 @@ fn parse_program(data: &[u8], mut off: usize) -> Option<Program> {
             pan: *pt.get(&0x0c).unwrap_or(&64) as u8,
             vol: *pt.get(&0x0e).unwrap_or(&127) as u8,
             detune: detune_raw,
+            pitch_rand: *pt.get(&0x11).unwrap_or(&0) as u32 as i32,
             rate,
             channels,
             codec,
