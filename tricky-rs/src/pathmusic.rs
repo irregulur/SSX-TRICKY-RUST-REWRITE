@@ -481,7 +481,7 @@ pub struct PfPlayer;
 #[allow(clippy::too_many_arguments)]
 pub fn path_music(
     mut pm: ResMut<PathMusic>, sounds: Res<crate::sound::Sounds>, list: Res<LevelList>, game: Res<ui::Game>, mode: Res<Mode>, race: Res<RaceRes>,
-    rider: Res<RiderRes>, opponents: Res<Opponents>, lib: Res<crate::CharLib>, course: Res<crate::coursemusic::CourseMusic>, time: Res<Time>,
+    rider: Res<RiderRes>, opponents: Res<Opponents>, lib: Res<crate::CharLib>, (course, levels): (Res<crate::coursemusic::CourseMusic>, Res<ui::AudioLevels>), time: Res<Time>,
     mut streams: ResMut<Assets<PfStream>>, mut audio: ResMut<Assets<AudioSource>>, mut commands: Commands, mut sinks: Query<&mut AudioSink, With<PfPlayer>>,
     mut last: Local<Option<(ui::Screen, RaceState, usize)>>,
 ) {
@@ -638,6 +638,7 @@ pub fn path_music(
     // scheduler's ticks, Pathfinder's update)
     if let Some((h, d)) = &mut pm.engine {
         let mut d = d.lock().unwrap();
+        h.set_channel_slot(1, levels.slot(1));
         h.set_path_var(&mut d, var);
         h.frame(&mut d, time.delta_secs());
     }
@@ -645,8 +646,10 @@ pub fn path_music(
     let air = if !r.grounded && r.rail.is_none() && r.crashed <= 0.0 { r.air_time } else { 0.0 };
     let floor = if track == "untracked" { 50.0 / 127.0 } else { 16.0 / 127.0 };
     let duck = if air > 1.5 && !menu { (1.0 - (1.0 - floor) * air * 0.5).clamp(floor, 1.0) } else { 1.0 };
-    let base = if !sounds.music { 0.0 } else if menu { 0.5 } else if game.screen == ui::Screen::Paused { 0.15 } else { 0.4 };
-    // (the game's music system gives the stream PathLevel itself: `Song_UpdateVolume`)
+    // the game's music system gives the stream its level itself (`Song_UpdateVolume`: PathLevel and the sound
+    // manager's music channel, set above); STANDIN: our levels without it, and the pause's drop for both
+    let base = if !sounds.music { 0.0 } else if pm.engine.is_some() { if game.screen == ui::Screen::Paused { 0.375 } else { 1.0 } }
+        else if menu { 0.5 } else if game.screen == ui::Screen::Paused { 0.15 } else { 0.4 };
     let level = if pm.engine.is_some() { 1.0 } else { params.path_level };
     let vol = base * level * duck;
     for mut s in &mut sinks {

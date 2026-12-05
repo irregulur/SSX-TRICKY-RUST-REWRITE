@@ -495,6 +495,12 @@ impl MusicHost {
         self.out.bank_path.as_deref()
     }
 
+    /// The sound manager's channel `ch` as the game keeps it (`SndMgr_GetSlot` 0x211f38: the audio system's
+    /// +0x3848 + 0xc·ch, its float at +8): the music's (1) is the slot `Song_UpdateVolume` scales the song by
+    pub fn set_channel_slot(&mut self, ch: u32, v: f32) {
+        self.mem.w32(SYS + 0x3848 + 0xc * ch + 8, v.to_bits());
+    }
+
     /// `MusicSys_StopSong`
     pub fn stop(&mut self, d: &mut Driver) {
         let (m, mut e) = self.env(d);
