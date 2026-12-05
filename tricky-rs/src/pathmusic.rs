@@ -785,3 +785,46 @@ mod tests {
         println!("path ({} nodes, stopped {}): {:?}", path.len(), d.stopped, path);
     }
 }
+
+#[cfg(test)]
+mod disc_song_tests {
+    /// The race song on the game's music system is heard (TRICKY_DISC; skipped without it): smartbomb from the disc
+    /// through `MusicHost` and the stream driver, 20 s at 60 frames a second, each second's level well above silence.
+    /// (Pathfinder's tracks start at the engine's default volume, 100 in the executable's data at 0x3495d2; with
+    /// it left 0 every segment was asked at volume 0 and the song played silent.)
+    #[test]
+    fn the_race_song_is_heard() {
+        let Ok(disc) = std::env::var("TRICKY_DISC") else { return };
+        let mut f = tricky_data::big::Files::new(tricky_data::disc::Disc::open(&disc).unwrap());
+        f.mount_game_archives().unwrap();
+        let params = super::disc_params(&mut f).unwrap();
+        let want = "smartbomb";
+        let (song, _) = super::load_disc_song(want, params[want].disc.as_ref().unwrap()).unwrap();
+        let inf = f.load("data/config/music.inf").unwrap().unwrap();
+        let mut host = tricky_game::musichost::MusicHost::new(&inf, Box::new(move |p: &str| f.load(p).ok().flatten()));
+        let index = host.song_index_by_data(format!("{want}.mpf").as_bytes()).unwrap();
+        let mut d = tricky_game::pfplay::Driver::new(song.rate, std::collections::HashMap::new());
+        host.start_race_music(&mut d, index);
+        let segs: std::collections::HashMap<i16, (usize, usize)> = song.segs.iter().map(|(k, v)| (*k as i16, *v)).collect();
+        host.map_segments(&mut d, &segs);
+        let ch = song.ch as usize;
+        for sec in 0..20 {
+            let (mut sum, mut n) = (0f64, 0usize);
+            for _ in 0..60 {
+                host.set_path_var(&mut d, 80);
+                host.frame(&mut d, 1.0 / 60.0);
+                for (start, k, vol) in d.pull(song.rate as usize / 60) {
+                    let g = if vol <= 127 { vol as f64 / 127.0 } else { 1.0 };
+                    for fr in start..start + k {
+                        for c in 0..ch {
+                            sum += (song.pcm.get(fr * ch + c).copied().unwrap_or(0) as f64 * g).powi(2);
+                            n += 1;
+                        }
+                    }
+                }
+            }
+            let rms = (sum / n.max(1) as f64).sqrt();
+            assert!(rms > 1000.0, "second {sec}: level {rms:.0}");
+        }
+    }
+}

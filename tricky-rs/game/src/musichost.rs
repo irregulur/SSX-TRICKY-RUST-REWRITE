@@ -332,6 +332,10 @@ impl MusicHost {
         // the frames the layers keep their paths in (below the stack top the calls are given)
         mem.regions.push((STACK_TOP - 0x4000, vec![0; 0x4000]));
         mem.w32(crate::pf::AUTHOR, AUTHOR_TEXT);
+        // the engine's initialised data (the executable's .data at 0x3495d0): +0xa the tracks' default volume 100
+        // (`PathX_SetVolume` 0x2c1db8 is the only writer; each new track takes it as its +4, and a segment's request
+        // volume is +0x14 × +4 / 100: without it every segment plays at 0), +0xb no song selected
+        mem.w8(crate::pf::GLOBALS + 0xa, 100);
         mem.w8(crate::pf::GLOBALS + 0xb, 0xff);
         for (at, s) in STRINGS {
             put_str(&mut mem, at, s.as_bytes());
