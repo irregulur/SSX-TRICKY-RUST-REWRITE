@@ -75,7 +75,8 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   pending fall-off and cull (both 31) to the instance's +0x88 and +0x8c, and `BankInstance_UpdatePositional` 0x20b700
   scales it by `SndVoice_DistanceVolume` 0x20aab8 (full within 0.5 m, then ((far − d)/far)², none at 31 m; 30 m when
   +0x88 is 0); `worldsound.rs`'s `falloff_over` runs the ported one, each tick from where the listener is (row X6h3: the
-  `Placed` one-shots, knocks at 30 m, script sounds at 31 m). STANDIN: no pan, Doppler, or cull and restart.
+  `Placed` one-shots, knocks at 30 m, script sounds at 31 m), with `SndVoice_DopplerPitch` 0x20ab48's pitch of
+  the distance closed (row X6h4). STANDIN: no pan, and no restart from the beginning after a cull (row X6h5).
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

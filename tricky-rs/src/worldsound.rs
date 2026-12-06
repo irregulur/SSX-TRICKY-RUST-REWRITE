@@ -63,10 +63,11 @@ pub struct WorldLoop;
 #[derive(Component)]
 pub struct ScriptShot;
 
-/// A one-shot heard from a place: its level before the fall-off, the place and the fall-off distance (metres), for
-/// `BankInstance_UpdatePositional` 0x20b700's fall-off each tick (row X6h3).
+/// A one-shot heard from a place: its level before the fall-off, the place, the fall-off distance (metres), its own
+/// speed and its distance last tick (−1 at first), for `BankInstance_UpdatePositional` 0x20b700's fall-off and
+/// Doppler each tick (rows X6h3, X6h4).
 #[derive(Component)]
-pub struct Placed { base: f32, pos: Vec3, far: f32 }
+pub struct Placed { base: f32, pos: Vec3, far: f32, speed: f32, last: f32 }
 
 fn g2b(v: Vec3) -> Vec3 { Vec3::new(v.x, v.z, -v.y) * 0.01 }
 
@@ -455,7 +456,7 @@ pub fn world_sound(
     time: Res<Time>, level: Res<LevelRes>, world: Res<World>, game: Res<ui::Game>, mode: Res<Mode>, sounds: Res<crate::sound::Sounds>,
     race: Res<RaceRes>, mut ws: ResMut<WorldSounds>, mut rider: ResMut<RiderRes>, mut props: ResMut<Props>, (mut parts, mut wa, shots_q): (ResMut<crate::particles::Particles>, ResMut<crate::worldanim::WorldAnim>, Query<(), With<ScriptShot>>),
     mut assets: ResMut<Assets<AudioSource>>, mut commands: Commands, cam: Query<&GlobalTransform, With<Camera3d>>,
-    (mut sinks, mut placed): (Query<&mut AudioSink, With<WorldLoop>>, Query<(&Placed, &mut AudioSink), Without<WorldLoop>>),
+    (mut sinks, mut placed): (Query<&mut AudioSink, With<WorldLoop>>, Query<(&mut Placed, &mut AudioSink), Without<WorldLoop>>),
 ) {
     if !ws.on { return; }
     if ws.level.as_deref() != Some(level.0.dir.as_path()) {
@@ -524,7 +525,7 @@ pub fn world_sound(
             let (speed, lvl) = ws.tune(&w);
             if let Some(h) = ws.get(&mut assets, &w) {
                 let mut e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() }, ScriptShot));
-                if let Some(pos) = at { e.insert(Placed { base: base * lvl, pos, far: 31.0 }); }
+                if let Some(pos) = at { e.insert(Placed { base: base * lvl, pos, far: 31.0, speed, last: -1.0 }); }
                 let e = e.id();
                 if let Some(o) = o { ws.script_playing.insert(o, e); }
             }
@@ -534,15 +535,24 @@ pub fn world_sound(
             if vol <= 0.01 { continue; }
             let (speed, lvl) = ws.tune(&w);
             if let Some(h) = ws.get(&mut assets, &w) {
-                commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl * 0.9), speed, ..default() }, Placed { base: base * lvl * 0.9, pos, far }));
+                commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl * 0.9), speed, ..default() }, Placed { base: base * lvl * 0.9, pos, far, speed, last: -1.0 }));
             }
         }
     }
 
-    // the one-shots playing: their fall-off from where the listener is now, each tick (`BankInstance_UpdatePositional`
-    // 0x20b700 on each instance; row X6h3). STANDIN: no pan, Doppler or cull and restart (Bevy plays them flat).
-    for (pl, mut sink) in placed.iter_mut() {
-        sink.set_volume(Volume::Linear(pl.base * falloff_over(pl.pos.distance(ear), pl.far)));
+    // the one-shots playing: their fall-off and Doppler pitch from where the listener is now, each tick
+    // (`BankInstance_UpdatePositional` 0x20b700 on each instance: `SndVoice_DopplerPitch` 0x20ab48 of the distance
+    // closed, 1 the first tick; rows X6h3, X6h4). Past the cull distance the fall-off is already silent (the script
+    // sounds' cull is their fall-off, 31). STANDIN: no pan (Bevy plays them flat), and a sound culled and come back
+    // within reach is not started again from its beginning (row X6h5).
+    for (mut pl, mut sink) in placed.iter_mut() {
+        let d = pl.pos.distance(ear);
+        sink.set_volume(Volume::Linear(pl.base * falloff_over(d, pl.far)));
+        use tricky_game::ps2f::F;
+        let pitch = if pl.last == -1.0 { F(1.0) } else { tricky_game::bankmon::doppler_pitch(F(pl.last - d), F(dt)) };
+        pl.last = d;
+        let p = tricky_game::sndlib::cvt_w((pitch * F(4096.0)).ee()).clamp(0, 0x3fff) as f32 / 4096.0;
+        sink.set_speed((pl.speed * p).clamp(0.25, 4.0));
     }
 
     // the emitters around the listener
