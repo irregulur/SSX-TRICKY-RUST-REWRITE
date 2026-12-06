@@ -36,6 +36,7 @@ mod editor;
 use tricky_game::rivals;
 mod rider;
 mod worldanim;
+mod patchmat;
 
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -60,8 +61,6 @@ use std::path::{Path, PathBuf};
 const WORLD_SCALE: f32 = 0.01;
 /// Subdivisions per patch edge.
 const PATCH_SEGS: usize = 8;
-/// How strongly the terrain lightmap darkens (1.0 = as stored in the extracted PNGs).
-const LIGHTMAP_STRENGTH: f32 = 1.0;
 
 #[derive(Resource)]
 struct LevelRes(Level);
@@ -626,6 +625,7 @@ fn main() {
     .init_resource::<sfnfont::SfnFonts>()
     .init_resource::<coursemusic::CourseMusic>()
     .add_plugins(pathmusic::plugin)
+    .add_plugins(patchmat::plugin)
     .add_plugins(racespeech::plugin)
     .insert_resource({
         let text = loc::GameText::load();
@@ -658,21 +658,32 @@ fn main() {
 struct Tex { handle: Handle<Image>, has_alpha: bool }
 
 /// Loads PNGs once, builds a mip chain, and remembers whether they use transparency.
-struct TexCache { dir: PathBuf, map: HashMap<String, Option<(Handle<Image>, bool)>>, disc: HashMap<String, image::RgbaImage> }
+struct TexCache { dir: PathBuf, map: HashMap<String, Option<(Handle<Image>, bool)>>, disc: HashMap<String, image::RgbaImage>, raw: bool }
 impl TexCache {
-    fn new(dir: PathBuf) -> Self { Self { dir, map: HashMap::new(), disc: HashMap::new() } }
+    fn new(dir: PathBuf) -> Self { Self { dir, map: HashMap::new(), disc: HashMap::new(), raw: false } }
     /// The textures of a folder of the level, the disc's when the level came from it (row E3a7).
     fn level(level: &Level, dir: PathBuf) -> Self {
         let disc = level.images.iter().filter(|(p, _)| p.parent() == Some(dir.as_path()))
             .filter_map(|(p, _)| Some((p.file_name()?.to_string_lossy().to_string(), level_image(level, p)?))).collect();
         Self { disc, ..Self::new(dir) }
     }
+    /// The same with the stored colours (0x80 = 1.0, colour and alpha), as `Rgba8Unorm` images: the terrain's
+    /// (`patchmat`)
+    fn level_raw(level: &Level, dir: PathBuf) -> Self {
+        let disc = level.images.iter().filter(|(p, _)| p.parent() == Some(dir.as_path()))
+            .filter_map(|(p, _)| Some((p.file_name()?.to_string_lossy().to_string(), level_image_raw(level, p)?))).collect();
+        Self { disc, raw: true, ..Self::new(dir) }
+    }
     fn get(&mut self, name: &str, images: &mut Assets<Image>) -> Option<Tex> {
-        let (dir, disc) = (&self.dir, &mut self.disc);
+        let (dir, disc, raw) = (&self.dir, &mut self.disc, self.raw);
         self.map.entry(name.to_string()).or_insert_with(|| {
-            let img = match disc.remove(name) { Some(i) => i, None => image::open(dir.join(name)).ok()?.to_rgba8() };
-            let has_alpha = img.pixels().any(|p| p.0[3] < 250);
-            Some((images.add(make_image(img, true)), has_alpha))
+            let img = match disc.remove(name) {
+                Some(i) => i,
+                None if raw => stored_range(image::open(dir.join(name)).ok()?.to_rgba8()),
+                None => image::open(dir.join(name)).ok()?.to_rgba8(),
+            };
+            let has_alpha = img.pixels().any(|p| p.0[3] < if raw { 125 } else { 250 });
+            Some((images.add(make_image(img, true, !raw)), has_alpha))
         }).clone().map(|(handle, has_alpha)| Tex { handle, has_alpha })
     }
 }
@@ -686,7 +697,27 @@ fn level_image(level: &Level, path: &Path) -> Option<image::RgbaImage> {
     }
 }
 
-fn make_image(img: image::RgbaImage, repeat: bool) -> Image {
+/// The same with the stored colours (0x80 = 1.0, colour and alpha): the disc's bytes as they are, or a folder's
+/// PNG (made full range) brought back by 128 / 255.
+fn level_image_raw(level: &Level, path: &Path) -> Option<image::RgbaImage> {
+    match level.images.get(path) {
+        Some(i) => image::RgbaImage::from_raw(i.width as u32, i.height as u32, i.rgba.clone()),
+        None => image::open(path).ok().map(|i| stored_range(i.to_rgba8())),
+    }
+}
+
+/// A full-range PNG brought back to the stored range: colour × 128 / 255, alpha halved. STANDIN: the folder's
+/// exports doubled the alpha capped at 255, so an alpha over 0x7f comes back as 0x7f or 0x80 only.
+fn stored_range(mut img: image::RgbaImage) -> image::RgbaImage {
+    for p in img.pixels_mut() {
+        for k in 0..3 { p.0[k] = ((p.0[k] as u32 * 128 + 127) / 255) as u8; }
+        p.0[3] = p.0[3].div_ceil(2);
+    }
+    img
+}
+
+/// `srgb`: the bytes are the picture's colours (the GPU makes them linear when sampled); else plain numbers
+fn make_image(img: image::RgbaImage, repeat: bool, srgb: bool) -> Image {
     let (w, h) = img.dimensions();
     let mut data = img.as_raw().clone();
     let mut levels = 1;
@@ -717,7 +748,7 @@ fn make_image(img: image::RgbaImage, repeat: bool) -> Image {
     }
     let mut image = Image::new_fill(
         Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-        TextureDimension::D2, &[0, 0, 0, 255], TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+        TextureDimension::D2, &[0, 0, 0, 255], if srgb { TextureFormat::Rgba8UnormSrgb } else { TextureFormat::Rgba8Unorm }, RenderAssetUsages::RENDER_WORLD);
     image.texture_descriptor.mip_level_count = levels;
     image.data = Some(data);
     let mode = if repeat { ImageAddressMode::Repeat } else { ImageAddressMode::ClampToEdge };
@@ -729,8 +760,6 @@ fn make_image(img: image::RgbaImage, repeat: bool) -> Image {
     });
     image
 }
-
-fn srgb_to_linear(c: f32) -> f32 { if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } }
 
 // ---------------------------------------------------------------- scene
 
@@ -883,7 +912,7 @@ fn spawn_level(
     commands: &mut Commands, level: &Level,
     meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>, mode: u32, has_course: bool,
 ) {
-    let t = spawn_terrain(commands, level, meshes, images, materials);
+    let t = spawn_terrain(commands, level, meshes, images);
     let snow = snow_draws(level, mode);
     println!("snow: {} (density {:.3})", if snow.on { "falls" } else { "none" }, snow.density);
     commands.insert_resource(snow::Snow::new(&snow));
@@ -1316,14 +1345,12 @@ fn switch_level(
     game.lineup = true;
 }
 
-fn spawn_terrain(
-    commands: &mut Commands, level: &Level,
-    meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>,
-) -> usize {
+fn spawn_terrain(commands: &mut Commands, level: &Level, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>) -> usize {
     // lightmap pages, sampled on the CPU into vertex colours (each patch owns an 8x8 texel square,
-    // so a 9x9 vertex grid captures all of it)
+    // so a 9x9 vertex grid captures all of it); the textures and lightmaps in their stored colours, blended as the
+    // GS does in `patchmat` (row G8q)
     let mut pages: HashMap<usize, Option<image::RgbaImage>> = HashMap::new();
-    let mut tex = TexCache::level(level, level.dir.join("Textures"));
+    let mut tex = TexCache::level_raw(level, level.dir.join("Textures"));
     let mut chunks: Chunks = HashMap::new();
     let mut ramps: Chunks = HashMap::new();
     let n = PATCH_SEGS;
@@ -1331,7 +1358,7 @@ fn spawn_terrain(
         if p.points.len() < 16 { continue; }
         let chunks = if p.trick_only_patch { &mut ramps } else { &mut chunks };
         let page = pages.entry(p.lightmap_id).or_insert_with(|| {
-            level_image(level, &level.dir.join("Lightmaps").join(format!("{:04}.png", p.lightmap_id)))
+            level_image_raw(level, &level.dir.join("Lightmaps").join(format!("{:04}.png", p.lightmap_id)))
         });
         let (cx, cz) = chunk_of(g2b(bezier_patch(&p.points, 0.5, 0.5).0));
         let buf = chunks.entry((p.texture_path.as_str(), false, cx, cz)).or_default();
@@ -1351,14 +1378,11 @@ fn spawn_terrain(
                         let (tw, th) = ((lw * w).max(1.0), (lh * h).max(1.0));
                         let x = lx * w + 0.5 + s * (tw - 1.0);
                         let y = ly * h + 0.5 + t * (th - 1.0);
-                        let c = bilinear(img, x - 0.5, y - 0.5);
-                        // The PS2 can't multiply by a lightmap, so the game *subtracts* it: the pages hold
-                        // orange where there is shade, which leaves the snow blue there. Multiplying by
-                        // (1 - lightmap) gives the same result on white snow and never goes negative.
-                        let f = |v: f32| srgb_to_linear((1.0 - v * LIGHTMAP_STRENGTH).clamp(0.0, 1.0));
-                        [f(c[0]), f(c[1]), f(c[2]), 1.0]
+                        // the lightmap texel as stored, colour and alpha: `patchmat` subtracts the colour and
+                        // scales by the alpha / 128
+                        bilinear(img, x - 0.5, y - 0.5)
                     }
-                    None => [1.0; 4],
+                    None => [0.0, 0.0, 0.0, 128.0 / 255.0],
                 };
                 buf.col.push(col);
             }
@@ -1372,8 +1396,20 @@ fn spawn_terrain(
         }
     }
     // the show-off ramps are only there in show-off events
-    let shown = spawn_chunks(commands, "Terrain", chunks, &mut tex, meshes, images, materials);
-    shown + spawn_chunks_with(commands, "ShowOffRamp", ramps, &mut tex, meshes, images, materials, (TrickOnly, Visibility::Hidden))
+    let shown = spawn_patch_chunks(commands, "Terrain", chunks, &mut tex, meshes, images, ());
+    shown + spawn_patch_chunks(commands, "ShowOffRamp", ramps, &mut tex, meshes, images, (TrickOnly, Visibility::Hidden))
+}
+/// The terrain's chunks, each given its texture's `patchmat::PatchMaterial` (the game's blend of the two passes)
+fn spawn_patch_chunks<B: Bundle + Clone>(
+    commands: &mut Commands, label: &str, chunks: Chunks, tex: &mut TexCache, meshes: &mut Assets<Mesh>,
+    images: &mut Assets<Image>, extra: B,
+) -> usize {
+    let n = chunks.len();
+    for ((name, _, cx, cz), buf) in chunks {
+        let t = tex.get(name, images).map(|t| t.handle);
+        commands.spawn((Name::new(format!("{label} {name} {cx},{cz}")), LevelEntity, Mesh3d(meshes.add(buf.build())), patchmat::PatchTex(t), extra.clone()));
+    }
+    n
 }
 #[derive(Component, Clone, Copy)]
 struct TrickOnly;
@@ -1435,17 +1471,17 @@ fn trick_only_ramps(game: Res<ui::Game>, mut world: ResMut<World>, mut rails: Re
     for mut v in &mut q { let want = if on { Visibility::Inherited } else { Visibility::Hidden }; if *v != want { *v = want; } }
 }
 
-fn bilinear(img: &image::RgbaImage, x: f32, y: f32) -> [f32; 3] {
+fn bilinear(img: &image::RgbaImage, x: f32, y: f32) -> [f32; 4] {
     let (w, h) = (img.width() as i32, img.height() as i32);
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
     let px = |xi: i32, yi: i32| {
         let p = img.get_pixel(xi.clamp(0, w - 1) as u32, yi.clamp(0, h - 1) as u32).0;
-        [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]
+        p.map(|v| v as f32 / 255.0)
     };
     let (a, b, c, d) = (px(x0 as i32, y0 as i32), px(x0 as i32 + 1, y0 as i32), px(x0 as i32, y0 as i32 + 1), px(x0 as i32 + 1, y0 as i32 + 1));
-    let mut o = [0.0; 3];
-    for k in 0..3 { o[k] = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy; }
+    let mut o = [0.0; 4];
+    for k in 0..4 { o[k] = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy; }
     o
 }
 
@@ -2870,7 +2906,7 @@ fn load_chars(level_dir: &Path, images: &mut Assets<Image>, materials: &mut Asse
         let mut mats = HashMap::new();
         for name in model.parts.iter().map(|p| p.texture.as_str()).chain(["bord"]) {
             let file = d.join(format!("{name}.png"));
-            let tex = disc_tex(&mut disc, name, 1).or_else(|| image::open(&file).ok().map(|i| i.to_rgba8())).map(|i| images.add(make_image(i, true)));
+            let tex = disc_tex(&mut disc, name, 1).or_else(|| image::open(&file).ok().map(|i| i.to_rgba8())).map(|i| images.add(make_image(i, true, true)));
             mats.insert(name.to_string(), materials.add(StandardMaterial {
                 base_color_texture: tex, unlit: true, cull_mode: None, double_sided: true, ..default()
             }));
@@ -2882,7 +2918,7 @@ fn load_chars(level_dir: &Path, images: &mut Assets<Image>, materials: &mut Asse
         });
         // bord1.png .. bord12.png, the rider's twelve boards (the plain bord.png if they are missing)
         let boards = (1..=12).map(|n| match disc_tex(&mut disc, "bord", n).or_else(|| image::open(d.join(format!("bord{n}.png"))).ok().map(|i| i.to_rgba8())) {
-            Some(i) => materials.add(StandardMaterial { base_color_texture: Some(images.add(make_image(i, true))), unlit: true, cull_mode: None, double_sided: true, ..default() }),
+            Some(i) => materials.add(StandardMaterial { base_color_texture: Some(images.add(make_image(i, true, true))), unlit: true, cull_mode: None, double_sided: true, ..default() }),
             None => mats.get("bord").cloned().unwrap_or_default(),
         }).collect();
         let data = trickdata::RIDERS.iter().position(|r| r.name.eq_ignore_ascii_case(&name)).unwrap_or(0);

@@ -3104,3 +3104,32 @@ Proven (`SLUS_203.26` disassembly + runner):
   `vf4` tests `|d| < r` whereas `vf5` tests `|d| <= r` and flips `n` via `Vec4_Scale(-1.0)` when `d < 0`, and `vf6`
   normalizes penetration via VU0 `vsqrt`/`vdiv`/`vmulq`).
 - Checked bit-for-bit across all 33 functions in `tests/world_final_tail.rs` (**`world` is now at 0 `not started`**).
+
+## The patches' colours on screen (G8q, `src/patchmat.rs`, `src/patch.wgsl`)
+
+**Proven** (read from the code already ported and checked):
+- `PS2Draw_WriteTexState` 0x1c5c88 sends the patch programs (lists' kinds 1..4) the vertex colour 0x80 in all four
+  lanes and four GIF tags: 0x302e4000 / 0x312e4000 (`drawlist::GIF_A` / `GIF_B`) are triangle strips, Gouraud,
+  textured, alpha blended, in context 1 / 2 (0x302ec000 / 0x312ec000 the same as fans).
+- The bind writes TEX0 with TCC 1 and TFX 0 (`texman`, bit 34): a texel modulated by 0x80 is the stored texel,
+  colour and alpha. A 32-bit texture is registered as PSMCT32 (`TexMan_RegisterTexture`, format 0 → psm 0), so its
+  alpha byte is used as it is (TEXA does not come in).
+- The Bezier draw (vf15 0x1d9f58) calls the renderer's +0x200 with mode 1: (+0x15, +0x17) = (3, 6), so ALPHA_1 is
+  0x44 ((Cs − Cd) × As >> 7 + Cd; the textures' alpha is 0x80, so the texel) and ALPHA_2 is 0x81 ((Cd − Cs) × As >>
+  7). The lightmap pass is drawn in context 2 with the lightmap bound in slot 1. COLCLAMP is 1 (`Gfx_ProgramDisplay`
+  0x1e4288), so the result is clamped to 0..255.
+- So a pixel is **(texel − lightmap texel) × the lightmap texel's alpha / 128**, clamped, and the frame buffer's
+  bytes are the picture.
+- Garibaldi's numbers (from the disc): the textures' colours run to 0x7f (alpha 0x80 or 0); the lightmaps' colours to
+  0x3f. A lightmap texel in full light is (0, 0, 0) with alpha 0xff, so the snow is doubled to white; in the shade
+  it is about (56, 20, 0) with alpha 76, so the snow loses its red and is scaled by 0.6: the blue shade. The
+  riders' textures (Eddie's suit, head, board) run to 0x80.
+
+**Ours:** the lightmap is sampled on the CPU at each patch's 9 × 9 points (bilinear, as the GS filters it) and
+carried in the vertex colours, colour and alpha as stored; the shader does the blend per pixel (STANDIN in
+`patchmat.rs`). Before this, the textures were doubled (`rgba_full_range`) and multiplied by 1 − 2 × the lightmap,
+with no alpha: the full light came out the same, the shade much lighter than the game's.
+
+**Left (row G8s):** the models (scenery, sky) and the riders are still drawn with their textures doubled; their
+colours come from the model programs' lighting (`cPS2GraphicsMan::DrawModel` 0x1e1f70 sends the light block's
+colours), which is not yet carried to the app.
