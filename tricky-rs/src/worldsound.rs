@@ -63,6 +63,11 @@ pub struct WorldLoop;
 #[derive(Component)]
 pub struct ScriptShot;
 
+/// A one-shot heard from a place: its level before the fall-off, the place and the fall-off distance (metres), for
+/// `BankInstance_UpdatePositional` 0x20b700's fall-off each tick (row X6h3).
+#[derive(Component)]
+pub struct Placed { base: f32, pos: Vec3, far: f32 }
+
 fn g2b(v: Vec3) -> Vec3 { Vec3::new(v.x, v.z, -v.y) * 0.01 }
 
 /// The emitters' volume curves (x = distance / radius).
@@ -88,8 +93,9 @@ fn knock_level(cms: f32) -> f32 {
     1.0
 }
 
-/// The one-shots' loss with distance from the listener (metres).
-fn falloff(d: f32) -> f32 { falloff_over(d, 30.0) }
+/// The knocks' and trigger sounds' fall-off distance (metres): `BankInstance_UpdatePositional` 0x20b700's 30 for an
+/// instance with none (+0x88 = 0).
+const KNOCK_FAR: f32 = 30.0;
 
 /// `SndVoice_DistanceVolume` 0x20aab8 (through `BankInstance_DistanceVolume` 0x20ab28), as a share of full volume:
 /// full within half a metre, falling as the square to none at the fall-off distance `far` (metres).
@@ -449,7 +455,7 @@ pub fn world_sound(
     time: Res<Time>, level: Res<LevelRes>, world: Res<World>, game: Res<ui::Game>, mode: Res<Mode>, sounds: Res<crate::sound::Sounds>,
     race: Res<RaceRes>, mut ws: ResMut<WorldSounds>, mut rider: ResMut<RiderRes>, mut props: ResMut<Props>, (mut parts, mut wa, shots_q): (ResMut<crate::particles::Particles>, ResMut<crate::worldanim::WorldAnim>, Query<(), With<ScriptShot>>),
     mut assets: ResMut<Assets<AudioSource>>, mut commands: Commands, cam: Query<&GlobalTransform, With<Camera3d>>,
-    mut sinks: Query<&mut AudioSink, With<WorldLoop>>,
+    (mut sinks, mut placed): (Query<&mut AudioSink, With<WorldLoop>>, Query<(&Placed, &mut AudioSink), Without<WorldLoop>>),
 ) {
     if !ws.on { return; }
     if ws.level.as_deref() != Some(level.0.dir.as_path()) {
@@ -467,29 +473,30 @@ pub fn world_sound(
 
     // one-shots: knocks against walls and props, and the scripts' sounds
     for v in ws.cool.values_mut() { *v -= dt; }
-    let mut shots: Vec<(String, f32)> = Vec::new();
+    // (the sound, its level before the fall-off, its place, its fall-off distance)
+    let mut shots: Vec<(String, f32, Vec3, f32)> = Vec::new();
     if let Some((c, speed)) = rider.0.wall_hit.take() {
         if let Some(i) = world.0.wall_instance(c, crate::rider::BODY_RADIUS + 0.05) {
             let i = i as usize;
             if let Some(w) = ws.collision.get(&i).cloned() {
                 if ws.cool.get(&i).is_none_or(|t| *t <= 0.0) {
                     ws.cool.insert(i, 0.8);
-                    shots.push((w, knock_level(speed * 100.0) * falloff(c.distance(ear))));
+                    shots.push((w, knock_level(speed * 100.0), c, KNOCK_FAR));
                 }
             }
         }
     }
     for p in props.0.iter_mut() {
         let Some(speed) = p.knock.take() else { continue };
-        if let Some(w) = ws.collision.get(&p.inst).cloned() { shots.push((w, knock_level(speed * 100.0) * falloff(p.pos.distance(ear)))); }
+        if let Some(w) = ws.collision.get(&p.inst).cloned() { shots.push((w, knock_level(speed * 100.0), p.pos, KNOCK_FAR)); }
     }
     let fired: Vec<usize> = std::mem::take(&mut parts.fired);
     for t in fired {
         let Some(list) = ws.script.get(&t).cloned() else { continue };
         // a trigger can set off a whole row of objects; the game's voices run out after a few
-        let mut near: Vec<(f32, String)> = list.into_iter().map(|(p, w)| (p.distance(ear), w)).filter(|(d, _)| *d < 30.0).collect();
+        let mut near: Vec<(f32, Vec3, String)> = list.into_iter().map(|(p, w)| (p.distance(ear), p, w)).filter(|(d, _, _)| *d < 30.0).collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (d, w) in near.into_iter().take(4) { shots.push((w, falloff(d))); }
+        for (_, p, w) in near.into_iter().take(4) { shots.push((w, 1.0, p, KNOCK_FAR)); }
     }
     // The scripts' op 8 on a disc course (`Sfx_ScriptSoundPlay` 0x2165c8): the course `BANK`'s program (the queue's
     // kind 2 is the bank slot, its id the program) at the object's place (+0x30), cut off past 31 m (the pending
@@ -500,32 +507,42 @@ pub fn world_sound(
     // pending fall-off (31) to the instance's +0x88 and cull (31) to +0x8c, which `BankInstance_UpdatePositional`
     // 0x20b700 uses (row X6h2). STANDIN: the volume is set once, when it starts, for `BankInstance_UpdatePositional`'s
     // every tick from the listener (pan, Doppler, cull and restart; row X6h3).
-    let mut script_shots: Vec<(Option<usize>, String, f32)> = Vec::new();
+    let mut script_shots: Vec<(Option<usize>, String, f32, Option<Vec3>)> = Vec::new();
     for (o, prog) in std::mem::take(&mut wa.sounds) {
         if ws.script_playing.get(&o).is_some_and(|e| shots_q.contains(*e)) { continue; }
         if ws.course_num == Some(4) && prog == 0x7a {
-            if let Some(w) = ws.bank_wav(0x7a) { script_shots.push((None, w, 1.0)); }
+            if let Some(w) = ws.bank_wav(0x7a) { script_shots.push((None, w, 1.0, None)); }
             continue;
         }
         let (Some(w), Some(&p)) = (ws.bank_wav(prog as usize), ws.inst_pos.get(o)) else { continue };
-        script_shots.push((Some(o), w, 0.9 * falloff_over(p.distance(ear), 31.0)));
+        script_shots.push((Some(o), w, 0.9, Some(p)));
     }
     if fx > 0.0 {
-        for (o, w, vol) in script_shots {
+        for (o, w, base, at) in script_shots {
+            let vol = base * at.map_or(1.0, |p| falloff_over(p.distance(ear), 31.0));
             if vol <= 0.01 { continue; }
             let (speed, lvl) = ws.tune(&w);
             if let Some(h) = ws.get(&mut assets, &w) {
-                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() }, ScriptShot)).id();
+                let mut e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() }, ScriptShot));
+                if let Some(pos) = at { e.insert(Placed { base: base * lvl, pos, far: 31.0 }); }
+                let e = e.id();
                 if let Some(o) = o { ws.script_playing.insert(o, e); }
             }
         }
-        for (w, vol) in shots {
+        for (w, base, pos, far) in shots {
+            let vol = base * falloff_over(pos.distance(ear), far);
             if vol <= 0.01 { continue; }
             let (speed, lvl) = ws.tune(&w);
             if let Some(h) = ws.get(&mut assets, &w) {
-                commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl * 0.9), speed, ..default() }));
+                commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl * 0.9), speed, ..default() }, Placed { base: base * lvl * 0.9, pos, far }));
             }
         }
+    }
+
+    // the one-shots playing: their fall-off from where the listener is now, each tick (`BankInstance_UpdatePositional`
+    // 0x20b700 on each instance; row X6h3). STANDIN: no pan, Doppler or cull and restart (Bevy plays them flat).
+    for (pl, mut sink) in placed.iter_mut() {
+        sink.set_volume(Volume::Linear(pl.base * falloff_over(pl.pos.distance(ear), pl.far)));
     }
 
     // the emitters around the listener
