@@ -2618,3 +2618,34 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   converting `pos * 10` ms.
 - Checked bit-for-bit across all 17 functions in `tests/audio_pathx_tail.rs` (`audio` `ported` 126 -> **109**,
   total `ported` 636 -> **619**, total `checked` 5,594 -> **5,611**).
+
+## `audio` `WorldEmitter`, `WorldTriggerMgr`, `AudioTGroups`, `CrowdBox`, `SndQueue` & `cSndPlayOpts` (row X3g, `audio_world_check.rs`, checked: `tests/audio_world_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Crowd boxes & voice helpers (`WorldEmitter_StopById` `0x220f98`, `Audio_SetVoiceVolume` `0x221000`,
+  `Audio_PlayCrowdCheer` `0x221068`, `Audio_ArmCrowdBox` `0x2210a8`, `Audio_StopCrowdBox` `0x2210c8`)**:
+  guard on `this+0x372c != 0` (and `handle >= 0` for the first two); `StopById`/`SetVoiceVolume` unpack
+  `(box_idx, slot)` via `0x220f80` and dispatch to `0x2201f8(box_ptr, slot, f12)` / `0x21fc68(box_ptr, slot, vol)`
+  with `0x190`-byte box stride; the three crowd-box helpers tail-jump to `0x2203a8`/`0x2206c8`/`0x2206e0`.
+- **Sound queue & `cSndPlayOpts` (`SndSys_PushEntry` `0x2210e8`, `SndQueue_StartLastVoice` `0x2212a0`,
+  `cSndPlayOpts::cSndPlayOpts` `0x226848`)**: `PushEntry` increments `this+0x20`, copies 24 bytes from `this+8`
+  into `arr24[idx]`, sign-extends byte 0 (`lb`) into `arr3c[idx]`, zeroes `this+0x44+idx*8` (8 bytes via `0x2fb468`),
+  and writes `arr74[idx] = [100, 0, 90, 50]` / `arr7c[idx] = 1`. `StartLastVoice` calls `0x21fc98(box_ptr, this, a1)`,
+  packs `(res << 8) | box_idx` when `res >= 0`, and decrements `this+0x20`. `cSndPlayOpts::cSndPlayOpts` calls
+  base `0x227960`, installs vtable `0x003a_02f8`, allocates 11 arrays via `0x2ccf70` (filling non-null blocks with
+  `0xdeadc0ed` via `0x2cc808`), pushes entry 0, calls `0x227708`, copies 24 bytes back to `this+8`, and decrements
+  `this+0x20`.
+- **World triggers, grid & hit SFX (`AudioTGroups_AddToGrid` `0x22b008`, `WorldTriggerMgr_Create` `0x22be18`,
+  `WorldTriggerMgr_ToBankProgram` `0x22c610`, `WorldEmitter_IsSpecialKey` `0x22c638`, `Sfx_PlayInstanceHit` `0x22d508`,
+  `WorldTriggerMgr_OtherKeyPlaying` `0x22dc38`, `WorldTriggerMgr_HasSameSound` `0x22dc88`,
+  `WorldEmitter_IsHitOnlyKey` `0x22e240`, `WorldEmitter_WasPlayed` `0x22e270`, `World_ResetAudio` `0x22e338`,
+  `WorldTriggerMgr_SetActive` `0x22e400`)**: `AddToGrid` computes cell ranges `(((v - origin) + cell) / cell) as i32 - 1`,
+  clamps to `[0, (*0x346488 +0x2c/+0x30) - 1]`, and prepends 8-byte pool nodes onto `0x14`-byte grid cells (`+0x10`).
+  `ToBankProgram` takes 5 args (`_this` overwritten with `*0x34370c`) and forwards to `0x22d8a8`. `Sfx_PlayInstanceHit`
+  tracks last instance at `this+0x4430`, resolves bank/program (`0x22d8a8` with `rider=1`), pushes onto `*0x343050`,
+  clamps `vol` to `[0, 0x7f]`, attaches optional rider (`+0x140`, `0x20fc60`), and starts via `0x20c948`.
+  `SetActive` tail-jumps to `0x21e498(*0x343050, active, stop_now)` without writing `this+0x443c` when both `active`
+  and `stop_now` are non-zero, otherwise stores `this+0x443c = active`.
+- Checked bit-for-bit across all 19 functions in `tests/audio_world_tail.rs` (`audio` `ported` 108 -> **89**,
+  total `ported` 618 -> **599**, total `checked` 5,612 -> **5,631**).
