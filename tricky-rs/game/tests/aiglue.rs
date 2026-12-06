@@ -110,3 +110,76 @@ fn player_follow_tracks_disc_aip_and_advances_on_reset() {
         assert!(tricky_game::aiglue::reset_place(&paths, &f).is_some());
     }
 }
+
+#[test]
+fn path_keep_matches_ccomputer_vf13() {
+    let Some(mut r) = r5900::Runner::from_env() else { return };
+    let obj = 0x0190_0100u32;
+    r.mem.write(0x0190_0000, &vec![0u8; 0x1000]);
+    for diff in [0u32, 1, 2] {
+        for skill in [0.4048_f32, 0.7549, 0.9092, 1.0] {
+            r.mem.write_u32(0x0032_dea4, diff);
+            r.mem.write_u32(obj + 0x86c, skill.to_bits());
+            r.cpu.gpr[4] = obj as u128;
+            r.call(0x0013_8460).unwrap();
+            let orig = r.cpu.fpr[0];
+            let got = tricky_game::aiglue::path_keep(diff, skill).to_bits();
+            assert_eq!(got, orig, "cComputer::vf13 diff={diff} skill={skill}");
+        }
+    }
+}
+
+/// Row G4n: computer riders start on their own start-gate AI paths (`cAI::vf14` 0x111108),
+/// keep their `AiRider` across tick 0, receive updated `skill` / analog crouch, and spread
+/// out along Garibaldi instead of stacking on one path.
+#[test]
+fn garibaldi_three_ai_riders_use_distinct_start_paths_and_spread() {
+    let Ok(disc_path) = std::env::var("TRICKY_DISC") else { return };
+    let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(&disc_path).unwrap());
+    let aip = tricky_data::aip::from_disc(&mut files, "gari", "aip").unwrap();
+    let paths: Vec<Path> = aip.ai_paths.iter().map(Path::from_aip).collect();
+    let starts: Vec<usize> = aip.start_positions.iter().map(|&i| i as usize).collect();
+
+    let n = 4usize; // 1 player (gate 0) + 3 AI (gates 1, 2, 3)
+    let mut ports = [
+        tricky_game::race::PortAi::default(),
+        tricky_game::race::PortAi::default(),
+        tricky_game::race::PortAi::default(),
+    ];
+    let mut riders = Vec::new();
+    let mut drivers = Vec::new();
+    for (i, gate) in [1usize, 2, 3].into_iter().enumerate() {
+        let slot = gate + 6usize.saturating_sub(n) / 2;
+        let start_path = starts.get(slot).copied();
+        let (pos, yaw) = tricky_game::aiglue::gate_place(&paths, &starts, gate, n, 1.0).unwrap();
+        let mut r = Rider::new(pos, yaw);
+        r.ai = true;
+        ports[i].start_path = start_path;
+        ports[i].difficulty = 0;
+        riders.push(r);
+        drivers.push(tricky_game::race::AiDriver::new(0.0, 0.7549));
+    }
+
+    // Tick 0: each AI rider must initialize on its own start-gate path (not all on path 0)
+    // and retain analog crouch + updated skill on subsequent ticks.
+    let mut seed = 0x51a7_2026u32;
+    let mut rand = || {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+        (seed >> 16) as i32 & 0x7fff
+    };
+    let mut init_paths = Vec::new();
+    for i in 0..3 {
+        let view = RaceView { grudge: Default::default(), place: i as i32, me: i as i32 + 1, others: &[], recs: &[], tick: 0, practice: false };
+        ports[i].frame(&mut riders[i], &mut drivers[i], &paths, &[], 0.7549, 1.0 / 60.0, &view, &mut rand);
+        let ai = ports[i].ai.as_ref().unwrap();
+        init_paths.push(ai.follow.path);
+        assert_eq!(Some(ai.follow.path), ports[i].start_path, "AI {i} must start on its gate path");
+        assert!(ports[i].input.crouch.is_some(), "AI {i} must carry analog crouch stick");
+    }
+    assert!(init_paths[0] != init_paths[1] && init_paths[1] != init_paths[2], "AI start paths must be distinct: {init_paths:?}");
+
+    // Tick 1 with updated skill: skill must propagate (not stay frozen at init)
+    let view = RaceView { grudge: Default::default(), place: 0, me: 1, others: &[], recs: &[], tick: 1, practice: false };
+    ports[0].frame(&mut riders[0], &mut drivers[0], &paths, &[], 0.4048, 1.0 / 60.0, &view, &mut rand);
+    assert_eq!(ports[0].ai.as_ref().unwrap().skill, 0.4048);
+}

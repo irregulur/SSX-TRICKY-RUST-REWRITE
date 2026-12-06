@@ -497,3 +497,12 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   and clears bits `0x6` on `*(model+0xe8)`.
 - Checked bit-for-bit across all 16 functions in `tests/ai_x3p_tail.rs`, bringing **`ai` to 100% `checked`**
   (`123` checked, `0` ported, `0` not started; total `ported` 433 -> **417**, total `checked` 5,797 -> **5,813**).
+
+## AI rider start paths, fork preference & rubber-band wiring (row G4n, proven, SLUS_203.26)
+
+- **`cComputer::vf13` (`0x138460`, vtable `0x36a910` + `0x74`)**: returns the probability `keep` (`0..1`) used by `Boarder_ChoosePathAhead` (`0x118830`) to keep its computed fork preference instead of falling back to 50. Proven: `0.0` when `RACE_DIFFICULTY` (`0x32dea4`) is `0`, `1.0` when `skill == 1.0`, else `skill / 1.1039999` (`0x3f8d_4fdf`). Ported in `aiglue::path_keep` and checked bit-for-bit against `r5900::Runner` (`tests/aiglue.rs::path_keep_matches_ccomputer_vf13`).
+- **Root causes of G4n (3 AI riders bunching within ~2 m)**:
+  1. `PortAi::frame` (`race.rs`) ignored each rider's start-gate AI path (`cAI::vf14` `0x111108` → `start_positions[gate + (6 - n) / 2]`), putting all 3 AI riders on path 0 via `sort_by_distance(...).first()`, and reset `self.ai` every tick while `d.idx == 0 && d.route.is_empty()`.
+  2. `PortAi::frame` never updated `AiRider::skill` after initial construction, and `aiglue::input_of` collapsed the analog crouch/brake sticks (`skill / 2.211699`) to digital `bool` (`1.0`).
+  3. `aiglue::AiRider::tick` hardcoded `keep: 1.0` instead of `cComputer::vf13` (`0x138460`), forcing identical fork choices.
+  4. `main.rs`'s rubber-band block applied both `min` and `max` simultaneously, indexed `MAX`/`MIN` by loop index `0..2` instead of the rider's gate slot, used `race.0.remaining` instead of the player's `to_finish`, and projected along `rider.yaw` instead of the AI's path heading (`rider+0x370`, `AI_RubberBandSpeedScale` `0x13a0f0`).

@@ -841,6 +841,10 @@ pub use crate::camera_host::ExactCam as ChaseCam;
 #[derive(Default)]
 pub struct PortAi {
     pub ai: Option<crate::aiglue::AiRider>,
+    /// start-gate AI path index (`cAI::vf14` 0x111108 -> `Boarder_SetRestartPoint` 0x118068), set before the race
+    pub start_path: Option<usize>,
+    /// race difficulty (`0x32dea4`), read by `cComputer::vf13` 0x138460
+    pub difficulty: u32,
     acc: f32,
     pub input: Input,
     seen: u32,
@@ -850,11 +854,14 @@ impl PortAi {
     /// One frame of `dt` seconds before the rider's step.
     #[allow(clippy::too_many_arguments)]
     pub fn frame(&mut self, r: &mut Rider, d: &mut AiDriver, paths: &[crate::aipath::Path], line: &[Vec3], skill: f32, dt: f32, view: &crate::aiglue::RaceView, rand: &mut dyn FnMut() -> i32) {
-        if self.ai.is_none() || r.respawns != self.seen || d.idx == 0 && d.route.is_empty() {
-            self.ai = Some(crate::aiglue::AiRider::new(paths, r.pos, skill));
+        if self.ai.is_none() || r.respawns != self.seen {
+            let start = if self.ai.is_none() { self.start_path } else { None };
+            self.ai = Some(crate::aiglue::AiRider::with_start_path(paths, start, r.pos, skill));
             self.seen = r.respawns;
         }
         let Some(a) = self.ai.as_mut() else { return };
+        a.skill = skill;
+        a.difficulty = self.difficulty;
         self.acc += dt;
         // STANDIN: the app's and the sim's frame clocks, for the game's one tick per frame
         let mut n = 0;
@@ -884,7 +891,7 @@ impl PortAi {
     pub fn input(&self, r: &Rider, d: &AiDriver, other: Input) -> Input {
         if self.ai.is_some() && r.grounded && r.rail.is_none() && r.crashed <= 0.0 && d.finished.is_none() {
             let p = self.input;
-            Input { steer: p.steer, tuck: p.tuck, brake: p.brake, jump: p.jump, boost: p.boost, ..other }
+            Input { steer: p.steer, tuck: p.tuck, brake: p.brake, crouch: p.crouch, brake_amt: p.brake_amt, jump: p.jump, boost: p.boost, ..other }
         } else { other }
     }
 }

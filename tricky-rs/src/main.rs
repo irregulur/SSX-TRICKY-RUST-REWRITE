@@ -2008,6 +2008,8 @@ fn ride(
         tweak: keys.pressed(KeyCode::KeyK) || key(KeyCode::ShiftLeft, KeyCode::ShiftRight),
         boost: key(KeyCode::ShiftLeft, KeyCode::ShiftRight),
         wind: None,
+        crouch: None,
+        brake_amt: None,
         reset: false,
     };
     let playing = game.screen == ui::Screen::Playing;
@@ -2165,6 +2167,10 @@ fn ride(
         put(r, mine);
         for o in opponents.0.iter_mut() {
             put(&mut o.rider, o.gate);
+            let slot = o.gate + 6usize.saturating_sub(n) / 2;
+            o.port.start_path = starts.get(slot).copied();
+            o.port.difficulty = game.round.min(2) as u32;
+            o.port.ai = None;
         }
     }
     if game.screen == ui::Screen::Menu {
@@ -2194,9 +2200,10 @@ fn ride(
         input = if lean { Input { tuck: input.tuck, brake: input.brake, ..Input::default() } } else { Input::default() };
     }
     if game.screen == ui::Screen::Results { input = Input { brake: true, ..Input::default() }; }
-    // the original's catch-up (Race_UpdatePlacingsAndRubberBand / AI_RubberBandSpeedScale): each
-    // rival's physics runs between 0.7x and 1.5x speed depending on how far it is from the player,
-    // inside a lead window per starting slot; and its skill is re-picked every second by who leads
+    // the original's catch-up (`Race_UpdatePlacingsAndRubberBand` 0x115100, `AI_RubberBandSpeedScale` 0x13a0f0,
+    // `AIComputer_UpdateSkillScale` 0x13a220): each AI rider gets a lead window for its race slot (only `max` when
+    // ahead of the player, only `min` when behind), `d = -dist * cos(bearing - path_heading)`, and its skill pair
+    // (`AI_InitSkill` 0x13a2b0) is re-picked every second by who leads
     if game.event == ui::Event::Race && !waiting && race.0.state == RaceState::Running {
         let track = list.dirs.get(list.current).and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let (off, end) = match track.as_str() {
@@ -2208,30 +2215,48 @@ fn ride(
         let (k, f) = [(0.6, 1.0), (0.4, 0.5), (0.35, 0.0)][level];
         const MAX: [f32; 6] = [5014.84, 4519.08, 4034.01, 4097.28, 3029.93, 2022.42];
         const MIN: [f32; 6] = [-1869.04, -2147.75, -2427.94, -2937.53, -3560.38, -4086.21];
-        let pairs = [(0.7549, 0.4048), (0.9092, 0.7084), (1.0, 0.9513)][level];
-        let course_len = race.0.remaining(0) * 100.0;
-        let rem = race.0.remaining(race.0.idx) * 100.0;
+        let (slow_skill, fast_skill) = tricky_game::aictl::init_skill(4, level as u32, level as u32);
+        let course_len = race.0.race_lines.as_ref()
+            .and_then(|rl| rl.to_finish.get(rl.main).copied())
+            .filter(|&l| l > 0.0)
+            .unwrap_or_else(|| race.0.remaining(0) * 100.0);
         *skill_clock += tick.dt();
         let repick = *skill_clock > 1.0;
         if repick { *skill_clock = 0.0; }
         let player_pos = r.pos;
         let dtf = |k: usize| race.0.to_finish(k).unwrap_or(f32::MAX);
         let player_dtf = dtf(0);
+        let player_rem_cm = if player_dtf < f32::MAX * 0.5 { player_dtf * 100.0 } else { race.0.remaining(race.0.idx) * 100.0 };
         for (slot, o) in opponents.0.iter_mut().enumerate() {
+            let ai_dtf = dtf(slot + 1);
+            let ai_ahead = ai_dtf < player_dtf;
             let to = player_pos - o.rider.pos;
-            let dist = Vec3::new(to.x, 0.0, to.z).length() * 100.0;
-            let head = heading(o.rider.yaw);
-            let cosang = if dist > 1.0 { Vec3::new(to.x, 0.0, to.z).normalize().dot(head) } else { 1.0 };
-            let d = -dist * cosang;
-            let base_max = MAX[slot.min(5)] + off * k;
-            let base_min = MIN[slot.min(5)] + off * k;
-            let max = if rem < end { base_max + rem * (1.0 - f) } else { base_max };
-            let min = if rem < end { -course_len } else { base_min };
+            let dx = to.x * 100.0;
+            let dy = -to.z * 100.0;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let d = if dist > 1.0 {
+                let bearing = dy.atan2(dx);
+                let path_h = o.port.ai.as_ref().map(|a| a.follow.heading)
+                    .unwrap_or_else(|| tricky_game::rider::ground_tick::game_yaw(o.rider.yaw));
+                -dist * tricky_game::math::cos(bearing - path_h)
+            } else {
+                0.0
+            };
+            let idx = o.gate.min(5);
+            let (min, max) = if ai_ahead {
+                let base_max = MAX[idx] + off * k;
+                let extra = if player_rem_cm < end { player_rem_cm * (1.0 - f) } else { 0.0 };
+                (-course_len, base_max + extra)
+            } else {
+                let base_min = MIN[idx] + off * k;
+                let min = if player_rem_cm < end { -course_len } else { base_min };
+                (min, course_len)
+            };
             let m: f32 = if d < min { ((d - min) / min + 1.0) * 1.1359849 } else if d > max { 2.0487268 / (d - max) } else { 1.0 };
             let m = m.clamp(0.70005476, 1.5022597);
             let step = 0.008446341 * tick.n as f32;
             o.driver.time_scale += (m - o.driver.time_scale).clamp(-step, step);
-            if repick { o.driver.skill = if player_dtf < dtf(slot + 1) { pairs.0 } else { pairs.1 }; }
+            if repick { o.driver.skill = if ai_ahead { fast_skill } else { slow_skill }; }
         }
     } else {
         for o in opponents.0.iter_mut() { o.driver.time_scale = 1.0; }

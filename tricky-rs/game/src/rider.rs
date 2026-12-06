@@ -220,6 +220,10 @@ pub struct Input {
     pub boost: bool,
     /// a computer rider's wind-up stick, apart from its steering (None: the stick is the steering)
     pub wind: Option<f32>,
+    /// a computer rider's analog crouch stick from `AIComputer_RideLine` (`0x1375c8`, None: digital `tuck`)
+    pub crouch: Option<f32>,
+    /// a computer rider's analog brake stick from `AIComputer_RideLine` (`0x1375c8`, None: digital `brake`)
+    pub brake_amt: Option<f32>,
     /// the reset button (action 0x25, `BTNMAP` select) pressed this tick
     pub reset: bool,
 }

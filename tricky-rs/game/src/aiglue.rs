@@ -20,16 +20,32 @@ fn stick(pad: u32, shl: u32) -> f32 {
 
 /// The pad word of `cComputer::GetControls` 0x1384b8 as the port's input: bit 1 the jump, bit 3 the boost
 /// (`Boarder_UpdateBoost`'s first button), the steer (bits 5..10), crouch (11..16) and brake (17..22) sticks.
-/// The game's steer is the port's negated (`GroundEnv`: `g.steer = -self.steer`). STANDIN: the port's input is
-/// digital where the crouch and brake are sticks (any amount is the button), for the game's analog ones (row G1).
+/// The game's steer is the port's negated (`GroundEnv`: `g.steer = -self.steer`).
 pub fn input_of(pad: u32) -> Input {
+    let c = stick(pad, 0xf);
+    let b = stick(pad, 9);
     Input {
         steer: -stick(pad, 0x15),
-        tuck: stick(pad, 0xf) > 0.0,
-        brake: stick(pad, 9) > 0.0,
+        tuck: c > 0.0,
+        brake: b > 0.0,
+        crouch: Some(c),
+        brake_amt: Some(b),
         jump: pad & 2 != 0,
         boost: pad & 8 != 0,
         ..Default::default()
+    }
+}
+
+/// `cComputer::vf13` 0x138460: probability (0..1) that `Boarder_ChoosePathAhead` keeps its computed path preference
+/// instead of falling back to 50. Returns 0.0 when `difficulty == 0` (`0x32dea4`), 1.0 when `skill == 1.0`, else
+/// `skill / 1.1039999` (`0x3f8d_4fdf`).
+pub fn path_keep(difficulty: u32, skill: f32) -> f32 {
+    if difficulty == 0 {
+        0.0
+    } else if skill == 1.0 {
+        1.0
+    } else {
+        skill / f32::from_bits(0x3f8d_4fdf)
     }
 }
 
@@ -210,6 +226,8 @@ pub fn can_reset(paths: &[Path], f: &Follow) -> bool {
 #[derive(Clone, Debug)]
 pub struct AiRider {
     pub skill: f32,
+    /// race difficulty (`0x32dea4`), read by `cComputer::vf13` 0x138460 for fork preference keep probability
+    pub difficulty: u32,
     pub speed: f32,
     pub target: i32,
     pub mode: Mode,
@@ -234,24 +252,30 @@ pub struct RaceView<'a> {
 impl AiRider {
     /// On the path nearest `pos` (`AIP_SortLinesByDistance`), projected from its start, riding the line.
     pub fn new(paths: &[Path], pos: Vec3, skill: f32) -> AiRider {
-        let p = game_pos(pos);
-        let path = aipath::sort_by_distance(paths, p, 1, false).first().copied().unwrap_or(0);
-        let mut follow = Follow { path, last: 0.0, along: 0.0, off: 0.0, near: [0.0; 4], ahead: [0.0; 4], heading: 0.0, cache: aipath::Cache::default() };
-        let (d, off) = paths[path].project_from(p, &mut follow.near, &mut follow.cache);
-        follow.along = d;
-        follow.last = d;
-        follow.off = off;
-        follow.ahead = paths[path].position_at(d + 800.0).0;
-        AiRider { skill, speed: 0.0, target: -1, mode: Mode::Line, follow, calls: Vec::new() }
+        Self::with_start_path(paths, None, pos, skill)
+    }
+
+    /// On the rider's start-gate path (`cAI::vf14` 0x111108 -> `Boarder_SetRestartPoint` 0x118068) when valid and
+    /// within 50 m of `pos`, else the nearest AI path (`AIP_SortLinesByDistance`), riding the line.
+    pub fn with_start_path(paths: &[Path], start_path: Option<usize>, pos: Vec3, skill: f32) -> AiRider {
+        let follow = follow_start(paths, start_path, pos).unwrap_or(Follow {
+            path: 0,
+            last: 0.0,
+            along: 0.0,
+            off: 0.0,
+            near: [0.0; 4],
+            ahead: [0.0; 4],
+            heading: 0.0,
+            cache: aipath::Cache::default(),
+        });
+        AiRider { skill, difficulty: 0, speed: 0.0, target: -1, mode: Mode::Line, follow, calls: Vec::new() }
     }
 
     /// One 60 Hz tick: the place on the path, then the mode's pad word as the port's input.
-    /// STANDIN: no grudge (`AIComputer_IsRivalTarget` sees none), the path preference kept always (rider virtual
-    /// +0x74 = 1), the place in the race 0 (rows G4e2, G4e3).
     pub fn tick(&mut self, r: &Rider, paths: &[Path], race: &RaceView, rand: &mut dyn FnMut() -> i32) -> Input {
         let pos = game_pos(r.pos);
         let vel = game_dir(r.vel * 100.0);
-        let c = Chooser { pos, vel, x41c: 0, class: r.stats.kind as u32, place: race.place, meter: r.boost, keep: 1.0 };
+        let c = Chooser { pos, vel, x41c: 0, class: r.stats.kind as u32, place: race.place, meter: r.boost, keep: path_keep(self.difficulty, self.skill) };
         aipath::update_path_ahead(paths, &mut self.follow, true, race.tick, &c, rand);
         let up = game_dir(r.normal);
         let fwd0 = game_dir(crate::rider::heading(r.yaw));

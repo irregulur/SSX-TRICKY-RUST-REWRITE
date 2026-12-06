@@ -1087,7 +1087,15 @@ impl Rider {
         // as the pad, `padhost::pack_record`)
         match self.ctl {
             _ if self.pad_from_host => {}
-            BUMP | CRUISE | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE => put(&mut pad, 5, six(-input.steer)),
+            BUMP | CRUISE | LAND_NORMAL | LAND_HARD | CHANGE_FAKIE | FAKIE_CRUISE => {
+                put(&mut pad, 5, six(-input.steer));
+                if let Some(c) = input.crouch {
+                    put(&mut pad, 11, six(c));
+                }
+                if let Some(b) = input.brake_amt {
+                    put(&mut pad, 17, six(b));
+                }
+            }
             PREWIND => {
                 put(&mut pad, 17, six(-input.steer));
                 put(&mut pad, 5, six(input.wind.unwrap_or(input.steer)));
