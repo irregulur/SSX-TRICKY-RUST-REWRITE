@@ -102,7 +102,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6f | `worldsound.rs`'s script sounds (SoundPlay, op 8, `Sfx_ScriptSoundPlay` 0x2165c8: the fireworks) from the disc: the course's scripts' op-8 programs on the course `BANK`, as the disc path of X6d takes emitters and knocks (`WorldSounds::load_level_disc`) | any | | | Gap of X6d |
+| X6f | `worldsound.rs`'s script sounds (SoundPlay, op 8, `Sfx_ScriptSoundPlay` 0x2165c8: the fireworks) from the disc: the course's scripts' op-8 programs on the course `BANK`, as the disc path of X6d takes emitters and knocks (`WorldSounds::load_level_disc`) | any | | irregulur/lynx (2026-12-06) | Gap of X6d |
 | X6g | `sound.rs`'s last by-ear shots (`glass`, `levelup`, `go`, the ride/air/grind/slide/crowd loops used without the board sounds): find the game's calls for them (the prop shatter, the boost tier change) and play those programs | any | X6e | | Gap of X6e |
 
 ## P5 Later
