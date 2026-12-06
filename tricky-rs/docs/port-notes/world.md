@@ -3130,6 +3130,15 @@ carried in the vertex colours, colour and alpha as stored; the shader does the b
 `patchmat.rs`). Before this, the textures were doubled (`rgba_full_range`) and multiplied by 1 − 2 × the lightmap,
 with no alpha: the full light came out the same, the shade much lighter than the game's.
 
-**Left (row G8s):** the models (scenery, sky) and the riders are still drawn with their textures doubled; their
-colours come from the model programs' lighting (`cPS2GraphicsMan::DrawModel` 0x1e1f70 sends the light block's
-colours), which is not yet carried to the app.
+**The models and the sky (G8s, `src/main.rs` `model_vertex_colour`, `TexMode::Modulated`).** Proven: the model
+program (VU1 program 5, its lights sent by `cPS2GraphicsMan::DrawModel` 0x1e1f70 from the instance's light block)
+makes each vertex colour ambient + Σ colour × max(0, n · dir), clamped to 255, alpha 0x80 (checked on the original
+program in `game/tests/vu1world.rs`); the batches are textured with TFX 0, so the GS gives (T × C) >> 7. The
+instances' light colours are already × 128 (Garibaldi: ambients 36..256, first lights up to 316). The sky box
+(`cSkyBoxObjNode::Draw` 0x1c79e8) is lit by the ambient 1.99 alone, which `Lights_Build` 0x1ce140 makes 254.7: the sky
+is its texture doubled. Ours: the texture as stored (alpha doubled, `rgba_modulated`) in sRGB and the vertex colour
+C / 128 made linear, so the product is the GS's byte (to the gamma's rounding). Before, the textures were doubled
+and the vertex colour C / 128 too, so the scenery was twice the game's (blown to white where C ≥ 128).
+
+**Left (row G8t):** the riders (textures still `rgba_full_range`, lit by our own sun, `rider_model`) and the folder
+crowd frames (`worldanim::crowd_frames`, full-range PNGs).

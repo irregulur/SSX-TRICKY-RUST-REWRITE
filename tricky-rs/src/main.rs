@@ -657,44 +657,70 @@ fn main() {
 
 struct Tex { handle: Handle<Image>, has_alpha: bool }
 
+/// How a cache's images hold their colours
+#[derive(Clone, Copy, PartialEq)]
+enum TexMode {
+    /// a folder's PNGs as they are (full range)
+    Full,
+    /// the stored colours as plain numbers (`Rgba8Unorm`, 0x80 = 1.0 in colour and alpha): the terrain's, blended
+    /// in `patchmat`
+    Stored,
+    /// the stored colours as the picture's (sRGB) with the alpha doubled (0x80 = opaque): what the GS gives when the
+    /// vertex colour is 0x80 (`ssh::Image::rgba_modulated`), for a draw whose vertex colours carry the rest of the
+    /// modulate (the models, the sky)
+    Modulated,
+}
+
 /// Loads PNGs once, builds a mip chain, and remembers whether they use transparency.
-struct TexCache { dir: PathBuf, map: HashMap<String, Option<(Handle<Image>, bool)>>, disc: HashMap<String, image::RgbaImage>, raw: bool }
+struct TexCache { dir: PathBuf, map: HashMap<String, Option<(Handle<Image>, bool)>>, disc: HashMap<String, image::RgbaImage>, mode: TexMode }
 impl TexCache {
-    fn new(dir: PathBuf) -> Self { Self { dir, map: HashMap::new(), disc: HashMap::new(), raw: false } }
-    /// The textures of a folder of the level, the disc's when the level came from it (row E3a7).
+    fn new(dir: PathBuf) -> Self { Self { dir, map: HashMap::new(), disc: HashMap::new(), mode: TexMode::Full } }
+    /// The textures of a folder of the level, the disc's when the level came from it (row E3a7), modulated (the
+    /// models' and the sky's, row G8s)
     fn level(level: &Level, dir: PathBuf) -> Self {
         let disc = level.images.iter().filter(|(p, _)| p.parent() == Some(dir.as_path()))
-            .filter_map(|(p, _)| Some((p.file_name()?.to_string_lossy().to_string(), level_image(level, p)?))).collect();
-        Self { disc, ..Self::new(dir) }
+            .filter_map(|(p, _)| Some((p.file_name()?.to_string_lossy().to_string(), level_image_modulated(level, p)?))).collect();
+        Self { disc, mode: TexMode::Modulated, ..Self::new(dir) }
     }
     /// The same with the stored colours (0x80 = 1.0, colour and alpha), as `Rgba8Unorm` images: the terrain's
     /// (`patchmat`)
     fn level_raw(level: &Level, dir: PathBuf) -> Self {
         let disc = level.images.iter().filter(|(p, _)| p.parent() == Some(dir.as_path()))
             .filter_map(|(p, _)| Some((p.file_name()?.to_string_lossy().to_string(), level_image_raw(level, p)?))).collect();
-        Self { disc, raw: true, ..Self::new(dir) }
+        Self { disc, mode: TexMode::Stored, ..Self::new(dir) }
     }
     fn get(&mut self, name: &str, images: &mut Assets<Image>) -> Option<Tex> {
-        let (dir, disc, raw) = (&self.dir, &mut self.disc, self.raw);
+        let (dir, disc, mode) = (&self.dir, &mut self.disc, self.mode);
         self.map.entry(name.to_string()).or_insert_with(|| {
             let img = match disc.remove(name) {
                 Some(i) => i,
-                None if raw => stored_range(image::open(dir.join(name)).ok()?.to_rgba8()),
-                None => image::open(dir.join(name)).ok()?.to_rgba8(),
+                None => {
+                    let i = image::open(dir.join(name)).ok()?.to_rgba8();
+                    match mode { TexMode::Full => i, TexMode::Stored => stored_range(i), TexMode::Modulated => modulated_range(i) }
+                }
             };
-            let has_alpha = img.pixels().any(|p| p.0[3] < if raw { 125 } else { 250 });
-            Some((images.add(make_image(img, true, !raw)), has_alpha))
+            let has_alpha = img.pixels().any(|p| p.0[3] < if mode == TexMode::Stored { 125 } else { 250 });
+            Some((images.add(make_image(img, true, mode != TexMode::Stored)), has_alpha))
         }).clone().map(|(handle, has_alpha)| Tex { handle, has_alpha })
     }
 }
 
-/// A texture or lightmap of the level by the path the folder has it at: the disc's (`Level::images`, row E3a7)
-/// when the level came from it, else the folder's PNG.
-fn level_image(level: &Level, path: &Path) -> Option<image::RgbaImage> {
+/// A texture of the level by the path the folder has it at, modulated (`TexMode::Modulated`): the disc's
+/// (`Level::images`, row E3a7) when the level came from it, else the folder's PNG brought back.
+fn level_image_modulated(level: &Level, path: &Path) -> Option<image::RgbaImage> {
     match level.images.get(path) {
-        Some(i) => image::RgbaImage::from_raw(i.width as u32, i.height as u32, i.rgba_full_range()),
-        None => image::open(path).ok().map(|i| i.to_rgba8()),
+        Some(i) => image::RgbaImage::from_raw(i.width as u32, i.height as u32, i.rgba_modulated()),
+        None => image::open(path).ok().map(|i| modulated_range(i.to_rgba8())),
     }
+}
+
+/// A full-range PNG brought back to the modulated range: colour × 128 / 255, the alpha as it is (the exports
+/// doubled it already)
+fn modulated_range(mut img: image::RgbaImage) -> image::RgbaImage {
+    for p in img.pixels_mut() {
+        for k in 0..3 { p.0[k] = ((p.0[k] as u32 * 128 + 127) / 255) as u8; }
+    }
+    img
 }
 
 /// The same with the stored colours (0x80 = 1.0, colour and alpha): the disc's bytes as they are, or a folder's
@@ -995,13 +1021,11 @@ fn spawn_animated(
                 let buf = bufs.entry(mat.texture_path.clone()).or_default();
                 for ((p, n), uv) in src.positions.iter().zip(&src.normals).zip(&src.uvs) {
                     let n_world = (rot_g * Vec3::from(*n)).normalize_or(Vec3::Z);
-                    let mut c = ambient;
-                    for (dir, colour) in lights { if dir.length_squared() > 1e-6 { c += colour * n_world.dot(dir.normalize()).max(0.0); } }
-                    let c = (c / 128.0).clamp(Vec3::ZERO, Vec3::splat(2.0));
+                    let c = model_vertex_colour(ambient, &lights, n_world);
                     buf.pos.push(g2b(Vec3::from(*p)).into());
                     buf.nrm.push([n[0], n[2], -n[1]]);
                     buf.uv.push(*uv);
-                    buf.col.push([c.x.powf(2.2), c.y.powf(2.2), c.z.powf(2.2), 1.0]);
+                    buf.col.push(c);
                 }
             }
             let child = commands.spawn((Transform::IDENTITY, Visibility::Inherited, ChildOf(root))).with_children(|p| {
@@ -1185,14 +1209,12 @@ fn spawn_props(
                 for ((p, n), uv) in src.positions.iter().zip(&src.normals).zip(&src.uvs) {
                     let local = g2b(m.transform_point3(Vec3::from(*p)));
                     let n_world = (rot_g * (Mat3::from_mat4(m) * Vec3::from(*n))).normalize_or(Vec3::Z);
-                    let mut c = ambient;
-                    for (dir, colour) in lights { if dir.length_squared() > 1e-6 { c += colour * n_world.dot(dir.normalize()).max(0.0); } }
-                    let c = (c / 128.0).clamp(Vec3::ZERO, Vec3::splat(2.0));
+                    let c = model_vertex_colour(ambient, &lights, n_world);
                     lo = lo.min(local); hi = hi.max(local);
                     buf.pos.push(local.into());
                     buf.nrm.push([n[0], n[2], -n[1]]);
                     buf.uv.push(*uv);
-                    buf.col.push([c.x.powf(2.2), c.y.powf(2.2), c.z.powf(2.2), 1.0]);
+                    buf.col.push(c);
                 }
             }
         }
@@ -1506,17 +1528,11 @@ fn bake_instance(level: &Level, set: &ModelSet, inst: &Instance, objs: &mut Hash
             let mut buf = MeshBuf::default();
             for ((p, n), uv) in src.positions.iter().zip(&src.normals).zip(&src.uvs) {
                 let n = (normal_m * Vec3::from(*n)).normalize_or(Vec3::Z);
-                // The game lights each object with up to three directional lights plus ambient,
-                // then multiplies by the texture with 128 meaning "unchanged". Bake that per vertex.
-                let mut c = ambient;
-                for (dir, colour) in lights {
-                    if dir.length_squared() > 1e-6 { c += colour * n.dot(dir.normalize()).max(0.0); }
-                }
-                let c = (c / 128.0).clamp(Vec3::ZERO, Vec3::splat(2.0));
+                let c = model_vertex_colour(ambient, &lights, n);
                 buf.pos.push(g2b(m.transform_point3(Vec3::from(*p))).into());
                 buf.nrm.push([n.x, n.z, -n.y]);
                 buf.uv.push(*uv);
-                buf.col.push([c.x.powf(2.2), c.y.powf(2.2), c.z.powf(2.2), 1.0]);
+                buf.col.push(c);
             }
             out.push((part.material_id.max(0) as usize, part.mesh_path.clone(), buf));
         }
@@ -1548,6 +1564,24 @@ fn spawn_instances(
 
 fn v3(a: [f32; 4]) -> Vec3 { Vec3::new(a[0], a[1], a[2]) }
 
+/// A model's vertex colour as the model program (VU1 program 5, sent its lights by `cPS2GraphicsMan::DrawModel`
+/// 0x1e1f70) makes it: the ambient plus each light's colour × max(0, normal · its direction), clamped to 255 (checked
+/// on the original program, `game/tests/vu1world.rs`), the alpha 0x80. The GS modulates the texel by it ((T × C) >>
+/// 7, TFX 0): with the texture modulated (`TexMode::Modulated`, the texel as stored) the vertex colour is C / 128,
+/// made linear as the texture's sRGB is (the product of the two is the frame buffer's byte, to the power 2.2).
+fn model_vertex_colour(ambient: Vec3, lights: &[(Vec3, Vec3); 3], n: Vec3) -> [f32; 4] {
+    let mut c = ambient;
+    for (dir, colour) in lights {
+        if dir.length_squared() > 1e-6 { c += *colour * n.dot(dir.normalize()).max(0.0); }
+    }
+    let c = c.clamp(Vec3::ZERO, Vec3::splat(255.0)) / 128.0;
+    [c.x.powf(2.2), c.y.powf(2.2), c.z.powf(2.2), 1.0]
+}
+
+/// The sky's vertex colour: `cSkyBoxObjNode::Draw` 0x1c79e8 lights it with the ambient 1.99 and three dark lights;
+/// `Lights_Build` 0x1ce140 makes that 1.99 × 128 (`model_vertex_colour`'s C)
+const SKY_COLOUR: [f32; 4] = [4.5444, 4.5444, 4.5444, 1.0]; // 1.99 ^ 2.2
+
 fn spawn_sky(
     commands: &mut Commands, level: &Level,
     meshes: &mut Assets<Mesh>, images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>,
@@ -1575,7 +1609,7 @@ fn spawn_sky(
         if src.positions.is_empty() { continue; }
         let n = src.positions.len();
         let t = set.materials.get(mat_id.max(0) as usize).and_then(|m| tex.get(&m.texture_path, images));
-        let mesh = MeshBuf { pos: src.positions, nrm: src.normals, uv: src.uvs, col: vec![[1.0; 4]; n], idx: vec![] }.build();
+        let mesh = MeshBuf { pos: src.positions, nrm: src.normals, uv: src.uvs, col: vec![SKY_COLOUR; n], idx: vec![] }.build();
         commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(materials.add(material(t.as_ref(), true))), Transform::from_matrix(m), ChildOf(sky)));
     }
 }
