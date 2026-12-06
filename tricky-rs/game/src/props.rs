@@ -397,6 +397,8 @@ mod draw_tests {
 
     #[test]
     fn pieces_draw_their_tumble_for_all_then_their_spread_for_all() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        crate::rand::own_streams();
         let _g = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let seed = 0x5eed_0b2b;
         let mut want = Rand::seeded(seed);

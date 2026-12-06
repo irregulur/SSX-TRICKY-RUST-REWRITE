@@ -141,9 +141,47 @@ pub const GAME_INIT_SEED: u32 = 0;
 /// is the one `RACE_SEED` gives.
 static STREAMS: std::sync::Mutex<Streams> = std::sync::Mutex::new(Streams { fx: Rand::seeded(RACE_SEED), game: Rand::seeded(RACE_SEED) });
 
-/// The global streams, locked for the caller's draws.
-pub fn streams() -> std::sync::MutexGuard<'static, Streams> {
-    STREAMS.lock().unwrap_or_else(|e| e.into_inner())
+/// The global streams, locked for the caller's draws (or this thread's own, after [`own_streams`]).
+pub fn streams() -> StreamsGuard {
+    match OWN.with(|o| o.get()) {
+        Some(cell) => StreamsGuard::Own(cell.borrow_mut()),
+        None => StreamsGuard::Global(STREAMS.lock().unwrap_or_else(|e| e.into_inner())),
+    }
+}
+
+/// The streams [`streams`] hands out: the global ones, or a thread's own.
+pub enum StreamsGuard {
+    Global(std::sync::MutexGuard<'static, Streams>),
+    Own(std::cell::RefMut<'static, Streams>),
+}
+
+impl std::ops::Deref for StreamsGuard {
+    type Target = Streams;
+    fn deref(&self) -> &Streams {
+        match self { StreamsGuard::Global(g) => g, StreamsGuard::Own(g) => g }
+    }
+}
+
+impl std::ops::DerefMut for StreamsGuard {
+    fn deref_mut(&mut self) -> &mut Streams {
+        match self { StreamsGuard::Global(g) => g, StreamsGuard::Own(g) => g }
+    }
+}
+
+thread_local! {
+    static OWN: std::cell::Cell<Option<&'static std::cell::RefCell<Streams>>> = const { std::cell::Cell::new(None) };
+}
+
+/// From now on this thread draws from streams of its own (seeded as the global ones start), not the game's global
+/// ones: for tests that compare draws while other tests draw in parallel (row X7). Not the game's: the app never
+/// calls it.
+pub fn own_streams() {
+    OWN.with(|o| {
+        if o.get().is_none() {
+            let s = Streams { fx: Rand::seeded(RACE_SEED), game: Rand::seeded(RACE_SEED) };
+            o.set(Some(Box::leak(Box::new(std::cell::RefCell::new(s)))));
+        }
+    });
 }
 
 /// `Rand_Game` 0x23d4d8 on the global stream.

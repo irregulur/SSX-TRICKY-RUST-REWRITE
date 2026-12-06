@@ -570,6 +570,8 @@ mod tests {
 
     #[test]
     fn level_emitters_draw_through_particle_sys_draw_vu1_program6_and_rand_fx() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        tricky_game::rand::own_streams();
         let build = || {
             tricky_game::rand::streams().seed_fx(0x1d84_9001);
             let cont = create_node(&sample_def(-1.0), Mat4::IDENTITY);

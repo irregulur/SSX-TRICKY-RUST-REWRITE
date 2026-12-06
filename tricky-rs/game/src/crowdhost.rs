@@ -1060,6 +1060,8 @@ MAXBEND1 = 1.0\n";
 
     #[test]
     fn crowd_host_cheer_wipeout_and_anticipation_flow() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        crate::rand::own_streams();
         crate::rand::streams().seed_fx(1);
         let mut h = CrowdHost::new();
         h.load_crowd(SAMPLE_CROWD_INF, b"GARI", 1, 3);
@@ -1120,6 +1122,8 @@ MAXBEND1 = 1.0\n";
 
     #[test]
     fn crowd_host_drives_real_sndmidi_on_eam_bytes() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        crate::rand::own_streams();
         crate::rand::streams().seed_fx(1);
         let eam: Vec<u8> = vec![
             b'M', b'I', b'D', b'x',
@@ -1167,6 +1171,8 @@ MAXBEND1 = 1.0\n";
 
     #[test]
     fn crowd_host_loads_and_plays_disc_crowd_inf_and_eams() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        crate::rand::own_streams();
         let Ok(disc_path) = std::env::var("TRICKY_DISC") else { return };
         let disc = tricky_data::disc::Disc::open(&disc_path).expect("open disc");
         let mut files = tricky_data::big::Files::new(disc);
@@ -1206,6 +1212,8 @@ MAXBEND1 = 1.0\n";
 
     #[test]
     fn world_crowd_emitters_from_disc_drive_crowd_box_and_cheers() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        crate::rand::own_streams();
         let Ok(disc_path) = std::env::var("TRICKY_DISC") else { return };
         let disc = tricky_data::disc::Disc::open(&disc_path).expect("open disc");
         let mut files = tricky_data::big::Files::new(disc);

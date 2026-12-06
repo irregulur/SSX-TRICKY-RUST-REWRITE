@@ -993,6 +993,8 @@ mod tests {
 
     #[test]
     fn board_effects_step_and_draw_through_vu1_program6_and_rand_fx() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        tricky_game::rand::own_streams();
         let run_once = || {
             tricky_game::rand::streams().seed_fx(0x1350_c001);
             let mut sp = test_spray();

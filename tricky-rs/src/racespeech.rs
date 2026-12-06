@@ -1158,6 +1158,8 @@ mod tests {
 
     #[test]
     fn cheer_and_wipeout_adapters_drive_crowd_host() {
+        // its own Rand_Fx stream: other tests draw from the global one in parallel (row X7)
+        tricky_game::rand::own_streams();
         tricky_game::rand::streams().seed_fx(1);
         let inf = b"[GLOBAL]\nTRICK3 = \"|data\\audio\\Cheer30.eam\"\nFALL1 = \"|data\\audio\\Ahh10.eam\"\nFALL2 = \"|data\\audio\\Ahh20.eam\"\nFALL3 = \"|data\\audio\\Ahh30.eam\"\n";
         let mut crowd = CrowdHost::new();
