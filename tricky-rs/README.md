@@ -214,8 +214,8 @@ The player's tricks (named, or "repeat" for one done again), wipe-outs and boost
 announcer too; `TRICKY_SPEECHLOG=1` prints them as `rider 0 Trick {..}`.
 
 - `ride.wav`, `air.wav`, `land.wav`, `jump.wav`, `grind.wav`, `rail_on.wav` from `zboard.bnk` (the board bank:
-  streams 4, 1, 2, 3, 54, 53), `boost.wav`, `crash.wav`, `glass.wav`, `menu_ok.wav`, `pickup.wav` from
-  `zBxsfx.bnk` (streams 5, 8, 25, 11, 23), `crowd.wav` from `Crowd.bnk`, `tricky.wav` from `tricky.bnk`, all
+  streams 4, 1, 2, 3, 54, 53), `boost.wav`, `crash.wav`, `menu_ok.wav`, `pickup.wav` from
+  `zBxsfx.bnk` (streams 5, 8, 11, 23), `crowd.wav` from `Crowd.bnk`, `tricky.wav` from `tricky.bnk`, all
   inside `DATA/AUDIO/AUDIO.BIG`. The banks carry no names, so which stream is which sound was picked by length,
   looping and tone, not read from the game: some may be the wrong sound. `menu_move.wav` is `zBxsfx.bnk` sound
   112, the one the game plays for a menu move (`Audio_PlayMenuMoveSound`, seen in the running game); stream 10,
@@ -257,7 +257,7 @@ emitter objects (fireworks triggers and so on) are not solid any more; one of th
 **Sound files as now used** (in `audio/`): `ride`, `air`, `grind`, `slide` (loops; `slide` plays while braking),
 `land`, `jump`, `rail_on`, `boost` (once, when a boost starts), `reset`, `countdown` (the start's beeps and a
 show-off's last ten seconds; GO has no sound of its own in the game, row X6g), `pickup`, `tricky`, `menu_move`
-(sound 112), `crowd`, and optional `crash.wav`, `glass.wav`. `audio/unlabeled/`
+(sound 112), `crowd`, and optional `crash.wav` (broken glass plays the object's own hit and script sounds, row X6i). `audio/unlabeled/`
 holds every distinct sound of the board, effects, Garibaldi, crowd and TRICKY banks, numbered, for identifying.
 
 **The courses' own sounds** (`audio/world/`, every bank of `DATA/AUDIO/AUDIO.BIG` decoded by

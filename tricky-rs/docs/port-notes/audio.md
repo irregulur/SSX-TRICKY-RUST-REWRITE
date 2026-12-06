@@ -2798,3 +2798,11 @@ Proven (disassembly):
 
 Port: the HUD state's env (`src/gamehud.rs` `StateEnv`) counts the 0x216930 calls into `GameHud::beeps`, which
 `sound::sound` plays as the countdown program. The `go` and `levelup` shots are gone. Left: `glass` (row X6i).
+
+Broken glass (X6i, proven): the game has no glass sound of its own. `cCrackedNode`'s `Update` 0x1455a0 (runs the
+object's event script, `Instance_GetEventScript` 0x25fe78, as a `cScriptNode`), `Finish` 0x1456c0, `Kill` 0x145740
+and `ApplyImpact` 0x145808 call no sound. A pane is heard through its hit sound (its `.adl` zone's word 0,
+`Sfx_InstanceCollision` 0x216c50: Merqury's `Mdl_WindowsA*` 0x38, `Mdl_ParlamentShatterWindow_0` 0x3f; Megaplex's
+`Mdl_Glass_*` have no zone) and its scripts' SoundPlay (op 8, X6f). The hit-only keys 0x10, 0x1c, 0x39 are not
+glass (Merqury's fire hydrants carry 0x1c). `sound.rs`'s `glass` shot is gone.
+

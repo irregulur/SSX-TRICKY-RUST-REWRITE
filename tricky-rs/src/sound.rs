@@ -11,7 +11,7 @@ use std::collections::HashMap;
 // STANDIN: effect samples picked from the banks by ear (audio/<name>.wav, README "Sound and snow"), and when to play them, for the
 // game's own sound programs where boardsound.rs and worldsound.rs have none yet (countdown and menu_move play the
 // game's own programs instead when the board sounds are loaded: `game_sfx`)
-const SHOTS: [&str; 11] = ["land", "jump", "rail_on", "crash", "glass", "menu_move", "countdown", "pickup", "tricky", "boost", "reset"];
+const SHOTS: [&str; 10] = ["land", "jump", "rail_on", "crash", "menu_move", "countdown", "pickup", "tricky", "boost", "reset"];
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Loop { Ride, Air, Grind, Slide, Crowd, Music(usize) }
@@ -188,8 +188,11 @@ pub fn sound(
         if r.crashed > 0.0 && !prev.crashed { play_at("crash", 1.0, 1.0); }
         if r.uber_ready() && !prev.uber { play_at("tricky", 0.9, 1.0); }
         if gone > prev.gone {
+            // a pane or fence broken: the game has no sound of its own for it (`cCrackedNode`'s `Update` 0x1455a0,
+            // `Finish` 0x1456c0, `Kill` 0x145740, `ApplyImpact` 0x145808 call none): the object's hit sound
+            // (`Sfx_InstanceCollision` 0x216c50, `worldsound.rs`) and its event script's SoundPlay (op 8) carry it (row X6i)
             let glass = props.0.iter().any(|p| p.hidden && matches!(&p.kind, Kind::Touch { pieces, .. } if !pieces.is_empty()) && (p.home.0 - r.pos).length() < 12.0);
-            play_at(if glass { "glass" } else { "pickup" }, 0.8, 1.0);
+            if !glass { play_at("pickup", 0.8, 1.0); }
         }
         // the countdown beeps every half second, four times (0.5, 1.0, 1.5, 2.0 s), and GO comes at 2.5 s
         let count = if race.0.state == RaceState::Countdown { (race.0.countdown * 2.0).ceil() as i32 } else { 0 };
