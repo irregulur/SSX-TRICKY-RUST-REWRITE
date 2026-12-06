@@ -71,7 +71,11 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   program at its own level, unplaced, and does not mark the object as sounding, as the queue is bypassed). Port, with `TRICKY_DISC`: `CellHost`'s `ScriptEvent::ScriptSound` →
   `WorldAnim::sounds` → `world_sound` plays `WorldSounds::bank_wav(program)` at `inst_pos[object]` (the course `.pbd`'s
   instance +0x30), one at a time per object (`ScriptShot`). Garibaldi's start (instances 768..815) asks program 82
-  (garibaldi1_82). STANDIN: the fall-off curve (ours, to 31 m) for `BankMonitor_AddInstance`'s (row X6h2).
+  (garibaldi1_82). Its fall-off (row X6h2, proven): `BankMonitor_AddInstance` 0x20bd68 copies the
+  pending fall-off and cull (both 31) to the instance's +0x88 and +0x8c, and `BankInstance_UpdatePositional` 0x20b700
+  scales it by `SndVoice_DistanceVolume` 0x20aab8 (full within 0.5 m, then ((far − d)/far)², none at 31 m; 30 m when
+  +0x88 is 0); `worldsound.rs`'s `falloff_over` runs the ported one. STANDIN: set once at the start, not each tick
+  (row X6h3).
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

@@ -91,8 +91,12 @@ fn knock_level(cms: f32) -> f32 {
 /// The one-shots' loss with distance from the listener (metres).
 fn falloff(d: f32) -> f32 { falloff_over(d, 30.0) }
 
-/// The same, silent at `far` metres.
-fn falloff_over(d: f32, far: f32) -> f32 { let k = ((far - (d - 0.5).max(0.0)) / far).max(0.0); k * k }
+/// `SndVoice_DistanceVolume` 0x20aab8 (through `BankInstance_DistanceVolume` 0x20ab28), as a share of full volume:
+/// full within half a metre, falling as the square to none at the fall-off distance `far` (metres).
+fn falloff_over(d: f32, far: f32) -> f32 {
+    use tricky_game::ps2f::F;
+    tricky_game::bankmon::instance_distance_volume(0x7f, F(d), F(far)) as f32 / 127.0
+}
 
 impl WorldSounds {
     fn get(&mut self, assets: &mut Assets<AudioSource>, name: &str) -> Option<Handle<AudioSource>> {
@@ -492,7 +496,10 @@ pub fn world_sound(
     // volume 31, -1), unless the object's last one is still queued.
     // On course 4 (Merqury City, 0x32de88) program 0x7a is the special play instead: the audio system's +0x6c (2,
     // 0x7a), as a front-end sound, from no place and at the program's own level, outside the queue (row X6h).
-    // STANDIN: our fall-off to 31 m, for `BankMonitor_AddInstance`'s (row X6h2).
+    // Its volume falls by `SndVoice_DistanceVolume` 0x20aab8 to 31 m: `BankMonitor_AddInstance` 0x20bd68 copies the
+    // pending fall-off (31) to the instance's +0x88 and cull (31) to +0x8c, which `BankInstance_UpdatePositional`
+    // 0x20b700 uses (row X6h2). STANDIN: the volume is set once, when it starts, for `BankInstance_UpdatePositional`'s
+    // every tick from the listener (pan, Doppler, cull and restart; row X6h3).
     let mut script_shots: Vec<(Option<usize>, String, f32)> = Vec::new();
     for (o, prog) in std::mem::take(&mut wa.sounds) {
         if ws.script_playing.get(&o).is_some_and(|e| shots_q.contains(*e)) { continue; }
