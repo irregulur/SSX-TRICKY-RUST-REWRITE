@@ -323,3 +323,34 @@ call-outs through `FeEnv`, floats as bits):
     which an earlier branch already took.
   - A quarter of the cases fill the matrices with zeros, −0, a negative denormal and ±1, so that both zero
     branches and the −0 of the stored y are reached. The stack under the call is random in every case.
+
+## App integration: director scripts on `ExactCam` (row E11l)
+
+- **Proven**: `ExactCam` (`tricky-rs/game/src/camera_host.rs`) now runs the game's checked director script machine
+  directly on its `0xec0`-byte `cBxCamera` object in `cBxCamera::vf1` `0x177078`'s order:
+  1. `Camera_UpdateRiderTracks` `0x174010` (`Camera_TrackRider` `0x173270` across the 26 rider slots).
+  2. Clock advance (`+0x10` by `1/60` = `0x3c888889`), clearing `+0x1c`, then `CamScript_Update` `0x175f50` and
+     `CamScript_UpdatePath` `0x175cb0`.
+     - Cuts go through `CamScript_CutTo` `0x174c98` (`Camera_GotoNamed` `0x174888` -> `CamCamera_EvalPosition`
+       `0x16e900` -> `CamCamera_EvalLookAt` `0x1722e8` -> `Camera_SmoothOutput` `0x174238` -> `Camera_UpdateCutFade`
+       `0x174b38`), passing `res.stage_yaw` from `Cam_StageAreaToWorld` `0x1777d0` (area 1 `Mdl_StageArea_Start`,
+       area 2 `Mdl_StageArea_Finish`) into `CamCamera_EvalLookAt`'s `extra` yaw parameter.
+     - Blends go through `CamScript_Blend` `0x175a08` into `CamScript_BlendLinear` `0x174d28` (preserving static
+       endpoints in `BlendState`) and `CamScript_BlendOrbit` `0x175450` (on `CamBlock`'s 71-word view and 17-word
+       lens blocks).
+     - Paths go through `CamScript_StartPath` `0x175ba0` / `CamScript_UpdatePath` `0x175cb0` (`Cml::raw_path`,
+       20 × 15-byte keyframe camera names + `count` at `+0x12c` + `speed` at `+0x130`).
+     - Mode switches (kinds 5 and 6) apply `Camera_SetMode` `0x1776d0` directly on `obj[0x428 / 4]`.
+  3. Unless a running script wrote the camera (`scripted != 0 && obj[0x1c / 4] != 0`), wipe-out blend (`+0x20`) and
+     `Camera_ChaseIfIdle` `0x174c70` cut to the active mode preset (`camera_ctl::PRESETS`).
+  4. `Game_UpdateCameras` `0x17f390` builds the 4×4 view matrix, basis, position, roll, FOV, and near plane for both
+     director scripts and chase cameras.
+- `tricky-rs/src/main.rs` no longer uses `tricky_data::intro::Director` (or `intro_view` / `shot_before`); pre-race
+  fly-throughs, staging/gate shots, and finish scenes all run through `ExactCam::{start_script, start_scripts,
+  stop_script, script_running, script_active, script_scene}` and render with `ExactCam`'s exact basis/FOV.
+- **Stand-in left for E11m**: `CamScript_StartScene` `0x176850` (kind 14) records the scene name in
+  `ExactCam::active_scene` (cleared when `CamScript_ResetActorAnims` `0x176f38` clears `obj[0x210 / 4]`) so
+  `main.rs`'s app-side scene actor/clip player continues working until row `E11m`.
+- **Verified**: `camera_host::tests` (5/5 passing with `TRICKY_DISC`, exercising `Cam_StageAreaToWorld`, Garibaldi's
+  `RaceLoaded`, `STG_COM_1`, and `FL_WIN_1` scripts, and returning cleanly to chase cam) and `cargo check --bin
+  tricky-rs`.

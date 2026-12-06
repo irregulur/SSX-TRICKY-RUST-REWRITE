@@ -94,6 +94,18 @@ impl Cml {
         let (d, b) = self.find(0, n)?;
         d.get(b..b + 0x174)
     }
+    /// Raw `0x374`-byte director script record body (`CamDirector`, CML kind 2: up to 20 × `0x2c`-byte steps at
+    /// `+0x000..+0x370` and step count `i32` at `+0x370`).
+    pub fn raw_director(&self, n: &str) -> Option<&[u8]> {
+        let (d, b) = self.find(2, n)?;
+        d.get(b..b + 0x374)
+    }
+    /// Raw `0x134`-byte camera path record body (`CamPath`, CML kind 3: up to 20 × 15-byte keyframe camera names at
+    /// `+0x000..+0x12c`, keyframe count `i32` at `+0x12c`, default speed `f32` at `+0x130`).
+    pub fn raw_path(&self, n: &str) -> Option<&[u8]> {
+        let (d, b) = self.find(3, n)?;
+        d.get(b..b + 0x134)
+    }
     /// A named camera; None for one that rides along with a rider (the chase cameras).
     pub fn camera(&self, n: &str) -> Option<Shot> {
         let (d, b) = self.find(0, n)?;

@@ -3482,24 +3482,33 @@ fn open_race_scene_files(anim: Option<&tricky_game::animhost::RiderAnim>, ids: &
 }
 
 fn chase_camera(
-    tick: Res<GameTick>, mut shot_before: Local<Option<intro::Shot>>, rider: Res<RiderRes>, world: Res<World>, mut chase: ResMut<CamRes>,
+    tick: Res<GameTick>, rider: Res<RiderRes>, world: Res<World>, mut chase: ResMut<CamRes>,
     (game, mut career, mut roster, lib): (Res<ui::Game>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>, Res<CharLib>),
     mut cam: Single<(&mut Transform, &mut Projection), (With<FlyCam>, Without<RiderModel>)>,
     keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut flash: Local<f32>, mut label: Query<&mut Text, With<CamLabel>>,
-    mut race: ResMut<RaceRes>, mut director: Local<Option<intro::Director>>, mut started: Local<bool>, opponents: Res<Opponents>,
+    mut race: ResMut<RaceRes>, mut fallback_director: Local<bool>, mut started: Local<bool>, opponents: Res<Opponents>,
     mut scene_files: Local<bool>,
 ) {
+    if let Some(cml) = race.0.cml.clone() {
+        chase.0.set_cml(cml);
+    }
+    chase.0.set_areas(race.0.stage, race.0.finish_area);
     let opponents_n = opponents.0.len();
     let use_game_scenes = roster.scenes.race_scene.has_selection;
     let skip = keys.just_pressed(KeyCode::Space) || pads.iter().any(|p| p.just_pressed(GamepadButton::South));
-    // the pre-race intro and post-race scenes (`PreRace` 0x112b88 / `EndRace` 0x113e10, row G11e)
+    // the pre-race intro and post-race scenes (`PreRace` 0x112b88 / `EndRace` 0x113e10, row G11e),
+    // driven by the game's camera script machine on `ExactCam` (row E11l)
     let post = race.0.post;
     if game.screen != ui::Screen::Playing || (race.0.state != RaceState::Countdown && post != 1 && post != 2) {
         *started = false;
         if game.screen != ui::Screen::Playing {
             *scene_files = false;
         }
-        if director.is_some() { *director = None; race.0.intro = false; }
+        if chase.0.script_active() || *fallback_director {
+            chase.0.stop_script();
+            *fallback_director = false;
+            race.0.intro = false;
+        }
         if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
     } else if use_game_scenes {
         let total_riders = (1 + opponents_n) as i32;
@@ -3509,23 +3518,23 @@ fn chase_camera(
             *scene_files = true;
         }
         if post == 1 || post == 2 {
-            if let Some(cml) = race.0.cml.clone() {
+            if race.0.cml.is_some() {
                 race.0.post = 2;
                 race.0.intro = true;
-                let cam_running = director.as_ref().is_some_and(|d| !d.done);
+                let cam_running = chase.0.script_running();
                 let mut marker_fn = |clip: i32| {
                     rider.0.anim.as_ref().map_or(-1, |a| if clip >= 0 { a.first_marker_frame(clip as u32) } else { -1 })
                 };
                 let step = roster.scenes.step_end_race(&career.0, total_riders, cam_running, skip, &mut marker_fn);
                 if let Some(script) = step.start_script {
                     if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
-                    *director = Some(intro::Director::new(&cml, &[script.as_str()]));
+                    chase.0.start_script(&script);
                 } else if step.stop_script {
-                    *director = None;
+                    chase.0.stop_script();
                     if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                 }
                 if step.done {
-                    *director = None;
+                    chase.0.stop_script();
                     race.0.intro = false;
                     chase.0.cut();
                     race.0.post = 3;
@@ -3549,21 +3558,21 @@ fn chase_camera(
                 }
             }
             if roster.scenes.phase == tricky_game::scenehost::Phase::PreRace {
-                if let Some(cml) = race.0.cml.clone() {
-                    let cam_running = director.as_ref().is_some_and(|d| !d.done);
+                if race.0.cml.is_some() {
+                    let cam_running = chase.0.script_running();
                     let mut marker_fn = |clip: i32| {
                         rider.0.anim.as_ref().map_or(-1, |a| if clip >= 0 { a.first_marker_frame(clip as u32) } else { -1 })
                     };
                     let step = roster.scenes.step_pre_race(&career.0, total_riders, cam_running, skip, &mut marker_fn);
                     if let Some(script) = step.start_script {
                         if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
-                        *director = Some(intro::Director::new(&cml, &[script.as_str()]));
+                        chase.0.start_script(&script);
                     } else if step.stop_script {
-                        *director = None;
+                        chase.0.stop_script();
                         if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                     }
                     if step.done {
-                        *director = None;
+                        chase.0.stop_script();
                         race.0.intro = false;
                         chase.0.cut();
                         if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
@@ -3573,9 +3582,10 @@ fn chase_camera(
         }
     } else if post == 1 {
         // STANDIN: fallback post-race director when `TRICKY_DISC` is absent (no `/SLUS_203.26` for `EndRace`).
-        if let Some(cml) = race.0.cml.clone() {
+        if race.0.cml.is_some() {
             let names: Vec<&str> = race.0.post_scripts.iter().map(|s| s.as_str()).collect();
-            *director = Some(intro::Director::new(&cml, &names));
+            chase.0.start_scripts(&names);
+            *fallback_director = true;
             race.0.intro = true;
             race.0.post = 2;
         } else { race.0.post = 3; }
@@ -3583,7 +3593,7 @@ fn chase_camera(
     else if !*started && game.since < 1.0 && race.0.state == RaceState::Countdown {
         *started = true;
         let quiet = std::env::var("TRICKY_INTRO").is_err() && (std::env::var("TRICKY_SIM").is_ok() || std::env::var("TRICKY_NOINTRO").is_ok() || std::env::var("TRICKY_SHOT").is_ok());
-        if let (Some(cml), false) = (race.0.cml.clone(), quiet) {
+        if race.0.cml.is_some() && !quiet {
             // STANDIN: fallback pre-race script picks when `TRICKY_DISC` is absent (no `/SLUS_203.26` for `PreRace`).
             let fly = match game.event { ui::Event::Race => "RaceLoaded", ui::Event::ShowOff => "ShowLoaded", ui::Event::FreeRide | ui::Event::Tutorial => "FreeLoaded" };
             let stg = format!("STG_COM_{}", 1 + fx_pick(4));
@@ -3596,94 +3606,88 @@ fn chase_camera(
                 _ if race_ev => vec![fly, stg.as_str(), gat.as_str()],
                 _ => vec![fly, "Gate_Master"],
             };
-            *director = Some(intro::Director::new(&cml, &scripts));
+            chase.0.start_scripts(&scripts);
+            *fallback_director = true;
             race.0.intro = true;
         }
     }
-    let mut intro_view = None;
-    if let (Some(d), Some(cml)) = (director.as_mut(), race.0.cml.clone()) {
-        // the director a tick at a time (`GameTick`); the shot it left before them, to draw between
-        if tick.n > 0 { *shot_before = d.shot; }
-        for _ in 0..tick.n { d.step(&cml, TICK, &mut tricky_game::rand::rand_fx); }
-        if std::env::var("TRICKY_INTRODBG").is_ok() { eprintln!("intro: done {} shot {:?} scene {:?}", d.done, d.shot.map(|s| s.pos), d.scene); }
-        // the riders' scene: started and stopped by the script
-        let want = if d.done { None } else { d.scene.clone() };
-        let stage = race.0.stage;
-        let finish_area = race.0.finish_area;
-        let cast = race.0.cast.clone();
-        let riders = 1 + opponents_n;
-        match (&mut race.0.scene, want) {
-            (Some(sc), Some(n)) if sc.name == n && !sc.ended => { sc.t += tick.dt(); }
-            (cur, Some(n)) => {
-                let actors = cml.scene_actors(&n);
-                let spots = actors.iter().map(|a| {
-                    let sp = a.spot;
-                    if !sp.place { return None; }
-                    // frame 1: relative to the start stage area, 2: the finish area
-                    let area = match sp.frame { 1 => stage, 2 => finish_area, _ => None };
-                    let (p, yaw) = match area {
-                        Some((loc, rot)) => { let x = rot * Vec3::X; (loc + rot * sp.pos, sp.yaw + x.y.atan2(x.x)) }
-                        None => (sp.pos, sp.yaw),
-                    };
-                    // game (x, y, z) cm, facing (cos yaw, sin yaw) -> Bevy metres and our yaw
-                    Some((Vec3::new(p.x, p.z, -p.y) * WORLD_SCALE, yaw - std::f32::consts::FRAC_PI_2))
-                }).collect();
-                let saved = cur.as_ref().map(|c| c.saved.clone()).unwrap_or_default();
-                let (clips, slot_of) = if use_game_scenes {
-                    let mut r_chars = Vec::with_capacity(riders);
-                    let mut r_boards = Vec::with_capacity(riders);
-                    r_chars.push(lib.chars.get(lib.player).map_or(0, |c| c.data as u32));
-                    r_boards.push(rider.0.stats.kind as u32);
-                    for o in &opponents.0 {
-                        r_chars.push(lib.chars.get(o.character).map_or(0, |c| c.data as u32));
-                        r_boards.push(o.rider.stats.kind as u32);
-                    }
-                    roster.scenes.assign_scene_actors(&actors, &r_chars, &r_boards, 0, &cml)
-                } else {
-                    match &cast { Some(c) => { let mut c = c.clone(); c.riders = riders; intro::post_scene(&n, &c) } None => (intro::scene_clips(&n), Vec::new()) }
-                };
-                *cur = Some(intro::SceneState { clips, name: n, spots, t: 0.0, saved, ended: false, slot_of });
-            }
-            (Some(sc), None) => { sc.ended = true; }
-            (None, None) => {}
-        }
-        if !use_game_scenes && (d.done || skip) {
-            if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
-            *director = None; race.0.intro = false; chase.0.cut(); if race.0.post == 2 { race.0.post = 3; }
-        } else if d.done {
-            if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
-        } else if let Some(s) = d.shot {
-            // drawn between ticks (`GameTick`), unless the shot cut
-            intro_view = Some(match *shot_before {
-                Some(b) if b.frame == s.frame && b.at_rider == s.at_rider && b.pos.distance(s.pos) < 300.0 => {
-                    let f = |now: f32, before: f32| tick.drawn(now, before);
-                    let turn = |now: f32, before: f32| now + rider::wrap(before - now) * tick.back();
-                    intro::Shot { pos: s.pos.lerp(b.pos, tick.back()), yaw: turn(s.yaw, b.yaw), pitch: turn(s.pitch, b.pitch), fov: f(s.fov, b.fov), ..s }
-                }
-                _ => s,
-            });
-        }
-    }
     // C / Triangle: the next camera (board, near, far, over), as in the original's options
-    if let Some(cml) = race.0.cml.clone() {
-        chase.0.set_cml(cml);
-    }
-    if game.screen == ui::Screen::Playing && (keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|p| p.just_pressed(GamepadButton::North))) {
+    if game.screen == ui::Screen::Playing && !chase.0.script_active() && (keys.just_pressed(KeyCode::KeyC) || pads.iter().any(|p| p.just_pressed(GamepadButton::North))) {
         chase.0.cycle(1);
         *flash = 1.5;
     }
     *flash = (*flash - tick.frame_dt).max(0.0);
     for mut t in label.iter_mut() { t.0 = if *flash > 0.0 { chase.0.name().to_uppercase() } else { String::new() }; }
-    // the exact game chase camera (row E11d) on all riders in race order, by the ticks run (`GameTick`)
+    // the exact game camera (rows E11d, E11l) on all riders in race order, by the ticks run (`GameTick`)
     let mut all_riders: Vec<&Rider> = Vec::with_capacity(1 + opponents.0.len());
     all_riders.push(&rider.0);
     for o in &opponents.0 {
         all_riders.push(&o.rider);
     }
     let (mut pos, mut look) = chase.0.update_riders(&world.0, &all_riders, 0, tick.dt());
-    // the camera on the rider as drawn (row G21, `DrawLerp`)
-    let shift = rider.1.at(rider.0.pos) - rider.0.pos;
-    (pos, look) = (pos + shift, look + shift);
+    if let Some(cml) = race.0.cml.clone() {
+        if chase.0.script_active() || *fallback_director {
+            if std::env::var("TRICKY_INTRODBG").is_ok() {
+                eprintln!("intro: running {} active {} pos {:?} scene {:?}", chase.0.script_running(), chase.0.script_active(), chase.0.pos, chase.0.script_scene());
+            }
+            // STANDIN (row E11m): the riders' scene started and stopped by the camera script
+            let want = if !chase.0.script_running() && !chase.0.script_active() { None } else { chase.0.script_scene().map(str::to_string) };
+            let stage = race.0.stage;
+            let finish_area = race.0.finish_area;
+            let cast = race.0.cast.clone();
+            let riders = 1 + opponents_n;
+            match (&mut race.0.scene, want) {
+                (Some(sc), Some(n)) if sc.name == n && !sc.ended => { sc.t += tick.dt(); }
+                (cur, Some(n)) => {
+                    let actors = cml.scene_actors(&n);
+                    let spots = actors.iter().map(|a| {
+                        let sp = a.spot;
+                        if !sp.place { return None; }
+                        // frame 1: relative to the start stage area, 2: the finish area
+                        let area = match sp.frame { 1 => stage, 2 => finish_area, _ => None };
+                        let (p, yaw) = match area {
+                            Some((loc, rot)) => { let x = rot * Vec3::X; (loc + rot * sp.pos, sp.yaw + x.y.atan2(x.x)) }
+                            None => (sp.pos, sp.yaw),
+                        };
+                        // game (x, y, z) cm, facing (cos yaw, sin yaw) -> Bevy metres and our yaw
+                        Some((Vec3::new(p.x, p.z, -p.y) * WORLD_SCALE, yaw - std::f32::consts::FRAC_PI_2))
+                    }).collect();
+                    let saved = cur.as_ref().map(|c| c.saved.clone()).unwrap_or_default();
+                    let (clips, slot_of) = if use_game_scenes {
+                        let mut r_chars = Vec::with_capacity(riders);
+                        let mut r_boards = Vec::with_capacity(riders);
+                        r_chars.push(lib.chars.get(lib.player).map_or(0, |c| c.data as u32));
+                        r_boards.push(rider.0.stats.kind as u32);
+                        for o in &opponents.0 {
+                            r_chars.push(lib.chars.get(o.character).map_or(0, |c| c.data as u32));
+                            r_boards.push(o.rider.stats.kind as u32);
+                        }
+                        roster.scenes.assign_scene_actors(&actors, &r_chars, &r_boards, 0, &cml)
+                    } else {
+                        match &cast { Some(c) => { let mut c = c.clone(); c.riders = riders; intro::post_scene(&n, &c) } None => (intro::scene_clips(&n), Vec::new()) }
+                    };
+                    *cur = Some(intro::SceneState { clips, name: n, spots, t: 0.0, saved, ended: false, slot_of });
+                }
+                (Some(sc), None) => { sc.ended = true; }
+                (None, None) => {}
+            }
+            if !use_game_scenes && (*fallback_director && (!chase.0.script_running() || skip)) {
+                if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
+                chase.0.stop_script();
+                *fallback_director = false;
+                race.0.intro = false;
+                chase.0.cut();
+                if race.0.post == 2 { race.0.post = 3; }
+            } else if !chase.0.script_running() && !chase.0.script_active() {
+                if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
+            }
+        }
+    }
+    // the camera on the rider as drawn (row G21, `DrawLerp`) while chasing
+    if !chase.0.script_active() {
+        let shift = rider.1.at(rider.0.pos) - rider.0.pos;
+        (pos, look) = (pos + shift, look + shift);
+    }
     let mut use_exact_basis = true;
     let mut roll = chase.0.roll;
     if game.screen == ui::Screen::Menu {
@@ -3710,22 +3714,7 @@ fn chase_camera(
         let v: Vec<f32> = o.split(',').filter_map(|x| x.parse().ok()).collect();
         if v.len() == 6 { pos = Vec3::new(v[0], v[1], v[2]); look = Vec3::new(v[3], v[4], v[5]); roll = 0.0; use_exact_basis = false; }
     }
-    let mut fov_h = chase.0.fov;
-    if let Some(s) = intro_view {
-        // game units (cm, Z up) to Bevy (m, Y up); a fixed camera looks along its yaw and pitch
-        // cameras of the shared scenes are placed relative to the course's start stage area
-        let area = match s.frame { 1 => race.0.stage, 2 => race.0.finish_area, _ => None };
-        let (gp, gyaw) = match area {
-            Some((loc, rot)) => { let x = rot * Vec3::X; (loc + rot * s.pos, s.yaw + x.y.atan2(x.x)) }
-            None => (s.pos, s.yaw),
-        };
-        pos = Vec3::new(gp.x, gp.z, -gp.y) * WORLD_SCALE;
-        let dir = Vec3::new(s.pitch.cos() * gyaw.cos(), s.pitch.cos() * gyaw.sin(), s.pitch.sin());
-        look = if s.at_rider { rider.0.pos + Vec3::Y } else { pos + Vec3::new(dir.x, dir.z, -dir.y) };
-        roll = 0.0;
-        fov_h = s.fov;
-        use_exact_basis = false;
-    }
+    let fov_h = chase.0.fov;
     chase.1 = use_exact_basis;
     let (tf, proj) = &mut *cam;
     **tf = if use_exact_basis {

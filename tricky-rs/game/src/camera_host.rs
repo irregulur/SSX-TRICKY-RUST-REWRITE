@@ -14,8 +14,10 @@ use crate::camera::{
     self, CamEnv, CamOut, CamP, Entry, LastDir, Line, LookEnv, LookEntry, LookP, LookRider, LookView, RayRes, Shake,
     SmoothEnv, StageOut, TargetRider, TrackRider, Tracker, WorldEnv,
 };
+use crate::camera_ctl;
 use crate::camera_update::{self, CamEntry, EntryEnv};
-use crate::camscript::{self, CutEnv, ScriptEnv};
+use crate::campath::{self, BlendCalls, BlendEnv, BlendState, CutFade, Key, KeyEnv, OrbitEnv, Owner};
+use crate::camscript::{self, CutEnv, ScriptEnv, Step, UpdateEnv};
 use crate::collide::CollisionWorld;
 use crate::orient;
 use crate::ps2f::F;
@@ -74,18 +76,19 @@ pub struct CamBlock {
     pub look: LookP,
     pub f168: f32,
     pub w170: u32,
+    /// Raw view words (`+0x00..+0x11c`, 71 words) for `CamScript_BlendOrbit` 0x175450.
+    pub view_words: [u32; 71],
+    /// Raw lens words (`+0x120..+0x164`, 17 words) for `CamScript_BlendOrbit` 0x175450.
+    pub lens_words: [u32; 17],
 }
 
 impl CamBlock {
-    /// Parse a raw `0x174`-byte camera record body from `COMMONOB.CML` (or a course `.cml`).
-    pub fn parse(b: &[u8]) -> Option<Self> {
-        if b.len() < 0x174 {
-            return None;
-        }
-        let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    /// Parse `CamP` from its 71 raw `u32` view words (`+0x00..+0x11c`).
+    pub fn parse_pos_words(w: &[u32; 71]) -> CamP {
+        let u = |o: usize| w[o / 4];
         let i = |o: usize| u(o) as i32;
         let f = |o: usize| f32::from_bits(u(o));
-        let pos = CamP {
+        CamP {
             w00: i(0x00),
             w04: i(0x04),
             w10: i(0x10),
@@ -115,45 +118,131 @@ impl CamBlock {
             f_110: f(0x110),
             f_114: f(0x114),
             f_118: f(0x118),
-        };
-        let l = 0x120;
-        let look = LookP {
-            w00: i(l),
-            w04: i(l + 0x04),
-            off: [f(l + 0x08), f(l + 0x0c), f(l + 0x10)],
-            f14: f(l + 0x14),
-            f18: f(l + 0x18),
-            f1c: f(l + 0x1c),
-            f20: f(l + 0x20),
-            f24: f(l + 0x24),
-            f28: f(l + 0x28),
-            w2c: i(l + 0x2c),
-            w30: i(l + 0x30),
-            w34: i(l + 0x34),
-            w38: i(l + 0x38),
-            f3c: f(l + 0x3c),
-            w40: i(l + 0x40),
-        };
-        Some(Self { pos, look, f168: f(0x168), w170: u(0x170) })
+        }
+    }
+
+    /// Parse `LookP` from its 17 raw `u32` lens words (`+0x120..+0x164`).
+    pub fn parse_look_words(w: &[u32; 17]) -> LookP {
+        let u = |o: usize| w[o / 4];
+        let i = |o: usize| u(o) as i32;
+        let f = |o: usize| f32::from_bits(u(o));
+        LookP {
+            w00: i(0x00),
+            w04: i(0x04),
+            off: [f(0x08), f(0x0c), f(0x10)],
+            f14: f(0x14),
+            f18: f(0x18),
+            f1c: f(0x1c),
+            f20: f(0x20),
+            f24: f(0x24),
+            f28: f(0x28),
+            w2c: i(0x2c),
+            w30: i(0x30),
+            w34: i(0x34),
+            w38: i(0x38),
+            f3c: f(0x3c),
+            w40: i(0x40),
+        }
+    }
+
+    /// Pack a `CamP` into its 71 raw `u32` view words (`+0x00..+0x11c`).
+    fn pack_pos_words(p: &CamP) -> [u32; 71] {
+        let mut w = [0u32; 71];
+        w[0x00 / 4] = p.w00 as u32;
+        w[0x04 / 4] = p.w04 as u32;
+        w[0x10 / 4] = p.w10 as u32;
+        w[0x14 / 4] = p.f14.to_bits();
+        w[0x18 / 4] = p.w18 as u32;
+        w[0x1c / 4] = p.w1c;
+        w[0x20 / 4] = p.w20 as u32;
+        w[0x24 / 4] = p.w24;
+        w[0x28 / 4] = p.w28 as u32;
+        w[0x2c / 4] = p.w2c as u32;
+        w[0x30 / 4] = p.w30 as u32;
+        w[0x3c / 4] = p.base[0].to_bits();
+        w[0x68 / 4] = p.base[1].to_bits();
+        w[0x94 / 4] = p.base[2].to_bits();
+        w[0xb8 / 4] = p.f_b8.to_bits();
+        w[0xc4 / 4] = p.f_c4.to_bits();
+        w[0xc8 / 4] = p.w_c8 as u32;
+        w[0xcc / 4] = p.f_cc.to_bits();
+        w[0xd0 / 4] = p.f_d0.to_bits();
+        w[0xd4 / 4] = p.w_d4 as u32;
+        w[0xd8 / 4] = p.w_d8 as u32;
+        w[0xdc / 4] = p.f_dc.to_bits();
+        w[0xe0 / 4] = p.w_e0 as u32;
+        w[0xf8 / 4] = p.w_f8 as u32;
+        w[0xfc / 4] = p.w_fc as u32;
+        w[0x100 / 4] = p.f_100.to_bits();
+        w[0x108 / 4] = p.w_108 as u32;
+        w[0x10c / 4] = p.f_10c.to_bits();
+        w[0x110 / 4] = p.f_110.to_bits();
+        w[0x114 / 4] = p.f_114.to_bits();
+        w[0x118 / 4] = p.f_118.to_bits();
+        w
+    }
+
+    /// Pack a `LookP` into its 17 raw `u32` lens words (`+0x120..+0x164`).
+    fn pack_look_words(l: &LookP) -> [u32; 17] {
+        let mut w = [0u32; 17];
+        w[0x00 / 4] = l.w00 as u32;
+        w[0x04 / 4] = l.w04 as u32;
+        w[0x08 / 4] = l.off[0].to_bits();
+        w[0x0c / 4] = l.off[1].to_bits();
+        w[0x10 / 4] = l.off[2].to_bits();
+        w[0x14 / 4] = l.f14.to_bits();
+        w[0x18 / 4] = l.f18.to_bits();
+        w[0x1c / 4] = l.f1c.to_bits();
+        w[0x20 / 4] = l.f20.to_bits();
+        w[0x24 / 4] = l.f24.to_bits();
+        w[0x28 / 4] = l.f28.to_bits();
+        w[0x2c / 4] = l.w2c as u32;
+        w[0x30 / 4] = l.w30 as u32;
+        w[0x34 / 4] = l.w34 as u32;
+        w[0x38 / 4] = l.w38 as u32;
+        w[0x3c / 4] = l.f3c.to_bits();
+        w[0x40 / 4] = l.w40 as u32;
+        w
+    }
+
+    /// Parse a raw `0x174`-byte camera record body from `COMMONOB.CML` (or a course `.cml`).
+    pub fn parse(b: &[u8]) -> Option<Self> {
+        if b.len() < 0x174 {
+            return None;
+        }
+        let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        let f = |o: usize| f32::from_bits(u(o));
+        let mut view_words = [0u32; 71];
+        for k in 0..71 {
+            view_words[k] = u(4 * k);
+        }
+        let mut lens_words = [0u32; 17];
+        for k in 0..17 {
+            lens_words[k] = u(0x120 + 4 * k);
+        }
+        let pos = Self::parse_pos_words(&view_words);
+        let look = Self::parse_look_words(&lens_words);
+        Some(Self { pos, look, f168: f(0x168), w170: u(0x170), view_words, lens_words })
     }
 }
 
 /// STANDIN: fallback `COMMONOB.CML` chase preset blocks used only when no `.cml` file is loaded (headless unit tests
 /// and level folders without `Camera/commonob.cml`); values match `DATA/CAMERA/COMMONOB.CML` verbatim.
 fn fallback_presets() -> HashMap<String, CamBlock> {
-    let make = |f14, w1c, w24, base_z, f_cc, f_d0, f_100, f_10c, f_110, f_114, f_118, off_z, f18, f20, f24, f28, w2c, w30, w34, f168| CamBlock {
-        pos: CamP {
+    let make = |f14, w1c, w24, base_z, f_cc, f_d0, f_100, f_10c, f_110, f_114, f_118, off_z, f18, f20, f24, f28, w2c, w30, w34, f168| {
+        let pos = CamP {
             w00: 1, w04: 0, w10: 1, f14, w18: 1, w1c, w20: 1, w24, w28: 0, w2c: 4, w30: 0,
             base: [0.0, 0.0, base_z], f_b8: 0.0, f_c4: 0.0,
             w_c8: 1, f_cc, f_d0, w_d4: 1, w_d8: 0, f_dc: 0.0, w_e0: 0,
             w_f8: 1, w_fc: 0, f_100, w_108: 0, f_10c, f_110, f_114, f_118,
-        },
-        look: LookP {
+        };
+        let look = LookP {
             w00: 1, w04: 0, off: [0.0, 0.0, off_z], f14: 0.0, f18, f1c: 0.0,
             f20, f24, f28, w2c, w30, w34, w38: 0, f3c: 1000.0, w40: 0,
-        },
-        f168,
-        w170: 0,
+        };
+        let view_words = CamBlock::pack_pos_words(&pos);
+        let lens_words = CamBlock::pack_look_words(&look);
+        CamBlock { pos, look, f168, w170: 0, view_words, lens_words }
     };
     let mut m = HashMap::new();
     m.insert("chase board".into(), make(6.0, 2, 0x4000_0000, 0.0, 150.0, 0.0, -0.5, -1.1, 0.6, 1.5, 1.0, 0.0, 0.27, 1.2, 4.0, 2.0, 1, 1, 0, 10.0));
@@ -190,6 +279,21 @@ pub struct ExactCam {
     blocks: HashMap<String, CamBlock>,
     /// Optional raw `Cml` handle to look up additional named cameras on demand.
     cml: Option<Arc<tricky_data::intro::Cml>>,
+    /// Course start stage area (`Mdl_StageArea_Start`, area 1) for `Cam_StageAreaToWorld` 0x1777d0.
+    stage_area: Option<(Vec3, Quat)>,
+    /// Course finish area (`Mdl_StageArea_Finish`, area 2) for `Cam_StageAreaToWorld` 0x1777d0.
+    finish_area: Option<(Vec3, Quat)>,
+    /// Linear blend endpoints (`0x3cda78` / `0x3cdad0` statics for `CamScript_BlendLinear` 0x174d28).
+    blend_state: BlendState,
+    /// Cut fade statics (`0x3365f4` / `0x3365f8` / `0x3365fc` for `Camera_UpdateCutFade` 0x174b38).
+    cut_fade: CutFade,
+    /// Queued fallback director scripts (used only when `!use_game_scenes`, popped in order).
+    script_queue: Vec<String>,
+    /// STANDIN: scene name started by `CamScript_Update` kind 14 (`CamScript_StartScene` 0x176850) and cleared by
+    /// `CamScript_ResetActorAnims` 0x176f38, read by `main.rs`'s app-side scene player until row E11m.
+    active_scene: Option<String>,
+    /// Loaded `CamPath` records referenced by `obj[PATH + 9]` (1-based handle).
+    paths: Vec<PathData>,
     /// Camera shake read indices (`0x335718` / `0x33571c`).
     shake: Shake,
     /// Last non-zero flat direction to target (`0x335724` / `0x335728`).
@@ -217,6 +321,7 @@ impl Default for ExactCam {
         obj[0x448 / 4] = 30.0f32.to_bits();
         obj[0x49c / 4] = 1.65f32.to_bits();
         obj[0x4a0 / 4] = 30.0f32.to_bits();
+        camscript::copy_name(&mut obj, 0x24, b"chase far");
         Self {
             pos: Vec3::ZERO,
             look: Vec3::NEG_Z * 5.0,
@@ -235,6 +340,13 @@ impl Default for ExactCam {
             trackers: std::array::from_fn(|_| Tracker::default()),
             blocks: fallback_presets(),
             cml: None,
+            stage_area: None,
+            finish_area: None,
+            blend_state: BlendState::default(),
+            cut_fade: CutFade::default(),
+            script_queue: Vec::new(),
+            active_scene: None,
+            paths: Vec::new(),
             shake: Shake { i0: 0, i1: 0 },
             last_dir: LastDir { x: 0.0, y: 1.0 },
             collide_counter: 0,
@@ -259,6 +371,70 @@ impl ExactCam {
             }
         }
         self.cml = Some(cml);
+    }
+
+    /// Set the course's start stage (`Mdl_StageArea_Start`, area 1) and finish (`Mdl_StageArea_Finish`, area 2)
+    /// transforms (game cm + quaternion) for `Cam_StageAreaToWorld` 0x1777d0.
+    pub fn set_areas(&mut self, stage: Option<(Vec3, Quat)>, finish_area: Option<(Vec3, Quat)>) {
+        self.stage_area = stage;
+        self.finish_area = finish_area;
+    }
+
+    /// `CamScript_Start` 0x175de0: start a named director script on `ExactCam`'s camera object.
+    pub fn start_script(&mut self, name: &str) {
+        self.script_queue.clear();
+        self.blend_state = BlendState::default();
+        self.active_scene = None;
+        let mut env = IdleScriptEnv;
+        camscript::start(&mut self.obj, name.as_bytes(), true, &mut env);
+    }
+
+    /// Start a fallback queue of named director scripts (used when `!use_game_scenes`): starts the first present
+    /// script via `CamScript_Start` 0x175de0 and queues the rest to run in order as each finishes.
+    pub fn start_scripts(&mut self, names: &[&str]) {
+        self.script_queue.clear();
+        self.blend_state = BlendState::default();
+        self.active_scene = None;
+        let present: Vec<&str> = names
+            .iter()
+            .copied()
+            .filter(|n| self.cml.as_ref().is_some_and(|c| c.has(n)))
+            .collect();
+        let Some((&first, rest)) = present.split_first() else {
+            return;
+        };
+        self.script_queue = rest.iter().rev().map(|s| (*s).to_string()).collect();
+        let mut env = IdleScriptEnv;
+        camscript::start(&mut self.obj, first.as_bytes(), true, &mut env);
+    }
+
+    /// `CamScript_Stop` 0x175eb8: stop any running director script and path, clearing its scene and cutting back.
+    pub fn stop_script(&mut self) {
+        self.script_queue.clear();
+        self.active_scene = None;
+        let mut env = IdleScriptEnv;
+        camscript::stop(&mut self.obj, true, &mut env);
+    }
+
+    /// `CamScript_IsRunning` 0x175e50: whether a director script is still running (false once it reaches a kind-7
+    /// hold or finishes, unless more fallback scripts are queued).
+    pub fn script_running(&self) -> bool {
+        camscript::is_running(&self.obj) != 0 || !self.script_queue.is_empty()
+    }
+
+    /// Whether a director script or camera path currently owns the camera (including a kind-7 hold on a still shot).
+    pub fn script_active(&self) -> bool {
+        self.obj[0x34 / 4] != 0 || self.obj[0x1e4 / 4] != 0
+    }
+
+    /// STANDIN (row E11m): scene name started by `CamScript_Update` kind 14, cleared by kind 15 / start / stop.
+    pub fn script_scene(&self) -> Option<&str> {
+        self.active_scene.as_deref()
+    }
+
+    /// Current cut fade level (`obj + 0x44c`, from `Camera_UpdateCutFade` 0x174b38).
+    pub fn cut_fade_level(&self) -> f32 {
+        f32::from_bits(self.obj[0x44c / 4])
     }
 
     /// Whether `COMMONOB.CML` camera blocks have been loaded.
@@ -319,14 +495,12 @@ impl ExactCam {
         let Some(&focus_rider) = riders.get(focus) else {
             return (self.pos, self.look);
         };
-        self.obj[0] = self.mode as u32;
-        self.obj[0x428 / 4] = MODE_PRESETS[self.mode].0;
-        if !self.initialized || focus_rider.respawns != self.seen_respawns {
+        if !self.initialized || (!self.script_active() && focus_rider.respawns != self.seen_respawns) {
             self.seen_respawns = focus_rider.respawns;
             self.cut();
         }
-        // Cut if focus rider jumped far away (e.g. teleport pad)
-        if self.initialized {
+        // Cut if focus rider jumped far away (e.g. teleport pad) while in chase cam
+        if self.initialized && !self.script_active() {
             let dist = self.pos.distance(focus_rider.pos);
             if dist > 40.0 {
                 self.cut();
@@ -345,7 +519,8 @@ impl ExactCam {
         (self.pos, self.look)
     }
 
-    /// One 60 Hz tick of `cBxCamera::vf1` 0x177078 + `CamScript_CutTo` 0x174c98 + `Game_UpdateCameras` 0x17f390.
+    /// One 60 Hz tick of `cBxCamera::vf1` 0x177078 + `CamScript_Update` 0x175f50 / `_UpdatePath` 0x175cb0 +
+    /// `Camera_ChaseIfIdle` 0x174c70 + `Game_UpdateCameras` 0x17f390.
     fn step_tick(&mut self, world: &CollisionWorld, riders: &[&Rider], focus: usize) {
         // 1. Build the 26-slot rider assignment (`Camera_SetFocusRider` 0x173c50)
         let mut slots: [Option<&Rider>; 26] = [None; 26];
@@ -373,6 +548,7 @@ impl ExactCam {
         }
 
         // 2. `Camera_UpdateRiderTracks` 0x174010 -> `Camera_TrackRider` 0x173270 on each active rider slot
+        self.obj[0xea8 / 4] = 1;
         let cut_force = self.obj[1] as i64;
         for i in 0..riders.len().min(8) {
             let tr = slots[i].map(track_rider_of);
@@ -390,28 +566,11 @@ impl ExactCam {
             }
         }
 
-        // 3. `cBxCamera::vf1` 0x177078 clock (+0x10) and wipe-out blend (+0x20 / obj[8])
+        // 3. `cBxCamera::vf1` 0x177078 clock (+0x10), scripted flag (+0x34), and script/path update
         let t = F(f32::from_bits(self.obj[0x10 / 4])) + F(TICK);
+        let scripted = self.obj[0x34 / 4];
         self.obj[0x1c / 4] = 0;
         self.obj[0x10 / 4] = t.0.to_bits();
-        let mode = self.obj[0x428 / 4];
-        if let Some(fr) = slots[0] {
-            let motion = fr.motion;
-            if mode != 1 && fr.ctl != 0x12 {
-                let a = F(f32::from_bits(self.obj[0x20 / 4]));
-                if self.obj[0xeb4 / 4] == 0 && (motion == 5 || motion == 6) {
-                    let n = a + F(f32::from_bits(0x3cee_eeef));
-                    let v = if f32::from_bits(0x3f7a_e148) < n.0 { 0x3f7a_e148 } else { n.0.to_bits() };
-                    self.obj[0x20 / 4] = v;
-                } else if 0.0 < a.0 {
-                    let n = a - F(f32::from_bits(0x3b44_9ba6));
-                    self.obj[0x20 / 4] = if n.0 < 0.0 { 0 } else { n.0.to_bits() };
-                }
-            }
-            if motion != 5 && motion != 6 {
-                self.obj[0xeb4 / 4] = 0;
-            }
-        }
 
         // Build `Entry` and `LookEntry` arrays from the 26 slots
         let entries: Vec<Entry> = (0..26)
@@ -429,14 +588,14 @@ impl ExactCam {
             })
             .collect();
         let focus_bone = slots[0].map_or([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]], |r| r.board_bone_frame());
-
-        // 4. `CamScript_CutTo` 0x174c98 -> `Camera_GotoNamed` 0x174888 -> `EvalPosition` + `EvalLookAt` + `SmoothOutput`
-        let name = MODE_PRESETS[self.mode].1;
-        let block = self.block(name).unwrap_or_else(|| fallback_presets().remove("chase far").unwrap());
         let table = shake_table();
-        let mut cut_env = HostCutEnv {
+
+        let mut env = HostScriptEnv {
             world,
-            block,
+            blocks: &self.blocks,
+            cml: self.cml.as_deref(),
+            stage_area: self.stage_area,
+            finish_area: self.finish_area,
             entries: &entries,
             look_entries: &look_entries,
             focus_bone,
@@ -444,8 +603,72 @@ impl ExactCam {
             shake_table: &table,
             last_dir: &mut self.last_dir,
             collide_counter: &mut self.collide_counter,
+            blend_state: &mut self.blend_state,
+            cut_fade: &mut self.cut_fade,
+            active_scene: &mut self.active_scene,
+            paths: &mut self.paths,
+            pending_path: None,
+            directors: Vec::new(),
         };
-        camscript::cut_to(&mut self.obj, name.as_bytes(), &mut cut_env);
+        camscript::update(&mut self.obj, &mut env);
+        camscript::update_path(&mut self.obj, &mut env);
+        if self.obj[0x210 / 4] == 0 {
+            *env.active_scene = None;
+        }
+        // Fallback multi-script queue (used only when `!use_game_scenes`)
+        if camscript::is_running(&self.obj) == 0 && !self.script_queue.is_empty() {
+            if let Some(next_name) = self.script_queue.pop() {
+                *env.blend_state = BlendState::default();
+                *env.active_scene = None;
+                camscript::start(&mut self.obj, next_name.as_bytes(), true, &mut env);
+                camscript::update(&mut self.obj, &mut env);
+                camscript::update_path(&mut self.obj, &mut env);
+            }
+        }
+
+        // 4. Unless a running script already wrote the camera this tick (`scripted != 0 && obj[0x1c/4] != 0`),
+        //    update wipe-out blend (+0x20) and cut to the mode's chase camera if idle (`Camera_ChaseIfIdle` 0x174c70).
+        if !(scripted != 0 && self.obj[0x1c / 4] != 0) {
+            let mode = self.obj[0x428 / 4];
+            if let Some(fr) = slots[0] {
+                let motion = fr.motion;
+                if mode != 1 && fr.ctl != 0x12 {
+                    let a = F(f32::from_bits(self.obj[0x20 / 4]));
+                    if self.obj[0xeb4 / 4] == 0 && (motion == 5 || motion == 6) {
+                        let n = a + F(f32::from_bits(0x3cee_eeef));
+                        let v = if f32::from_bits(0x3f7a_e148) < n.0 { 0x3f7a_e148 } else { n.0.to_bits() };
+                        self.obj[0x20 / 4] = v;
+                    } else if 0.0 < a.0 {
+                        let n = a - F(f32::from_bits(0x3b44_9ba6));
+                        self.obj[0x20 / 4] = if n.0 < 0.0 { 0 } else { n.0.to_bits() };
+                    }
+                }
+                if motion != 5 && motion != 6 {
+                    self.obj[0xeb4 / 4] = 0;
+                }
+            }
+            if self.obj[0x34 / 4] == 0 && self.obj[0x1e4 / 4] == 0 {
+                let mut name = "chase far";
+                if (1..=6).contains(&mode) {
+                    for (id, n) in camera_ctl::PRESETS {
+                        if id == mode {
+                            name = n;
+                        }
+                    }
+                }
+                if matches!(mode, 2 | 4 | 5 | 6) {
+                    self.mode = match mode {
+                        2 => 0,
+                        4 => 1,
+                        5 => 2,
+                        6 => 3,
+                        _ => self.mode,
+                    };
+                    self.obj[0] = self.mode as u32;
+                }
+                env.cut_to_named(&mut self.obj, name.as_bytes());
+            }
+        }
 
         // 5. `Game_UpdateCameras` 0x17f390: build exact 4×4 view matrix (+0xc0), pos (+0xb0), half-fov (+0x100)
         let entry = CamEntry {
@@ -624,15 +847,148 @@ impl WorldEnv for CamWorld<'_> {
     }
 }
 
+/// `Cam_StageAreaToWorld` 0x1777d0: transform `v` (with `w = 1.0`) by the start stage (area 1) or finish (area 2)
+/// instance matrix and return its X-row heading angle (`atan(y / x)` adjusted by ±π / ±π/2).
+fn stage_area_to_world(
+    stage: Option<(Vec3, Quat)>,
+    finish: Option<(Vec3, Quat)>,
+    area: i32,
+    v: [f32; 4],
+) -> StageOut {
+    let inst = match area {
+        1 => stage,
+        2 => finish,
+        _ => None,
+    };
+    let Some((loc, rot)) = inst else {
+        return StageOut { ret: false, v, yaw: 0.0 };
+    };
+    let p = loc + rot * Vec3::new(v[0], v[1], v[2]);
+    let rx = rot * Vec3::X;
+    let (x, y) = (F(rx.x), F(rx.y));
+    let angle = if x.ee() == 0.0 {
+        if y.ee() == 0.0 {
+            y.0
+        } else if 0.0 <= y.ee() {
+            f32::from_bits(0x3fc9_0fdb)
+        } else {
+            f32::from_bits(0xbfc9_0fdb)
+        }
+    } else {
+        let mut a = F((y / x).0.atan());
+        if x.ee() < 0.0 {
+            let pi = F(f32::from_bits(0x4049_0fdb));
+            a = if 0.0 < y.ee() { a + pi } else { a - pi };
+        }
+        a.0
+    };
+    StageOut { ret: true, v: [p.x, p.y, p.z, 1.0], yaw: angle }
+}
+
+struct DirectorData {
+    steps: Vec<Step>,
+    count: i32,
+}
+
+#[derive(Clone, Debug)]
+struct PathData {
+    keys: Vec<String>,
+    count: i32,
+    speed: f32,
+}
+
+fn parse_cstr(b: &[u8]) -> Vec<u8> {
+    if b.len() >= 4 && u32::from_le_bytes([b[0], b[1], b[2], b[3]]) == 0xDEAD_C0ED {
+        return Vec::new();
+    }
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    b[..end].to_vec()
+}
+
+fn parse_director(b: &[u8]) -> Option<DirectorData> {
+    if b.len() < 0x374 {
+        return None;
+    }
+    let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let f = |o: usize| f32::from_bits(u(o));
+    let count = (u(0x370) as i32).clamp(0, 20);
+    let mut steps = Vec::with_capacity(count as usize);
+    for i in 0..count as usize {
+        let e = i * 0x2c;
+        steps.push(Step {
+            name: parse_cstr(&b[e..e + 16]),
+            kind: u(e + 0x10),
+            a: u(e + 0x14),
+            b: f(e + 0x18),
+            c: f(e + 0x1c),
+            start: f(e + 0x20),
+            end: f(e + 0x24),
+            w28: u(e + 0x28),
+        });
+    }
+    Some(DirectorData { steps, count })
+}
+
+fn parse_path(b: &[u8]) -> Option<PathData> {
+    if b.len() < 0x134 {
+        return None;
+    }
+    let u = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+    let count = (u(0x12c) as i32).clamp(0, 20);
+    let speed = f32::from_bits(u(0x130));
+    let mut keys = Vec::with_capacity(count as usize);
+    for i in 0..count as usize {
+        let e = i * 15;
+        let bytes = parse_cstr(&b[e..e + 15]);
+        keys.push(String::from_utf8_lossy(&bytes).into_owned());
+    }
+    Some(PathData { keys, count, speed })
+}
+
+fn read_name_at(obj: &[u32], byte: usize) -> Vec<u8> {
+    let mut v = Vec::new();
+    for k in 0..0x10 {
+        let b = (obj[(byte + k) / 4] >> (8 * ((byte + k) % 4))) as u8;
+        if b == 0 {
+            break;
+        }
+        v.push(b);
+    }
+    v
+}
+
+/// Minimal `ScriptEnv` used when `CamScript_Start` / `CamScript_Stop` are invoked outside `step_tick`.
+struct IdleScriptEnv;
+
+impl KeyEnv for IdleScriptEnv {
+    fn key(&mut self, _: i32) -> Key {
+        campath::missing_key()
+    }
+}
+
+impl ScriptEnv for IdleScriptEnv {
+    fn owner(&mut self, _: u32) -> Owner { Owner { count: 0, speed: 0.0 } }
+    fn smooth(&mut self, _: &mut [u32]) {}
+    fn cut_fade(&mut self, _: &mut [u32]) {}
+    fn audio_cut(&mut self) {}
+    fn find_owner(&mut self) -> u32 { 0 }
+    fn first_position(&mut self, _: u32) -> [f32; 3] { [0.0; 3] }
+    fn audio_stop(&mut self) {}
+    fn entry_count(&mut self) -> i32 { 0 }
+    fn reset_rider_anim(&mut self, _: i32) {}
+}
+
 struct HostPosEnv<'a> {
     world: &'a CollisionWorld,
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
     focus_bone: [[f32; 4]; 4],
     collide_counter: &'a mut u32,
 }
 
 impl CamEnv for HostPosEnv<'_> {
-    fn stage_area_to_world(&mut self, _: i32, v: [f32; 4]) -> StageOut {
-        StageOut { ret: false, v, yaw: 0.0 }
+    fn stage_area_to_world(&mut self, area: i32, v: [f32; 4]) -> StageOut {
+        stage_area_to_world(self.stage_area, self.finish_area, area, v)
     }
     fn matrix(&mut self, _: i32) -> [[f32; 4]; 4] {
         self.focus_bone
@@ -664,9 +1020,103 @@ impl SmoothEnv for HostSmoothEnv<'_> {
     }
 }
 
+/// Evaluate `CamCamera_EvalPosition` 0x16e900 into a 22-word wanted record (`obj + 0x484` or blend record).
+#[allow(clippy::too_many_arguments)]
+fn eval_pos_into_rec(
+    pos_p: &mut CamP,
+    rec: &mut [u32],
+    flag: bool,
+    world: &CollisionWorld,
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
+    entries: &[Entry],
+    focus_bone: [[f32; 4]; 4],
+    shake: &mut Shake,
+    shake_table: &[f32],
+    collide_counter: &mut u32,
+) -> (u32, f32) {
+    let mut out = CamOut {
+        pos: [f32::from_bits(rec[0]), f32::from_bits(rec[1]), f32::from_bits(rec[2])],
+        v24: [f32::from_bits(rec[9]), f32::from_bits(rec[10]), f32::from_bits(rec[11])],
+        w30: rec[12],
+        w38: rec[14],
+        w3c: rec[15],
+        w40: rec[16],
+        w44: rec[17],
+        yaw: f32::from_bits(rec[19]),
+        pitch: f32::from_bits(rec[20]),
+    };
+    let mut env = HostPosEnv { world, stage_area, finish_area, focus_bone, collide_counter };
+    let res = camera::eval_position(pos_p, entries, &mut out, flag, &mut env, shake, shake_table);
+    for k in 0..3 {
+        rec[k] = out.pos[k].to_bits();
+        rec[9 + k] = out.v24[k].to_bits();
+    }
+    rec[12] = out.w30;
+    rec[14] = out.w38;
+    rec[15] = out.w3c;
+    rec[16] = out.w40;
+    rec[17] = out.w44;
+    rec[19] = out.yaw.to_bits();
+    rec[20] = out.pitch.to_bits();
+    (res.ret as u32, res.stage_yaw)
+}
+
+/// Evaluate `CamCamera_EvalLookAt` 0x1722e8 into a 22-word wanted record (`obj + 0x484` or blend record).
+#[allow(clippy::too_many_arguments)]
+fn eval_look_into_rec(
+    look_p: &LookP,
+    rec: &mut [u32],
+    timer: &mut f32,
+    eac: i64,
+    t2: i64,
+    extra: f32,
+    look_entries: &[LookEntry],
+    focus_bone: [[f32; 4]; 4],
+    last_dir: &mut LastDir,
+) {
+    let mut view = LookView {
+        pos: [f32::from_bits(rec[0]), f32::from_bits(rec[1]), f32::from_bits(rec[2])],
+        yaw: f32::from_bits(rec[3]),
+        pitch: f32::from_bits(rec[4]),
+        roll: f32::from_bits(rec[5]),
+        fov: f32::from_bits(rec[6]),
+        f48: f32::from_bits(rec[18]),
+    };
+    let mut env = HostLookEnv { focus_bone };
+    camera::eval_look_at(look_p, look_entries, &mut view, last_dir, timer, eac, t2, extra, &mut env);
+    rec[3] = view.yaw.to_bits();
+    rec[4] = view.pitch.to_bits();
+    rec[5] = view.roll.to_bits();
+    rec[6] = view.fov.to_bits();
+    rec[18] = view.f48.to_bits();
+}
+
+fn lookup_cam_block(
+    blocks: &HashMap<String, CamBlock>,
+    cml: Option<&tricky_data::intro::Cml>,
+    name: &[u8],
+) -> CamBlock {
+    let s = String::from_utf8_lossy(name);
+    let key = s.trim_end_matches('\0');
+    if let Some(b) = blocks.get(key) {
+        return b.clone();
+    }
+    if let Some(b) = cml.and_then(|c| c.raw_camera(key)).and_then(CamBlock::parse) {
+        return b;
+    }
+    blocks
+        .get("chase far")
+        .cloned()
+        .unwrap_or_else(|| fallback_presets().remove("chase far").unwrap())
+}
+
 struct HostCutEnv<'a> {
     world: &'a CollisionWorld,
-    block: CamBlock,
+    blocks: &'a HashMap<String, CamBlock>,
+    cml: Option<&'a tricky_data::intro::Cml>,
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
     entries: &'a [Entry],
     look_entries: &'a [LookEntry],
     focus_bone: [[f32; 4]; 4],
@@ -674,23 +1124,28 @@ struct HostCutEnv<'a> {
     shake_table: &'a [f32],
     last_dir: &'a mut LastDir,
     collide_counter: &'a mut u32,
+    cut_fade: &'a mut CutFade,
+    opened: Vec<Option<CamBlock>>,
+    active_cls: u32,
+    last_stage_yaw: f32,
 }
 
-impl crate::campath::KeyEnv for HostCutEnv<'_> {
-    fn key(&mut self, _: i32) -> crate::campath::Key {
-        crate::campath::missing_key()
+impl KeyEnv for HostCutEnv<'_> {
+    fn key(&mut self, _: i32) -> Key {
+        campath::missing_key()
     }
 }
 
 impl ScriptEnv for HostCutEnv<'_> {
-    fn owner(&mut self, _: u32) -> crate::campath::Owner {
-        crate::campath::Owner { count: 0, speed: 0.0 }
-    }
+    fn owner(&mut self, _: u32) -> Owner { Owner { count: 0, speed: 0.0 } }
     fn smooth(&mut self, obj: &mut [u32]) {
         let mut env = HostSmoothEnv { world: self.world };
         camera::smooth_output(obj, &mut env);
     }
-    fn cut_fade(&mut self, _: &mut [u32]) {}
+    fn cut_fade(&mut self, obj: &mut [u32]) {
+        let level = campath::update_cut_fade(self.cut_fade);
+        obj[0x44c / 4] = level.to_bits();
+    }
     fn audio_cut(&mut self) {}
     fn find_owner(&mut self) -> u32 { 0 }
     fn first_position(&mut self, _: u32) -> [f32; 3] { [0.0; 3] }
@@ -700,58 +1155,473 @@ impl ScriptEnv for HostCutEnv<'_> {
 }
 
 impl CutEnv for HostCutEnv<'_> {
-    fn class_open(&mut self, _: &[u8]) -> u32 { 1 }
-    fn class_close(&mut self, _: u32) {}
-    fn class_word_170(&mut self, _: u32) -> u32 { self.block.w170 }
-    fn class_f168(&mut self, _: u32) -> f32 { self.block.f168 }
+    fn class_open(&mut self, name: &[u8]) -> u32 {
+        let blk = lookup_cam_block(self.blocks, self.cml, name);
+        let id = (self.opened.len() + 1) as u32;
+        self.opened.push(Some(blk));
+        self.active_cls = id;
+        id
+    }
+    fn class_close(&mut self, cls: u32) {
+        if let Some(slot) = self.opened.get_mut(cls.saturating_sub(1) as usize) {
+            *slot = None;
+        }
+    }
+    fn class_word_170(&mut self, cls: u32) -> u32 {
+        self.opened
+            .get(cls.saturating_sub(1) as usize)
+            .and_then(|o| o.as_ref())
+            .map_or(0, |b| b.w170)
+    }
+    fn class_f168(&mut self, cls: u32) -> f32 {
+        self.opened
+            .get(cls.saturating_sub(1) as usize)
+            .and_then(|o| o.as_ref())
+            .map_or(30.0, |b| b.f168)
+    }
 
     fn eval_pos(&mut self, obj: &mut [u32], flag: u32) -> u32 {
-        let mut out = CamOut {
-            pos: [f32::from_bits(obj[0x484 / 4]), f32::from_bits(obj[0x488 / 4]), f32::from_bits(obj[0x48c / 4])],
-            v24: [f32::from_bits(obj[0x4a8 / 4]), f32::from_bits(obj[0x4ac / 4]), f32::from_bits(obj[0x4b0 / 4])],
-            w30: obj[0x4b4 / 4],
-            w38: obj[0x4bc / 4],
-            w3c: obj[0x4c0 / 4],
-            w40: obj[0x4c4 / 4],
-            w44: obj[0x4c8 / 4],
-            yaw: f32::from_bits(obj[0x4d0 / 4]),
-            pitch: f32::from_bits(obj[0x4d4 / 4]),
+        let Some(blk) = self.opened.get_mut(self.active_cls.saturating_sub(1) as usize).and_then(|o| o.as_mut()) else {
+            return 0;
         };
-        let mut env = HostPosEnv { world: self.world, focus_bone: self.focus_bone, collide_counter: self.collide_counter };
-        let res = camera::eval_position(&mut self.block.pos, self.entries, &mut out, flag != 0, &mut env, self.shake, self.shake_table);
-        for k in 0..3 {
-            obj[0x484 / 4 + k] = out.pos[k].to_bits();
-            obj[0x4a8 / 4 + k] = out.v24[k].to_bits();
-        }
-        obj[0x4b4 / 4] = out.w30;
-        obj[0x4bc / 4] = out.w38;
-        obj[0x4c0 / 4] = out.w3c;
-        obj[0x4c4 / 4] = out.w40;
-        obj[0x4c8 / 4] = out.w44;
-        obj[0x4d0 / 4] = out.yaw.to_bits();
-        obj[0x4d4 / 4] = out.pitch.to_bits();
-        res.ret as u32
+        let (ret, stage_yaw) = eval_pos_into_rec(
+            &mut blk.pos,
+            &mut obj[0x484 / 4..0x484 / 4 + 22],
+            flag != 0,
+            self.world,
+            self.stage_area,
+            self.finish_area,
+            self.entries,
+            self.focus_bone,
+            self.shake,
+            self.shake_table,
+            self.collide_counter,
+        );
+        self.last_stage_yaw = stage_yaw;
+        ret
     }
 
     fn eval_ang(&mut self, obj: &mut [u32], _flag: u32, eac: u32, t2: u32) {
-        let mut view = LookView {
-            pos: [f32::from_bits(obj[0x484 / 4]), f32::from_bits(obj[0x488 / 4]), f32::from_bits(obj[0x48c / 4])],
-            yaw: f32::from_bits(obj[0x490 / 4]),
-            pitch: f32::from_bits(obj[0x494 / 4]),
-            roll: f32::from_bits(obj[0x498 / 4]),
-            fov: f32::from_bits(obj[0x49c / 4]),
-            f48: f32::from_bits(obj[0x4cc / 4]),
+        let Some(blk) = self.opened.get(self.active_cls.saturating_sub(1) as usize).and_then(|o| o.as_ref()) else {
+            return;
         };
         let mut timer = f32::from_bits(obj[0x10 / 4]);
-        let mut env = HostLookEnv { focus_bone: self.focus_bone };
-        camera::eval_look_at(&self.block.look, self.look_entries, &mut view, self.last_dir, &mut timer, eac as i64, t2 as i64, 0.0, &mut env);
+        eval_look_into_rec(
+            &blk.look,
+            &mut obj[0x484 / 4..0x484 / 4 + 22],
+            &mut timer,
+            eac as i64,
+            t2 as i64,
+            self.last_stage_yaw,
+            self.look_entries,
+            self.focus_bone,
+            self.last_dir,
+        );
         obj[0x10 / 4] = timer.to_bits();
-        obj[0x490 / 4] = view.yaw.to_bits();
-        obj[0x494 / 4] = view.pitch.to_bits();
-        obj[0x498 / 4] = view.roll.to_bits();
-        obj[0x49c / 4] = view.fov.to_bits();
-        obj[0x4cc / 4] = view.f48.to_bits();
     }
+}
+
+struct HostScriptEnv<'a> {
+    world: &'a CollisionWorld,
+    blocks: &'a HashMap<String, CamBlock>,
+    cml: Option<&'a tricky_data::intro::Cml>,
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
+    entries: &'a [Entry],
+    look_entries: &'a [LookEntry],
+    focus_bone: [[f32; 4]; 4],
+    shake: &'a mut Shake,
+    shake_table: &'a [f32],
+    last_dir: &'a mut LastDir,
+    collide_counter: &'a mut u32,
+    blend_state: &'a mut BlendState,
+    cut_fade: &'a mut CutFade,
+    active_scene: &'a mut Option<String>,
+    paths: &'a mut Vec<PathData>,
+    pending_path: Option<PathData>,
+    directors: Vec<Option<DirectorData>>,
+}
+
+impl HostScriptEnv<'_> {
+    fn cut_to_named(&mut self, obj: &mut [u32], name: &[u8]) {
+        let mut cut_env = HostCutEnv {
+            world: self.world,
+            blocks: self.blocks,
+            cml: self.cml,
+            stage_area: self.stage_area,
+            finish_area: self.finish_area,
+            entries: self.entries,
+            look_entries: self.look_entries,
+            focus_bone: self.focus_bone,
+            shake: self.shake,
+            shake_table: self.shake_table,
+            last_dir: self.last_dir,
+            collide_counter: self.collide_counter,
+            cut_fade: self.cut_fade,
+            opened: Vec::new(),
+            active_cls: 0,
+            last_stage_yaw: 0.0,
+        };
+        camscript::cut_to(obj, name, &mut cut_env);
+    }
+
+    fn eval_key_camera(&mut self, name: &str) -> Key {
+        let mut blk = lookup_cam_block(self.blocks, self.cml, name.as_bytes());
+        let mut rec = [0u32; 22];
+        rec[6] = 1.65f32.to_bits();
+        let (_, stage_yaw) = eval_pos_into_rec(
+            &mut blk.pos,
+            &mut rec,
+            true,
+            self.world,
+            self.stage_area,
+            self.finish_area,
+            self.entries,
+            self.focus_bone,
+            self.shake,
+            self.shake_table,
+            self.collide_counter,
+        );
+        let mut timer = 500.0f32;
+        eval_look_into_rec(
+            &blk.look,
+            &mut rec,
+            &mut timer,
+            0,
+            0,
+            stage_yaw,
+            self.look_entries,
+            self.focus_bone,
+            self.last_dir,
+        );
+        let f = f32::from_bits;
+        Key {
+            pos: [f(rec[0]), f(rec[1]), f(rec[2])],
+            ang: [f(rec[3]), f(rec[4]), f(rec[5])],
+            w: f(rec[6]),
+        }
+    }
+}
+
+impl KeyEnv for HostScriptEnv<'_> {
+    fn key(&mut self, i: i32) -> Key {
+        let name = self
+            .paths
+            .last()
+            .and_then(|p| p.keys.get(i as usize))
+            .cloned();
+        match name {
+            Some(n) => self.eval_key_camera(&n),
+            None => campath::missing_key(),
+        }
+    }
+}
+
+impl ScriptEnv for HostScriptEnv<'_> {
+    fn owner(&mut self, ptr: u32) -> Owner {
+        self.paths
+            .get(ptr.saturating_sub(1) as usize)
+            .map_or(Owner { count: 0, speed: 0.0 }, |p| Owner { count: p.count, speed: p.speed })
+    }
+    fn smooth(&mut self, obj: &mut [u32]) {
+        let mut env = HostSmoothEnv { world: self.world };
+        camera::smooth_output(obj, &mut env);
+    }
+    fn cut_fade(&mut self, obj: &mut [u32]) {
+        let level = campath::update_cut_fade(self.cut_fade);
+        obj[0x44c / 4] = level.to_bits();
+    }
+    fn audio_cut(&mut self) {}
+    fn find_owner(&mut self) -> u32 {
+        let Some(pd) = self.pending_path.take() else { return 0 };
+        self.paths.push(pd);
+        self.paths.len() as u32
+    }
+    fn first_position(&mut self, owner: u32) -> [f32; 3] {
+        let name = self
+            .paths
+            .get(owner.saturating_sub(1) as usize)
+            .and_then(|p| p.keys.first())
+            .cloned();
+        match name {
+            Some(n) => self.eval_key_camera(&n).pos,
+            None => [0.0; 3],
+        }
+    }
+    fn audio_stop(&mut self) {}
+    fn entry_count(&mut self) -> i32 { 0 }
+    fn reset_rider_anim(&mut self, _: i32) {}
+}
+
+struct HostLinearBlendEnv<'a> {
+    world: &'a CollisionWorld,
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
+    entries: &'a [Entry],
+    look_entries: &'a [LookEntry],
+    focus_bone: [[f32; 4]; 4],
+    shake: &'a mut Shake,
+    shake_table: &'a [f32],
+    last_dir: &'a mut LastDir,
+    collide_counter: &'a mut u32,
+    cut_fade: &'a mut CutFade,
+    cams: [CamBlock; 2],
+}
+
+impl BlendEnv for HostLinearBlendEnv<'_> {
+    fn build(&mut self, _slot: u32, _arg: u32) {}
+    fn eval(&mut self, slot: u32, rec: &mut [u32; 22], obj: &[u32], flag: u32, out: &mut f32) {
+        let blk = &mut self.cams[slot as usize & 1];
+        let (_, stage_yaw) = eval_pos_into_rec(
+            &mut blk.pos,
+            rec,
+            flag != 0,
+            self.world,
+            self.stage_area,
+            self.finish_area,
+            self.entries,
+            self.focus_bone,
+            self.shake,
+            self.shake_table,
+            self.collide_counter,
+        );
+        *out = stage_yaw;
+        let mode = obj[0x428 / 4] as i32;
+        let t2 = (mode < 7 && mode >= 2) as i64;
+        let mut timer = f32::from_bits(obj[0x10 / 4]);
+        eval_look_into_rec(
+            &blk.look,
+            rec,
+            &mut timer,
+            obj[0xeac / 4] as i64,
+            t2,
+            stage_yaw,
+            self.look_entries,
+            self.focus_bone,
+            self.last_dir,
+        );
+    }
+    fn smooth(&mut self, obj: &mut [u32]) {
+        let mut env = HostSmoothEnv { world: self.world };
+        camera::smooth_output(obj, &mut env);
+    }
+    fn hand_over(&mut self, slot: u32, obj: &mut [u32]) {
+        let f168 = self.cams[slot as usize & 1].f168;
+        obj[0x448 / 4] = f168.to_bits();
+        let level = campath::update_cut_fade(self.cut_fade);
+        obj[0x44c / 4] = level.to_bits();
+    }
+    fn done(&mut self, _slot: u32) {}
+}
+
+struct HostOrbitBlendEnv<'a> {
+    world: &'a CollisionWorld,
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
+    entries: &'a [Entry],
+    look_entries: &'a [LookEntry],
+    focus_bone: [[f32; 4]; 4],
+    shake: &'a mut Shake,
+    shake_table: &'a [f32],
+    last_dir: &'a mut LastDir,
+    collide_counter: &'a mut u32,
+    cut_fade: &'a mut CutFade,
+    cams: [CamBlock; 2],
+    stage_yaw: f32,
+}
+
+impl OrbitEnv for HostOrbitBlendEnv<'_> {
+    fn build(&mut self, _slot: u32, _arg: u32) {}
+    fn position(&mut self, c: &[u32; 71], rec: &mut [u32], flag: u32) {
+        let mut pos_p = CamBlock::parse_pos_words(c);
+        let (_, stage_yaw) = eval_pos_into_rec(
+            &mut pos_p,
+            rec,
+            flag != 0,
+            self.world,
+            self.stage_area,
+            self.finish_area,
+            self.entries,
+            self.focus_bone,
+            self.shake,
+            self.shake_table,
+            self.collide_counter,
+        );
+        self.stage_yaw = stage_yaw;
+    }
+    fn look_at(&mut self, slot: u32, lc: &[u32; 17], rec: &mut [u32], _flag: u32, _f12: f32) {
+        let look_p = if slot == 1 { self.cams[1].look.clone() } else { CamBlock::parse_look_words(lc) };
+        let mut timer = 500.0f32;
+        eval_look_into_rec(
+            &look_p,
+            rec,
+            &mut timer,
+            0,
+            0,
+            self.stage_yaw,
+            self.look_entries,
+            self.focus_bone,
+            self.last_dir,
+        );
+    }
+    fn smooth(&mut self, obj: &mut [u32]) {
+        let mut env = HostSmoothEnv { world: self.world };
+        camera::smooth_output(obj, &mut env);
+    }
+    fn hand_over(&mut self, slot: u32, obj: &mut [u32]) {
+        let f168 = self.cams[slot as usize & 1].f168;
+        obj[0x448 / 4] = f168.to_bits();
+        let level = campath::update_cut_fade(self.cut_fade);
+        obj[0x44c / 4] = level.to_bits();
+    }
+    fn done(&mut self, _slot: u32) {}
+}
+
+struct HostBlendCalls<'a, 'b> {
+    env: &'a mut HostScriptEnv<'b>,
+    obj: &'a mut [u32],
+    from: CamBlock,
+    to: CamBlock,
+    to_name: Vec<u8>,
+}
+
+impl BlendCalls for HostBlendCalls<'_, '_> {
+    fn linear(&mut self, t: f32) -> u64 {
+        let mut b = HostLinearBlendEnv {
+            world: self.env.world,
+            stage_area: self.env.stage_area,
+            finish_area: self.env.finish_area,
+            entries: self.env.entries,
+            look_entries: self.env.look_entries,
+            focus_bone: self.env.focus_bone,
+            shake: self.env.shake,
+            shake_table: self.env.shake_table,
+            last_dir: self.env.last_dir,
+            collide_counter: self.env.collide_counter,
+            cut_fade: self.env.cut_fade,
+            cams: [self.from.clone(), self.to.clone()],
+        };
+        campath::blend_linear(self.env.blend_state, self.obj, t, 0, 1, &mut b) as u64
+    }
+    fn orbit(&mut self, t: f32, flip: u32) -> u64 {
+        let mut c = [0u32; 71];
+        let mut lc = [0u32; 17];
+        let mut o = HostOrbitBlendEnv {
+            world: self.env.world,
+            stage_area: self.env.stage_area,
+            finish_area: self.env.finish_area,
+            entries: self.env.entries,
+            look_entries: self.env.look_entries,
+            focus_bone: self.env.focus_bone,
+            shake: self.env.shake,
+            shake_table: self.env.shake_table,
+            last_dir: self.env.last_dir,
+            collide_counter: self.env.collide_counter,
+            cut_fade: self.env.cut_fade,
+            cams: [self.from.clone(), self.to.clone()],
+            stage_yaw: 0.0,
+        };
+        campath::blend_orbit(
+            self.obj,
+            t,
+            flip != 0,
+            &self.from.view_words,
+            &self.to.view_words,
+            &mut c,
+            &self.from.lens_words,
+            &mut lc,
+            [0, 1],
+            &mut o,
+        ) as u64
+    }
+    fn copy_name(&mut self) {
+        camscript::copy_name(self.obj, 0x24, &self.to_name);
+    }
+}
+
+impl UpdateEnv for HostScriptEnv<'_> {
+    fn director_open(&mut self, name: &[u8]) -> u32 {
+        let s = String::from_utf8_lossy(name);
+        let key = s.trim_end_matches('\0');
+        let Some(raw) = self.cml.and_then(|c| c.raw_director(key)) else {
+            return 0;
+        };
+        let Some(d) = parse_director(raw) else {
+            return 0;
+        };
+        self.directors.push(Some(d));
+        self.directors.len() as u32
+    }
+    fn director_close(&mut self, dp: u32) {
+        if let Some(slot) = self.directors.get_mut(dp.saturating_sub(1) as usize) {
+            *slot = None;
+        }
+    }
+    fn step(&mut self, dp: u32, i: i32) -> Step {
+        self.directors
+            .get(dp.saturating_sub(1) as usize)
+            .and_then(|o| o.as_ref())
+            .and_then(|d| d.steps.get(i as usize))
+            .cloned()
+            .unwrap_or_default()
+    }
+    fn count(&mut self, dp: u32) -> i32 {
+        self.directors
+            .get(dp.saturating_sub(1) as usize)
+            .and_then(|o| o.as_ref())
+            .map_or(0, |d| d.count)
+    }
+    fn wait(&mut self) -> u32 { 1 }
+    fn rand(&mut self) -> u32 { crate::rand::rand_fx() }
+    fn cut_to_current(&mut self, obj: &mut [u32]) {
+        let name = read_name_at(obj, 0x24);
+        self.cut_to_named(obj, &name);
+    }
+    fn cut_to_step(&mut self, obj: &mut [u32], dp: u32, i: i32) {
+        let st = self.step(dp, i);
+        self.cut_to_named(obj, &st.name);
+    }
+    fn blend(&mut self, obj: &mut [u32], dp: u32, i: i32, mode: u32, orbit: u32, flip: u32, start: f32, now: f32, end: f32) -> u32 {
+        let from_name = read_name_at(obj, 0x24);
+        let to_name = self.step(dp, i).name;
+        let from = lookup_cam_block(self.blocks, self.cml, &from_name);
+        let to = lookup_cam_block(self.blocks, self.cml, &to_name);
+        let mut calls = HostBlendCalls { env: self, obj, from, to, to_name };
+        campath::script_blend(start, now, end, mode as i32, orbit != 0, flip, &mut calls) as u32
+    }
+    fn start_path_step(&mut self, obj: &mut [u32], dp: u32, i: i32, mode: u32, speed: f32) {
+        let st = self.step(dp, i);
+        let s = String::from_utf8_lossy(&st.name);
+        self.pending_path = self.cml.and_then(|c| c.raw_path(s.trim_end_matches('\0'))).and_then(parse_path);
+        camscript::start_path(obj, speed, mode as i32, self);
+    }
+    /// `Camera_SetMode` 0x1776d0
+    fn set_mode(&mut self, obj: &mut [u32], mode: u32) {
+        if mode != obj[0x428 / 4] {
+            obj[2] = 1;
+            obj[1] = 1;
+        }
+        obj[0x428 / 4] = mode;
+    }
+    fn start_scene(&mut self, obj: &mut [u32], dp: u32, i: i32) {
+        // STANDIN: record the scene name for main.rs's app-side scene player (row E11m ports CamScript_StartScene 0x176850).
+        let st = self.step(dp, i);
+        obj[0x210 / 4] = 1;
+        *self.active_scene = Some(String::from_utf8_lossy(&st.name).into_owned());
+    }
+    fn rider_anim_done(&mut self) -> u32 { 1 }
+    fn sound_a(&mut self) {}
+    fn sound_b(&mut self) {}
+    fn sound_busy(&mut self) -> u32 { 0 }
+    fn sound_set(&mut self, _: u32) {}
+    fn sound_list(&mut self, _: u32, _: u32) {}
+    fn set_statics(&mut self) {
+        self.cut_fade.active = 1;
+        self.cut_fade.t = 0.0;
+    }
+    fn run_script(&mut self, _: &[u8]) {}
+    fn race_flag(&mut self, _: u32) {}
+    fn list_flag(&mut self, _: u32) -> u32 { 1 }
 }
 
 #[cfg(test)]
@@ -887,5 +1757,108 @@ mod tests {
         }
         let pitch_later = f32::from_bits(dcam.obj[0x494 / 4]);
         assert!(pitch_dip < pitch_later, "landing dip should pitch look-at down during first 5 ticks: {pitch_dip} vs {pitch_later}");
+    }
+
+    #[test]
+    fn exact_cam_stage_area_to_world_transforms_point_and_yaw() {
+        let stage = Some((Vec3::new(1000.0, 2000.0, 300.0), Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)));
+        let finish = Some((Vec3::new(-500.0, 400.0, 100.0), Quat::from_rotation_z(std::f32::consts::PI)));
+        // Area 0: no transform
+        let o0 = stage_area_to_world(stage, finish, 0, [10.0, 20.0, 30.0, 1.0]);
+        assert!(!o0.ret);
+        assert_eq!(o0.v, [10.0, 20.0, 30.0, 1.0]);
+        assert_eq!(o0.yaw, 0.0);
+        // Area 1 (+90° around Z): (100, 0, 50) -> (0, 100, 50) + (1000, 2000, 300) = (1000, 2100, 350), yaw = +pi/2
+        let o1 = stage_area_to_world(stage, finish, 1, [100.0, 0.0, 50.0, 1.0]);
+        assert!(o1.ret);
+        assert!((o1.v[0] - 1000.0).abs() < 1e-3 && (o1.v[1] - 2100.0).abs() < 1e-3 && (o1.v[2] - 350.0).abs() < 1e-3);
+        assert!((o1.yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-4, "o1.yaw={}", o1.yaw);
+        // Area 2 (+180° around Z): (100, 0, 0) -> (-100, 0, 0) + (-500, 400, 100) = (-600, 400, 100), |yaw| = pi
+        let o2 = stage_area_to_world(stage, finish, 2, [100.0, 0.0, 0.0, 1.0]);
+        assert!(o2.ret);
+        assert!((o2.v[0] - -600.0).abs() < 1e-3 && (o2.v[1] - 400.0).abs() < 1e-3 && (o2.v[2] - 100.0).abs() < 1e-3);
+        assert!((o2.yaw.abs() - std::f32::consts::PI).abs() < 1e-4, "o2.yaw={}", o2.yaw);
+    }
+
+    #[test]
+    fn exact_cam_runs_disc_director_scripts_flythrough_staging_gate_and_finish() {
+        let Ok(disc) = std::env::var("TRICKY_DISC") else { return };
+        let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(&disc).unwrap());
+        let cml = Arc::new(tricky_data::intro::Cml::from_disc(&mut files, 0).unwrap());
+
+        let world = CollisionWorld::default();
+        let mut r = Rider::new(Vec3::new(0.0, 2.0, 0.0), 0.0);
+        r.grounded = true;
+        r.motion = 2;
+        let mut cam = ExactCam::default();
+        cam.set_cml(cml);
+        let stage_loc = Vec3::new(10000.0, 20000.0, 5000.0);
+        let finish_loc = Vec3::new(-15000.0, -25000.0, 1000.0);
+        cam.set_areas(
+            Some((stage_loc, Quat::from_rotation_z(0.5))),
+            Some((finish_loc, Quat::from_rotation_z(-0.7))),
+        );
+
+        // 1. Pre-race fly-through (`RaceLoaded`): moves across the course and finishes cleanly
+        cam.start_script("RaceLoaded");
+        assert!(cam.script_running());
+        let (p0, _) = cam.update(&world, &r, TICK);
+        let mut moved = false;
+        let mut ticks = 0;
+        while cam.script_running() && ticks < 3600 {
+            let (p, _) = cam.update(&world, &r, TICK);
+            if p.distance(p0) > 5.0 {
+                moved = true;
+            }
+            ticks += 1;
+        }
+        assert!(moved, "RaceLoaded fly-through should move the camera");
+        assert!(!cam.script_running(), "RaceLoaded should finish or hold within 60 s (ticks={ticks})");
+
+        // 2. Staging script (`STG_COM_1`): uses area 1 (`stage_loc`) and starts scene `S_COM1`
+        cam.start_script("STG_COM_1");
+        let mut saw_stage_scene = false;
+        let mut near_stage = false;
+        let stage_bevy = Vec3::new(stage_loc.x, stage_loc.z, -stage_loc.y) * 0.01;
+        for _ in 0..1800 {
+            let (p, _) = cam.update(&world, &r, TICK);
+            if cam.script_scene().is_some_and(|s| s.starts_with("S_COM")) {
+                saw_stage_scene = true;
+            }
+            if p.distance(stage_bevy) < 50.0 {
+                near_stage = true;
+            }
+            if !cam.script_running() {
+                break;
+            }
+        }
+        assert!(saw_stage_scene, "STG_COM_1 should start an S_COM scene");
+        assert!(near_stage, "STG_COM_1 should place camera near start stage area via Cam_StageAreaToWorld");
+
+        // 3. Finish script (`FL_WIN_1`): uses area 2 (`finish_loc`) and starts scene `WIN_1`
+        cam.start_script("FL_WIN_1");
+        let mut saw_win_scene = false;
+        let mut near_finish = false;
+        let finish_bevy = Vec3::new(finish_loc.x, finish_loc.z, -finish_loc.y) * 0.01;
+        for _ in 0..1800 {
+            let (p, _) = cam.update(&world, &r, TICK);
+            if cam.script_scene().is_some_and(|s| s.eq_ignore_ascii_case("WIN_1")) {
+                saw_win_scene = true;
+            }
+            if p.distance(finish_bevy) < 50.0 {
+                near_finish = true;
+            }
+            if !cam.script_running() {
+                break;
+            }
+        }
+        assert!(saw_win_scene, "FL_WIN_1 should start WIN_1 scene");
+        assert!(near_finish, "FL_WIN_1 should place camera near finish area via Cam_StageAreaToWorld");
+
+        // 4. Stopping the script returns cleanly to chase camera near the rider
+        cam.stop_script();
+        assert!(!cam.script_running() && !cam.script_active());
+        let (p_chase, _) = cam.update(&world, &r, TICK);
+        assert!(p_chase.distance(r.pos) < 15.0, "after stop_script, chase cam should return near rider: {p_chase:?}");
     }
 }
