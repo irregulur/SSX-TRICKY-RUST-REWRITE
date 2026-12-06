@@ -305,3 +305,4 @@ pub mod render_x3m_check;
 pub mod input_x3n_check;
 pub mod frontend_x3o1_check;
 pub mod frontend_x3o2_check;
+pub mod ai_x3p_check;

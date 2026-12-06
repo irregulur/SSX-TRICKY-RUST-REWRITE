@@ -473,3 +473,27 @@ Proven (`SLUS_203.26` disassembly + runner):
 - Checked bit-for-bit in `tests/ai_tail.rs` (1,000 `cComputer` lifecycle cases, 4,000 `PlaceAll`/`PlaceOne`/`FreeMem`
   cases against real ELF `Math_Atan`, 1,500 `SplineModel_Init`/`IsVisible`/`DrawPath` cases); `ai` is now at 0
   `not started`.
+
+## `ai` X3p final check batch (`0x115df0..0x1fa108`, 16 functions, `ai_x3p_check.rs`, checked: `tests/ai_x3p_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **AI world, tricks, rivalry & throttle/tuck (`AIWorld_ClearSlots` `0x115df0`, `AIComputer_RandomEasyTrick`
+  `0x11d3d8`, `AIComputer_IsRivalTarget` `0x139928`, `AIComputer_PlanJumpTrick` `0x139d58`,
+  `AIComputer_{SetThrottle,SetTuck}` `0x139f60`/`0x13a028`, `RelTable_{GetAttitude,GetRelation}`
+  `0x167da0`/`0x167e00`)**: `AIWorld_ClearSlots` zeroes `0x6c` 8-byte slots at `+0xc` and sets `0x6c` indices at
+  `+0x36c` to `-1`. `SetThrottle`/`SetTuck` scale `skill / 0x400d8c7a` (or `1.0` when `skill == 1.0` or
+  `vec4_len(vel) < 0x44505555`), quantize `* 31.0` into bits `11..16` of `*ctl`, and `SetTuck` sets bit `8`.
+  `PlanJumpTrick` draws from `Rand_Game` (`0x23d4d8`) for rotation roll (`% 100 - 16 < stat`), late roll
+  (`20.0 < r * (1.0 - skill / 0x416743a5)`), grab roll (`0x11d368`), and spin/flip sign flips (`& 1`).
+- **AI riding states, dispatch & marker queries (`AIComputer_{RideLine,RideToJump,RideAtRival,RideNearRider}`
+  `0x1375c8..0x137dc0`, `AIComputer_ControlsDispatch` `0x1389c8`, `AIComputer_{FindJumpMarker,FindSpeedHint}`
+  `0x1392a8`/`0x1393e0`)**: `ControlsDispatch` sets shove bit (`0x139ab8`), evasion bits (`0x1394e0`), and invokes
+  the state PMF at `this+0x8a0`. The four riding states copy next-state PMFs from `0x0031_d318` (4 × 8-byte entries)
+  and update `this+0x89c` (`0` = RideToJump, `1` = RideLine, `2` = RideNearRider, `3` = RideAtRival).
+- **`SplineModelNode_Create` (`0x1fa108`)**: initializes base (`0x17d0e0` type `0x3ea`), installs vtable
+  `0x0039_a710`, allocates `count * 32` bytes via `0x23d3b0` (`0xdeadc0ed` fill), initializes spline (`0x2514c0`),
+  computes uniform min/max bounds (`+0x80`/`+0x90`), calls sub-node vtable `+0xa8` when `count == 1 && *(model+0xe4) != 0 && (*(model+0xe8) & 0x80) != 0`,
+  and clears bits `0x6` on `*(model+0xe8)`.
+- Checked bit-for-bit across all 16 functions in `tests/ai_x3p_tail.rs`, bringing **`ai` to 100% `checked`**
+  (`123` checked, `0` ported, `0` not started; total `ported` 433 -> **417**, total `checked` 5,797 -> **5,813**).
