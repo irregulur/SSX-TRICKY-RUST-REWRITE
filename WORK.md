@@ -102,7 +102,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h4 | `worldsound.rs`'s placed one-shots: pan, Doppler and cull-and-restart past +0x8c as `BankInstance_UpdatePositional` 0x20b700 does (`boardsound.rs` has them for the rider loops; Bevy plays the one-shots flat, STANDIN) | any | | | Gap of X6h3 |
+| X6h4 | `worldsound.rs`'s placed one-shots: pan, Doppler and cull-and-restart past +0x8c as `BankInstance_UpdatePositional` 0x20b700 does (`boardsound.rs` has them for the rider loops; Bevy plays the one-shots flat, STANDIN) | any | | irregulur/lynx (2026-12-06) | Gap of X6h3 |
 
 ## P5 Later
 
