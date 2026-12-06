@@ -681,6 +681,9 @@ enum TexMode {
 struct TexCache { dir: PathBuf, map: HashMap<String, Option<(Handle<Image>, bool)>>, disc: HashMap<String, image::RgbaImage>, mode: TexMode }
 impl TexCache {
     fn new(dir: PathBuf) -> Self { Self { dir, map: HashMap::new(), disc: HashMap::new(), mode: TexMode::Full } }
+    /// A folder's PNGs brought back to the modulated range (`TexMode::Modulated`): for a draw whose vertex colours
+    /// are the model program's (the crowd's frames on the crowd boxes, row G8t)
+    fn modulated(dir: PathBuf) -> Self { Self { mode: TexMode::Modulated, ..Self::new(dir) } }
     /// The textures of a folder of the level, the disc's when the level came from it (row E3a7), modulated (the
     /// models' and the sky's, row G8s)
     fn level(level: &Level, dir: PathBuf) -> Self {
@@ -3048,7 +3051,7 @@ fn animate_visuals(
     mut roots: Query<(&mut RiderVisual, &mut Transform, &mut Visibility, &Children)>,
     parts: Query<(&BodyPart, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut scratch: Local<(Vec<[f32; 3]>, Vec<[f32; 3]>)>,
+    mut scratch: Local<(Vec<[f32; 3]>, Vec<[f32; 3]>)>, mut lights: ResMut<riderlight::Lights>,
 ) {
     // paused: hold every body as it is
     if game.screen == ui::Screen::Paused { return; }
@@ -3173,6 +3176,14 @@ fn animate_visuals(
             let bm = match (&sample, board_model) { (Some(sm), Some(b)) => b.skin_board(sm), _ => vec![Mat4::IDENTITY] };
             (sample.is_some(), mirror, m, l, bm)
         };
+        // the course's lights at the rider (row G8t, `BoarderRender_UpdateLighting` 0x135eb8), their directions from
+        // game axes to Bevy's and into the body's frame (the mesh's normals are the body's)
+        // STANDIN: the rider's position for its box centre (+0x4ad0) the game takes the lights at
+        let lit = lights.0.as_mut().map(|w| {
+            let (ambient, ls) = w.rider(tricky_game::rider::ground_tick::to_game(r.pos, 100.0, 1.0)[..3].try_into().unwrap());
+            (ambient, ls.map(|(d, c)| (tf.rotation.inverse() * Vec3::new(d.x, d.z, -d.y), c)))
+        });
+        // STANDIN: our sun, for a level with no course lights (not from the disc)
         let sun = (tf.rotation.inverse() * Vec3::new(0.35, 0.8, 0.45)).normalize();
         for child in children.iter() {
             let Ok((part, mesh, mat_h)) = parts.get(child) else { continue };
@@ -3202,9 +3213,15 @@ fn animate_visuals(
             if use_vertex_mirror {
                 for v in pos.iter_mut().chain(nrm.iter_mut()) { v[0] = -v[0]; }
             }
-            let col: Vec<[f32; 4]> = nrm.iter().map(|n| {
-                let l = (0.58 + 0.6 * Vec3::from(*n).dot(sun).max(0.0)).min(1.25).powf(2.2);
-                [l, l, l, fade_alpha]
+            let col: Vec<[f32; 4]> = nrm.iter().map(|n| match &lit {
+                Some((ambient, ls)) => {
+                    let [r, g, b, _] = model_vertex_colour(*ambient, ls, Vec3::from(*n));
+                    [r, g, b, fade_alpha]
+                }
+                None => {
+                    let l = (0.58 + 0.6 * Vec3::from(*n).dot(sun).max(0.0)).min(1.25).powf(2.2);
+                    [l, l, l, fade_alpha]
+                }
             }).collect();
             mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos.clone());
             mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, col);

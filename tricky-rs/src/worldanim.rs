@@ -161,7 +161,7 @@ impl WorldAnim {
     /// once; false if they are missing (crowd boxes are then drawn as they are).
     fn crowd_frames(&mut self, level: &Level, images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>) -> bool {
         if self.crowd_mats.is_none() {
-            let mut tex = TexCache::new(crate::chars_dir(&level.dir).map(|d| d.join("crowd")).unwrap_or_default());
+            let mut tex = TexCache::modulated(crate::chars_dir(&level.dir).map(|d| d.join("crowd")).unwrap_or_default());
             let mats: Vec<_> = (0..16).map_while(|k| tex.get(&format!("crowd{k:02}.png"), images)).map(|t| materials.add(material(Some(&t), true))).collect();
             if mats.len() < 16 { eprintln!("crowd frames (chars/crowd/crowdNN.png) not found"); }
             self.crowd_mats = Some(mats);

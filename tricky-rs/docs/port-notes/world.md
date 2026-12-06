@@ -3140,5 +3140,18 @@ is its texture doubled. Ours: the texture as stored (alpha doubled, `rgba_modula
 C / 128 made linear, so the product is the GS's byte (to the gamma's rounding). Before, the textures were doubled
 and the vertex colour C / 128 too, so the scenery was twice the game's (blown to white where C ≥ 128).
 
-**Left (row G8t):** the riders (textures still `rgba_full_range`, lit by our own sun, `rider_model`) and the folder
-crowd frames (`worldanim::crowd_frames`, full-range PNGs).
+**The riders (G8t, `src/riderlight.rs`, `animate_visuals`).** Proven: `BoarderRender_UpdateLighting` 0x135eb8
+takes the world's lights at the rider's box centre (+0x4ad0) with `World_GetLightsAt` 0x25a160 (checked,
+`tricky_game::lights`), draws the ambient a toward the course's own (a + (t − a) × blend), scales the ambient and
+the three lights' colours by the course's scale (blend, t and scale per venue: `courses::RIDER_LIGHT`, checked on
+the table at 0x257dc0), adds the effects' +0x4b84 to the ambient, and `Lights_Build` 0x1ce140 makes the colours
+× 128. The skinned draw (VU1 program 8) colours a vertex as the model program does (ambient + Σ colour × max(0,
+n · dir), clamped to 255, alpha 0x80; checked in `game/tests/vu1mpf.rs`), so the riders use `model_vertex_colour`
+too, with their textures as stored (`rgba_modulated`): the product is the GS's (T × C) >> 7. Ours: the course's grid
+and lights are laid out in a small memory of our own and `get_lights_at` is run on it once a frame per rider; the
+light directions are turned from game axes to Bevy's (x, z, −y) and into the body's frame, since the skinned
+normals are the body's; the alpha is the rider's fade. STANDINs: the rider's position stands for the box centre
+(+0x4ad0), the effects' +0x4b84 is taken as 0, and a level not from the disc (no `.ltg` lights) keeps our old sun.
+The folder crowd frames (`worldanim::crowd_frames`) are now brought back to the modulated range as well
+(`TexCache::modulated`), since the crowd boxes are drawn with the model program's colours. Before, the riders'
+textures were doubled and lit by our sun (0.58 + 0.6 n · sun): the same everywhere on every course.
