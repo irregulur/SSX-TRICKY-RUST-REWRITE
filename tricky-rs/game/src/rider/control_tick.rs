@@ -547,11 +547,8 @@ impl Rider {
     /// - `RailSlideControl_Exit` 0x1075f0 (when leaving 0xf): clears boost (`Boarder_UpdateBoost(0, 0)`) and finishes
     ///   any queued quarter-turn clip (`RailSlideControl_PlayQueuedClip` 0x107628).
     /// - `BumpControl_Enter` 0x104190, `CruiseControl_Enter` 0x102fb0, `PrewindControl_Enter` 0x105070,
-    ///   `NaturalAirControl_Enter` 0x1000b8 and the snow states' exits: through `states::run_routine`
-    ///   ([`Rider::run_state_routine`], row G20c3h).
-    /// - `RailSlideControl_Enter` 0x106dc8: clears rail control state, zeroes rail spin (`Score_UpdateSpin(0)`), sets
-    ///   brake target 0, the air's crouch-out rate 3.3333333 / target 0, and swaps `rail_kind` `1 <-> 2` for alpine
-    ///   goofy riders (the board's turn and stance for the kind: row G20c3j).
+    ///   `NaturalAirControl_Enter` 0x1000b8, `RailSlideControl_Enter` 0x106dc8 and the snow states' exits: through
+    ///   `states::run_routine` ([`Rider::run_state_routine`], rows G20c3h & G20c3j).
     /// - `SpinControl_Enter` 0x100598: enters `spin_enter_game` if no spin state is active yet.
     /// - `WipeOutControl_Enter` 0x108110: no record mutation.
     pub fn set_control(&mut self, s: u32) {
@@ -616,29 +613,9 @@ impl Rider {
             }
             RAIL => {
                 self.records_from_port();
-                // STANDIN: the rest of `RailSlideControl_Enter` 0x106dc8 as the port had it, not yet through
-                // `states::run_routine`: the board's turn and stance for the rail kind are missing (row G20c3j)
                 self.rail_ctl = RailControl::default();
-                // the air's crouch-out record's rate 3.3333333 and target 0 (+0x1f4, +0x1f8)
-                self.vf7.eases[0][1..].copy_from_slice(&[f32::from_bits(0x4055_5555), 0.0]);
                 self.rail_turn_t = 0.0;
-                self.sc.update_spin(0);
-                let mut f = fin(&self.control_rider(), self.boost_lvl);
-                finish::set_brake_target(0.0, &mut f);
-                self.rec.brake = [f.brake, f.brake_rate, f.brake_target];
-                self.brake_v = f.brake;
-                if self.stats.kind == 2 && self.data.goofy {
-                    if self.rail_kind == 1 {
-                        self.rail_kind = 2;
-                    } else if self.rail_kind == 2 {
-                        self.rail_kind = 1;
-                    }
-                }
-                if let Some(a) = &self.anim {
-                    a.blend_out_all();
-                    let clip = match self.rail_kind { 4 => 0x257, 3 => 0x256, 2 => 0x255, _ => 0x254 };
-                    a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
-                }
+                self.run_state_routine(s, true, old);
             }
             SPIN => {
                 if self.spin_st.is_none() {
@@ -668,15 +645,33 @@ impl Rider {
         let f = if enter { crate::states::control_enter(s) } else { crate::states::control_exit(s) };
         let Some(f) = f else { return };
         let [b, c, st] = [self.rec.brake, self.rec.crouch, self.rec.steer];
+        let stance = self.stance();
+        let (x46d4, x46e0) = match &self.anim {
+            Some(a) => (a.stance(), a.facing()),
+            None => (stance, crate::gate::stance_facing(stance)),
+        };
+        let orient = match self.att {
+            Some((o, _)) => o,
+            None => crate::orient::placed_attitude(super::placed_heading(self.yaw), None),
+        };
         let mut sr = crate::states::StateRider {
+            orient,
+            stance,
+            x1f4: self.vf7.eases[0][1],
+            x1f8: self.vf7.eases[0][2],
             x1fc: [b[0], b[1], b[2], c[0], c[1], c[2]],
             steer: st[0],
             x218: st[1],
             x21c: st[2],
             x268: self.vf7.eases[4],
+            x27c: self.vf7.x27c,
+            x280: self.vf7.x280,
+            x46d4,
+            x46e0,
             kind: self.rail_kind,
             class: self.stats.kind as u32,
             state: self.ctl,
+            stats40: self.data.goofy as u32,
             ..Default::default()
         };
         let mut o = match s {
@@ -688,11 +683,22 @@ impl Rider {
             _ => crate::states::StateObj::default(),
         };
         let calls = crate::states::run_routine(f.addr, &mut sr, &mut o, a1).unwrap_or_default();
+        self.vf7.eases[0][1..].copy_from_slice(&[sr.x1f4, sr.x1f8]);
         self.rec.brake = [sr.x1fc[0], sr.x1fc[1], sr.x1fc[2]];
         self.rec.crouch = [sr.x1fc[3], sr.x1fc[4], sr.x1fc[5]];
         self.rec.steer[1..].copy_from_slice(&[sr.x218, sr.x21c]);
         self.vf7.eases[4] = sr.x268;
+        self.vf7.x27c = sr.x27c;
+        self.vf7.x280 = sr.x280;
         self.rail_kind = sr.kind;
+        if s == RAIL && enter {
+            self.switch = (sr.stance != 0) != self.data.goofy;
+            self.att = Some((sr.orient, self.yaw));
+            if let Some(a) = &self.anim {
+                a.set_stance(sr.x46d4);
+                a.set_facing(sr.x46e0);
+            }
+        }
         match s {
             BUMP => self.bump = control::Bump { turn: f32::from_bits(o.w8), done: f32::from_bits(o.wc) },
             CRUISE => self.cruise = control::Cruise { look: f32::from_bits(o.w8), taunt: f32::from_bits(o.wc), braking: o.w10 },
@@ -710,9 +716,26 @@ impl Rider {
                     (self.boost, self.boost_lvl) = (fl.meter, fl.boost_level);
                     self.boosting = false;
                 }
+                C::ScoreSpinZero => self.sc.update_spin(0),
+                C::BrakeTargetZero => {
+                    let mut fl = fin(&self.control_rider(), self.boost_lvl);
+                    finish::set_brake_target(0.0, &mut fl);
+                    self.rec.brake = [fl.brake, fl.brake_rate, fl.brake_target];
+                    self.brake_v = fl.brake;
+                }
                 C::BlendOutAll => {
                     if let Some(a) = &self.anim {
                         a.blend_out_all();
+                    }
+                }
+                C::TurnAllLayers => {
+                    if let Some(a) = &self.anim {
+                        a.turn_all_layers(f32::from_bits(0x4049_0fdb));
+                    }
+                }
+                C::TurnAllLayersBy(bits) => {
+                    if let Some(a) = &self.anim {
+                        a.turn_all_layers(f32::from_bits(bits));
                     }
                 }
                 C::PlayClip(clip) => {
@@ -720,8 +743,8 @@ impl Rider {
                         a.play_clip(clip, 0, 5, &mut crate::rand::rand_game);
                     }
                 }
-                // the rider's virtual +0x9c (`cBoarder::vf18` 0x122d70) is empty
-                C::Virtual9c => {}
+                // `cBoarder::vf18` 0x122d70 and `Boarder_OnClipQueued` 0x106dc0 are empty
+                C::Virtual9c | C::OnClipQueued => {}
                 _ => {}
             }
         }
@@ -1938,5 +1961,57 @@ mod tests {
         r.wipeout_control(&Input { reset: true, ..Default::default() });
         assert_eq!(r.reset_req, Some(Some(0)));
         assert_eq!(r.ctl, CRUISE, "GetUpState_Update with clip 0x1ff should transition to CRUISE");
+    }
+
+    /// Row G20c3j: `RailSlideControl_Enter` 0x106dc8 through `states::run_routine` turns the board
+    /// (±π/2 across for rail kinds 4 and 3, π to switch for kind 2), updates stance, negates quadrant
+    /// blend (`vf7.x27c`/`x280`), sets crouch-out ease rate 3.3333333 / target 0, and swaps 1 <-> 2
+    /// for alpine goofy riders.
+    #[test]
+    fn rail_slide_enter_turns_board_and_sets_stance() {
+        let half_pi = std::f32::consts::FRAC_PI_2;
+        let pi = std::f32::consts::PI;
+
+        // Kind 4 (+π/2 across): turns board yaw by +π/2 and sets stance 0 (regular)
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        let base_yaw = crate::orient::placed_attitude(crate::rider::placed_heading(0.0), None).yaw;
+        r.rail_kind = 4;
+        r.switch = !r.data.goofy; // start with stance == 1
+        r.vf7.x27c = 0.25;
+        r.vf7.x280 = -0.5;
+        r.set_control(RAIL);
+        assert_eq!(r.vf7.eases[0][1..], [f32::from_bits(0x4055_5555), 0.0]);
+        assert_eq!(r.stance(), 0, "kind 4 should set stance 0");
+        assert_eq!((r.vf7.x27c, r.vf7.x280), (-0.25, 0.5), "stance flip negates quadrant blend");
+        let y4 = r.att.expect("att set on rail enter").0.yaw;
+        // stance 1 -> 0 flips by π, then kind 4 rotates +π/2 across => net +3π/2 (≡ -π/2)
+        assert!((crate::rider::wrap(y4 - (base_yaw + pi + half_pi))).abs() < 1e-4, "kind 4 yaw: {y4} vs {}", base_yaw + pi + half_pi);
+
+        // Kind 3 (-π/2 across) starting in stance 0: turns board yaw by -π/2
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.rail_kind = 3;
+        r.switch = r.data.goofy; // start with stance == 0
+        r.set_control(RAIL);
+        let y3 = r.att.expect("att set on rail enter").0.yaw;
+        assert!((crate::rider::wrap(y3 - (base_yaw - half_pi))).abs() < 1e-4, "kind 3 yaw: {y3} vs {}", base_yaw - half_pi);
+
+        // Kind 2 (switch 50/50): switches stance 0 -> 1 and turns board by π
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.rail_kind = 2;
+        r.switch = r.data.goofy; // start with stance == 0
+        r.set_control(RAIL);
+        assert_eq!(r.stance(), 1, "kind 2 should set stance 1");
+        let y2 = r.att.expect("att set on rail enter").0.yaw;
+        assert!((crate::rider::wrap(y2 - (base_yaw + pi))).abs() < 1e-4, "kind 2 yaw: {y2} vs {}", base_yaw + pi);
+
+        // Alpine goofy (stats.kind == 2, data.goofy == true): kind 1 swaps to 2 and keeps stance 1
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.stats.kind = 2;
+        r.data = crate::trickdata::RIDERS.iter().find(|d| d.goofy).expect("a goofy rider");
+        r.rail_kind = 1;
+        r.switch = false; // stance == 1 (natural goofy)
+        r.set_control(RAIL);
+        assert_eq!(r.rail_kind, 2, "alpine goofy swaps rail_kind 1 -> 2");
+        assert_eq!(r.stance(), 0, "alpine goofy flips stance 1 -> 0 on swapped kind 2 (x46d4 stays 1)");
     }
 }

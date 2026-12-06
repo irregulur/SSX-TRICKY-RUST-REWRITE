@@ -2600,3 +2600,9 @@ Test: `take_off_jumps_only_out_of_the_jump_state` (`rider/ground_tick.rs`): the 
 (checked), +0x1c8 kept or set, the states after, no jump on letting go in the air; it fails with the old crouch
 (+0x1c8 = +0x208 always) or without the spin-state branch.
 
+
+## G20c3j: full `RailSlideControl_Enter` 0x106dc8 through `states::run_routine` (irregulur/neon, 2026-12-06)
+
+- Wired `RAIL` (`0xf`) in `Rider::set_control` (`tricky-rs/game/src/rider/control_tick.rs`) directly through `Rider::run_state_routine` → `states::run_routine(0x106dc8, ...)`, removing the rail-enter STANDIN subset.
+- `run_state_routine` now passes `orient` (`self.att` or `placed_attitude`), `stance`, `stats40` (`data.goofy`), `x1f4`/`x1f8` (`vf7.eases[0][1..]`), `x27c`/`x280` (`vf7.x27c`/`x280`), and `x46d4`/`x46e0` (animation stance & facing), writes them back on `RAIL` enter, and dispatches `ScoreSpinZero`, `BrakeTargetZero`, `TurnAllLayers` (`π`), and `TurnAllLayersBy(angle)` onto `self.anim`.
+- Verified by `rider::control_tick::tests::rail_slide_enter_turns_board_and_sets_stance` and `cargo check --bin tricky-rs`.
