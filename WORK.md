@@ -102,7 +102,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h4 | `worldsound.rs`'s placed one-shots: pan, Doppler and cull-and-restart past +0x8c as `BankInstance_UpdatePositional` 0x20b700 does (`boardsound.rs` has them for the rider loops; Bevy plays the one-shots flat, STANDIN) | any | | irregulur/lynx (2026-12-06) | Gap of X6h3 |
+| X6h5 | `worldsound.rs`'s placed one-shots (and `boardsound.rs`'s loops): the stereo pan `cBXAudio::ListenerLocate` 0x20e730 gives (Bevy's `AudioSink` has none: a spatial sink or our own mixer), and a one-shot culled past +0x8c and come back within started again from its beginning (`BankInstance_CullByDistance` 0x20b688) | any | | | Gap of X6h4 |
 
 ## P5 Later
 
@@ -137,6 +137,7 @@ matches the original.
 | X6h2 | The script sounds' (op 8) fall-off: proven the bank monitor's (`BankMonitor_AddInstance` 0x20bd68 copies the pending 31/31 to +0x88/+0x8c, `BankInstance_UpdatePositional` 0x20b700 scales by `SndVoice_DistanceVolume` 0x20aab8); `worldsound.rs` runs the ported one | P4 | irregulur/lynx | 2026-12-06 | 9daace2 |
 | X6i | `sound.rs`'s `glass` shot: proven the game has none (`cCrackedNode` calls no sound); a pane sounds by its `.adl` hit sound and its event script's op 8; shot removed | P4 | irregulur/lynx | 2026-12-06 | 9d111e8 |
 | X6h3 | `worldsound.rs`'s one-shots (knocks, trigger and script sounds) fall off each tick from the listener (`BankInstance_UpdatePositional` 0x20b700's `SndVoice_DistanceVolume`) | P4 | irregulur/lynx | 2026-12-06 | 6939184 |
+| X6h4 | `worldsound.rs`'s placed one-shots take `SndVoice_DopplerPitch` 0x20ab48's pitch each tick (`BankInstance_UpdatePositional` 0x20b700); pan and restart left to X6h5 | P4 | irregulur/lynx | 2026-12-06 | 77fbbfb |
 | X7 | The app's test `spray::tests::board_effects_step_and_draw_through_vu1_program6_and_rand_fx` (`tricky-rs/src/spray.rs` ~1011) fails about one run in six: it compares the global `Rand_Fx` stream across two runs while other tests in the same process draw from it in parallel; give it its own stream or a lock: `rand::own_streams()` (a thread's own streams) in the tests that seed and compare | P2 | irregulur/lynx | 2026-12-06 | 0374901 |
 | G8q | The terrain patches drawn as the GS blends their two passes (`src/patchmat.rs`, `src/patch.wgsl`): (texel − lightmap texel) × the lightmap's alpha / 128, clamped (ALPHA_2 0x81, TFX modulate by 0x80, COLCLAMP; port notes world.md "The patches' colours on screen"); the textures and lightmaps in their stored colours. The textures' colours were found to run to 0x7f, so the doubling was the lightmap's alpha 0xff all along | P2 | irregulur/lynx | 2026-12-06 | 8109e6a |
 | X3l | Split of X3: first 20 of 37 `ported` `render` functions (`0x135258..0x1d5180`: `BoarderRender_{EmitBrakeSpray,UpdateLighting}`, `cTexFlip::cTexFlip`, `MeshAnimNode_{Start,GetFrameMatrix}`, `TextBox_Destruct`, `Parse_{FindSection,SkipSpace,IsSectionEnd,SkipLine}`, `cPS2Device::{cPS2Device,vf9_17b270,vf1_17b610,vf2_17b640}`, `MeshAnim_ApplyFrames`, `Gfx_InitStatePools`, `PS2Draw_{SelectMatrixSet,SelectViewport}`, `cSnowFallMan::~cSnowFallMan`, `ParticleSys_RandomizeFactors`) ported 1:1 in `render_x3_check.rs` and checked bit-for-bit in `tests/render_x3l_tail.rs` (`port-notes/render.md`); verified `4` release runner tests across `2` suites (`render_x3l_tail`, `audio_x3k_tail`), `function_index.py names`, and `check_no_game_files.py`, reducing `render` `ported` from 37 to **17** (`total ported` 509 -> **489**, `total checked` 5,721 -> **5,741**) | P4 | irregulur/neon | 2026-12-06 | d81af10 |
@@ -2280,3 +2281,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: claimed G4n (investigate and fix AI riders bunching within ~2 m of each other along the race line).
 - 2026-12-06 irregulur/lynx: X6i done (9d111e8).
 - 2026-12-06 irregulur/lynx: X6h3 done (6939184); added X6h4.
+- 2026-12-06 irregulur/lynx: X6h4 done (77fbbfb); added X6h5.
