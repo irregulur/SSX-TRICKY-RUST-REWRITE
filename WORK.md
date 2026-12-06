@@ -100,6 +100,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3r | Split of X3: all 22 remaining `ported` functions across `tutorial` (9), `animation` (6), `scoring` (4), `wipeout` (2), and `replay` (1) (`0x10ed68..0x236830`) ported 1:1 in `small_sys_x3r_check.rs` and checked bit-for-bit in `tests/small_sys_x3r_tail.rs` (clears all 5 systems to 100% `checked`) | any | F4 | irregulur/neon (2026-12-06) | Split of X3 |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2259,3 +2260,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: X3q done (checked all 15 remaining `common` functions bit-for-bit in `common_x3q_check.rs`; **`common` is now 100% `checked` (135 checked, 0 ported)**, total `ported` down to **402**, total `checked` up to **5,828**).
 - 2026-12-06 irregulur/lynx: G8u, G8v done (e441219); added and claimed G8w (gap of G8t: the effects' and tracks' light from the rider's light set).
 - 2026-12-06 irregulur/lynx: G8w done (da7a5f7).
+- 2026-12-06 irregulur/neon: added and claimed X3r (split of X3: all 22 remaining `ported` functions across `tutorial`, `animation`, `scoring`, `wipeout`, `replay`, clearing all 5 systems to 100% `checked`).
