@@ -1987,11 +1987,11 @@ fn ride(
     world: Res<World>, rails: Res<RailsRes>, mut rider: ResMut<RiderRes>, mut race: ResMut<RaceRes>,
     mut opponents: ResMut<Opponents>, lib: Res<CharLib>, mut props: ResMut<Props>,
     (mut game, list, mut career, mut roster): (ResMut<ui::Game>, Res<LevelList>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>),
-    mut ride_local: Local<(f32, Option<rider::AiDriver>, bool)>, wa: Option<ResMut<worldanim::WorldAnim>>,
+    mut ride_local: Local<(f32, Option<rider::AiDriver>, bool, Vec<Vec<[f32; 2]>>)>, wa: Option<ResMut<worldanim::WorldAnim>>,
     (mut pad_host, mut tutorial): (ResMut<padhost::PadHost>, ResMut<tutorial::TutorialHost>), mut rumble_out: EventWriter<bevy::input::gamepad::GamepadRumbleRequest>,
 ) {
-    // the AI skill clock, autoplay driver, and TRICKY_RESTARTAT latch
-    let (skill_clock, auto, restarted) = &mut *ride_local;
+    // the AI skill clock, autoplay driver, TRICKY_RESTARTAT latch and the riders' pair records (rider+0x40 + 0x20 × k)
+    let (skill_clock, auto, restarted, pair_recs) = &mut *ride_local;
     let first_pad: Option<(Entity, &Gamepad)> = pads.iter().next();
     let RiderRes(r, lerp) = &mut *rider;
     let key = |a: KeyCode, b: KeyCode| keys.pressed(a) || keys.pressed(b);
@@ -2417,6 +2417,22 @@ fn ride(
             let d = auto.get_or_insert_with(|| rider::AiDriver::new(0.0, 1.0));
             d.drive(r, &world.0, &race.0.line, &race.0.course, dt)
         } else { input };
+        // the pair records (rider+0x40 + 0x20 × k): `cRaceHandler::Update` 0x113820 → `Race_UpdatePairDistances`
+        // 0x115a80 (at 0x11389c, its only call). The race's node (`cAI`, list 7 in `cGame::Init`) updates before the
+        // riders' (`cPlayer` and `cComputer`, list 8: `cAI::vf11` 0x110bf8 makes both with 8, at 0x110d28 and 0x110e0c),
+        // `Game_UpdateObjectLists` 0x1814c0 going through the lists 0, 1, 2, 3, 5, 6, 7, 8, 4, 10, 11 (0x337c70); so
+        // every rider's tick reads the records of where the last tick left them all, and only while the race's
+        // handler is `cRaceHandler` (the records hold through the countdown and after the finish; row G5i).
+        // STANDIN: `RaceState::Running` for the race's handler being `cRaceHandler`
+        let riders = 1 + opponents.0.len();
+        if pair_recs.len() != riders { *pair_recs = vec![vec![[0.0f32; 2]; riders]; riders]; }
+        if race.0.state == RaceState::Running {
+            let at = |v: Vec3| [v.x * 100.0, -v.z * 100.0, v.y * 100.0, 1.0];
+            let ps: Vec<[f32; 4]> = std::iter::once(&*r).chain(opponents.0.iter().map(|o| &o.rider)).map(|x| at(x.pos)).collect();
+            tricky_game::hit::pair_distances(&ps, pair_recs);
+        }
+        // the player's (no grudge: `Rivals_StartGrudge` is the computer riders')
+        r.seat = rider::RaceSeat { riders, me: 0, pairs: seat_pairs(&pair_recs[0]), ..Default::default() };
         // the start gate: GO launches the riders in it (`Boarder_LaunchFromGate` 0x11a7b0); its states 8, 9 and 7
         // run in the rider's own control tick (row G1r)
         if race.0.state == RaceState::Running { r.launch_from_gate(); }
@@ -2520,15 +2536,10 @@ fn ride(
         let me_idx = rivals::index(lib.chars.get(lib.player).map_or("", |c| c.name.as_str()));
         let opponents_len = opponents.0.len();
         // what the ported computer riders see of the race (row G4e3): every rider's position and velocity in the
-        // game's units (the player first) and the pair records (`hit::pair_distances`)
+        // game's units (the player first) and the pair records the race's node wrote before the riders' ticks (above)
         let game_v4 = |v: Vec3, w: f32| [v.x * 100.0, -v.z * 100.0, v.y * 100.0, w];
         let seen: Vec<([f32; 4], [f32; 4])> = std::iter::once(&*r).chain(opponents.0.iter().map(|o| &o.rider)).map(|x| (game_v4(x.pos, 1.0), game_v4(x.vel, 0.0))).collect();
-        let mut recs = vec![vec![[0.0f32; 2]; seen.len()]; seen.len()];
-        tricky_game::hit::pair_distances(&seen.iter().map(|s| s.0).collect::<Vec<_>>(), &mut recs);
-        // the player's (no grudge: `Rivals_StartGrudge` is the computer riders'), read on its next tick.
-        // STANDIN: the app's order (the player's tick, the records, the computer riders' ticks) for the game's
-        // `cRaceHandler::Update` 0x113820 → `Race_UpdatePairDistances` 0x115a80 against the riders' ticks (row G5i)
-        r.seat = rider::RaceSeat { riders: seen.len(), me: 0, pairs: seat_pairs(&recs[0]), ..Default::default() };
+        let recs = &*pair_recs;
         let port_ai = !race.0.ai_paths.is_empty() && std::env::var("TRICKY_OLDAI").is_err();
         for (oi, o) in opponents.0.iter_mut().enumerate() {
             if o.grudge.is_none() {

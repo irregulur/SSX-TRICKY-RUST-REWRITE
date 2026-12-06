@@ -2473,15 +2473,35 @@ Port: `rider::RaceSeat` (`Rider::seat`: the riders, the place, the pair records,
 `control_tick::Env` through `Gesture`. `ai_taunt_check` runs `taunt::ai_taunt` on the cruise's new `Cruise::taunt`
 (+0xc), plays the mask and the clip, and asks `RiderSpeech::AiTaunt { at }` (`speech::voices::on_ai_taunt` in the
 app). `race_riders` answers the seat's count, and `control_rider` hands over the place, the heading
-(`ground_tick::game_yaw`) and the pair records, so `CruiseControl_LookBack` now turns heads too. The app fills each
-computer rider's seat before its tick (`hit::pair_distances`, its `rivals::Grudge`). The player's seat is filled after
-its tick and read on the next one. The game writes the records in `Race_UpdatePairDistances` 0x115a80, called from
-`cRaceHandler::Update` 0x113820 (at 0x11389c); its order against the riders' own ticks is not read yet (row G5i), so
-which tick's records each rider sees may differ from the game's by one. The app's own taunt (`Rider::taunt`, `taunt_clip`, the `bxRT_*` clips by name, `Opponent::taunt_wait`)
+(`ground_tick::game_yaw`) and the pair records, so `CruiseControl_LookBack` now turns heads too. The game writes the
+records in `Race_UpdatePairDistances` 0x115a80, called only from `cRaceHandler::Update` 0x113820 (at 0x11389c); their
+order against the riders' ticks is row G5i, below. The app's own taunt (`Rider::taunt`, `taunt_clip`, the `bxRT_*` clips by name, `Opponent::taunt_wait`)
 is gone. `Rider::level` is the career's `player_level` for the player.
 Checked in `tests/landing_game.rs` (live AnimHost): a rival behind gets the look back and no taunt; a rival 90° off
 gets the taunt on the 62nd tick with its side clip and `Speech_OnAITaunt`. The app (TRICKY_GRUDGE, 70 s) asked four
 taunts.
+
+## G5i: the pair records before every rider's tick (irregulur/lynx, 2026-12-06)
+
+Proven (disassembly):
+- `Game_UpdateObjectLists` 0x1814c0 updates the object lists in the order of 0x337c70: 0, 1, 2, 3, 5, 6, 7, 8, 4, 10,
+  11 (`BxList_UpdateAll` 0x17d950, each node's slot +0x10 of its table).
+- `cGame::Init` puts the race's `cAI` in list 7 (`cBxObjNode` at 0x17e32c), `cPreAI` in 5 and `cPostAI` (the poses) in 11.
+  `cAI::vf1` 0x1126f0 runs its handler's `Update` (+0x64), `cRaceHandler::Update` while racing.
+- The riders are list 8: `cAI::vf11` 0x110bf8 makes the computer riders with `cComputer::cComputer` 0x138210(o, 1, 8)
+  (the 8 in the delay slot at 0x110d28) and the players with `Race_CreateBoarders` 0x150e38(o, 1, 8) (0x110e0c); both
+  pass it to `cBoarderHandler::cBoarderHandler` 0x11b348, whose `cBxSortObjNode` (o+0x82c) joins that list. The node's
+  slot +0x10 in the player's second table (0x36f218, this −0x82c) is `cPlayer::vf7` 0x153390, which runs `cBoarder`'s
+  tick 0x117198.
+- So in each frame the records are written once, before any rider's tick, from where the last frame left every rider,
+  and every rider reads the same ones. In the other handlers (`cPreRaceHandler`, `cStartRaceHandler`,
+  `cEndRaceHandler`) nothing writes them: they hold through the countdown and after the finish.
+
+Port: `ride` (src/main.rs) keeps the records (its `Local`), writes them at the top of each tick, before the player's,
+while the race is `RaceState::Running` (STANDIN for the handler being `cRaceHandler`), and fills the player's seat and
+each computer rider's seat and `aiglue::RaceView` from them. Before, the app wrote them after the player's tick, so the
+computer riders saw the player one tick ahead of the game. Not done: the records are not zeroed on a restart in the
+same level (the game makes new riders, zeroed by `EAMem_Set`); they are refreshed on the first tick of the race.
 
 ## G20c3g: the bump state 2 and the exits of the snow's states (irregulur/lynx, 2026-12-01)
 
