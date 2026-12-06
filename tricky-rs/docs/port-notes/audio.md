@@ -2735,3 +2735,31 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `tricky_data::snowsfx::compile_all` on synthetic in-memory `SNOW.INF` covering every opcode (zero external files).
 - Checked bit-for-bit across all 25 functions in `tests/audio_sfx_tail.rs` (`audio` `ported` 50 -> **25**,
   total `ported` 560 -> **535**, total `checked` 5,670 -> **5,695**).
+
+## Final 25 `audio` functions (`0x21c4d0..0x235b70`, row X3k, `audio_final_check.rs`, checked: `tests/audio_x3k_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **FE held sounds, jukebox & Tricky music (`Music_EndTricky` `0x21c4d0`, `Audio_PlayFEHeld{20And00,01,02,32}`
+  `0x21c808..0x21c8e8`, `Audio_PlayFESound01` `0x21c930`, `Audio_PlayFESound11ThenScreen` `0x21c960`,
+  `Audio_StopFEHeld` `0x21c9a8`, `Jukebox_Open` `0x21cf38`, `Jukebox_PlayTrack` `0x21cfa0`,
+  `Music_StopStreamAndFade` `0x21d078`, `Sfx_OnMeterFilled` `0x21dce0`, `Audio_ResumeAfterSpeech` `0x21e4f0`,
+  `Audio_GetMusicFx` `0x21e688`, `cBXAudio::vf3_21e6c0` `0x21e6c0`)**: `Music_EndTricky` calls `0x225318(n<<1)`
+  and clears `+0x6e54/+0x6e50/+0x3704`. `FEHeld*` dispatch via vtable `+0x68/+0x6c` and store handle at `+0x7450`;
+  `StopFEHeld` fades live `+0x7450` over `0.5s`, clears `+0x7450`, and sets `+0x7454 = 1`. `Jukebox_Open` fades
+  music to `0` (`0.5s`), opens stream 2 (`slot 5`, `0x10`, `0x37000`), and mounts `0x0039_f1a8`; `PlayTrack`
+  checks `idx < +0x6e98` and `strcmp(name, "") != 0` before calling `0x229ed0(2, 0x7d0, name, 0)`.
+- **Bank instance & controller update (`BankInstance_Update` `0x21e8f0`, `cController::vf7_21e9d0` `0x21e9d0`,
+  `Audio_UpdateSystems` `0x21eb70`)**: `BankInstance_Update` skips when `0x20aa20(inst) != 0` or `dt <= 0.0`,
+  dispatches pointer-to-member callback at `+0x9c/+0x9e/+0xa0` (virtual when `idx > 0`, direct when `idx < 0`),
+  then calls `0x20b700(inst, owner, dt)`. `vf7_21e9d0` updates all 64 `0xb0`-byte instances at `*+0x8e0` (with
+  `dt = 0.0` when `+0x8dc != 0`).
+- **Speech cues & character-script samples (`Speech_OnScriptCue47` `0x2340b8`, `Speech_OnScriptCue48` `0x234308`,
+  `Speech_InitCharScriptSamples` `0x2355c8`, `Speech_FreeCharScriptSamples` `0x2356a0`, `Sfx_OnClipPlay`
+  `0x235778`, `Sfx_PlayClipSound` `0x235780`, `SpeechSys_StopCharScript` `0x235b70`)**: `Cue47`/`Cue48` queue
+  bank 0 prog `0x73`/`0x72` on slot 4 and call `0x22ee88(&2)` / `0x22eed8(&1)`. `InitCharScriptSamples` allocates
+  a 20-slot ring buffer at `+0x7dd4`; `PlayClipSound` routes `<0x80` to bank 7 slot 3 (`0x226dd8(*0x343998, -1.0)`),
+  `0xd0`/`0xd1` to `0x21d9b0`/`0x21d680`, and `>=0x3e8` to `0x235ba8` or the ring-buffer drain loop terminated by
+  `-2`.
+- Checked bit-for-bit across all 25 functions in `tests/audio_x3k_tail.rs` (**`audio` is now 100% `checked`:
+  `0` ported, `0` not started**; total `ported` 534 -> **509**, total `checked` 5,696 -> **5,721**).
