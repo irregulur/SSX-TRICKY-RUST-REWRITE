@@ -2008,7 +2008,7 @@ fn ride(
     world: Res<World>, rails: Res<RailsRes>, mut rider: ResMut<RiderRes>, mut race: ResMut<RaceRes>,
     mut opponents: ResMut<Opponents>, lib: Res<CharLib>, mut props: ResMut<Props>,
     (mut game, list, mut career, mut roster): (ResMut<ui::Game>, Res<LevelList>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>),
-    mut ride_local: Local<(f32, Option<rider::AiDriver>, bool, Vec<Vec<[f32; 2]>>)>, wa: Option<ResMut<worldanim::WorldAnim>>,
+    mut ride_local: Local<(f32, Option<rider::AiDriver>, bool, Vec<Vec<[f32; 2]>>)>, mut wa: Option<ResMut<worldanim::WorldAnim>>,
     (mut pad_host, mut tutorial): (ResMut<padhost::PadHost>, ResMut<tutorial::TutorialHost>), mut rumble_out: EventWriter<bevy::input::gamepad::GamepadRumbleRequest>,
 ) {
     // the AI skill clock, autoplay driver, TRICKY_RESTARTAT latch and the riders' pair records (rider+0x40 + 0x20 × k)
@@ -2077,7 +2077,74 @@ fn ride(
         *opponents = prepare_lineup(at.0 - Vec3::Y * 0.5, at.1, &lib, &game, &list, &mut career, &mut roster);
         for p in props.0.iter_mut() { p.reset(); }
         // the level's scripted state too: glass whole, counters full, doors shut, animations as woken
-        if let Some(mut wa) = wa { wa.restart = true; }
+        if let Some(wa) = wa.as_deref_mut() { wa.restart = true; }
+    }
+    // Live `.ssf` rider-gameplay trigger ops (`PickupPoints` 0x11e608, `PickupMultiplier` 0x11e660,
+    // `PickupMeter` 0x11e958, `PickupTime` 0x11e8a0, `Boarder_AddSpeedBoostTime` 0x11e910,
+    // `Boarder_AddSpinBoostTime` 0x11e930, `Boarder_TeleportToInstance` 0x11a098; row E9p).
+    if let Some(wa) = wa.as_deref_mut() {
+        let ops = std::mem::take(&mut wa.rider_ops);
+        for ev in ops {
+            use tricky_game::cellhost::ScriptEvent;
+            let handle = match ev {
+                ScriptEvent::PickupPoints { rider, .. }
+                | ScriptEvent::PickupMultiplier { rider, .. }
+                | ScriptEvent::PickupMeter { rider, .. }
+                | ScriptEvent::PickupTime { rider, .. }
+                | ScriptEvent::SpeedBoost { rider, .. }
+                | ScriptEvent::SpinBoost { rider, .. }
+                | ScriptEvent::Teleport { rider, .. } => rider,
+                _ => 0,
+            };
+            if handle == 0 { continue; }
+            let target: Option<&mut Rider> = if r.slot as u32 + 1 == handle {
+                Some(&mut *r)
+            } else {
+                opponents.0.iter_mut().find(|o| o.rider.slot as u32 + 1 == handle).map(|o| &mut o.rider)
+            };
+            let Some(target) = target else { continue };
+            match ev {
+                ScriptEvent::PickupPoints { points, .. } => {
+                    if target.showoff {
+                        let (meter, _) = target.sc.add_pickup_points(points);
+                        target.score = target.sc.xf0;
+                        target.add_meter(meter);
+                        target.last_trick = format!("+{points}");
+                        target.trick_timer = 2.0;
+                    }
+                }
+                ScriptEvent::PickupMultiplier { value, .. } => {
+                    let m = f32::from_bits(value).round().max(1.0) as u32;
+                    target.pick_multiplier(m);
+                }
+                ScriptEvent::PickupMeter { value, .. } => {
+                    target.pick_boost(f32::from_bits(value));
+                }
+                ScriptEvent::PickupTime { value, .. } => {
+                    let secs = f32::from_bits(value);
+                    if target.showoff {
+                        let _ = target.sc.add_pickup_time(secs);
+                        target.last_trick = format!("+{secs:.0}s");
+                        target.trick_timer = 2.0;
+                    }
+                }
+                ScriptEvent::SpeedBoost { value, .. } => {
+                    target.pick_speed(f32::from_bits(value));
+                }
+                ScriptEvent::SpinBoost { value, .. } => {
+                    target.pick_spin(f32::from_bits(value));
+                }
+                ScriptEvent::Teleport { object, .. } => {
+                    if let Some(m) = world.0.course.as_ref().and_then(|c| c.object_matrix(object)) {
+                        let (p, h) = tricky_game::teleport::teleport_target(&m, target.slot as u32);
+                        let pos = Vec3::new(p[0], p[2], -p[1]) * WORLD_SCALE;
+                        target.respawn_heading(pos, h);
+                        target.vel = Vec3::ZERO;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     // the reset button (select, backspace) goes to the rider's controls in the pad word on the next tick
     // (`Boarder_RequestReset` 0x118f10 with +0x304 = 0: `Boarder_PlaceAt` charges the meter 0.12)

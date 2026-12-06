@@ -339,6 +339,48 @@ impl ScriptEnv for ThreadEnv<'_> {
                         .record_event(crate::cellhost::ScriptEvent::Teleport { rider, object: o as usize });
                 }
             }
+            ScriptCall::PickupPoints { rider, points } => {
+                self.course
+                    .cells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_event(crate::cellhost::ScriptEvent::PickupPoints { rider, points: points as i32 });
+            }
+            ScriptCall::PickupMultiplier { rider, value } => {
+                self.course
+                    .cells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_event(crate::cellhost::ScriptEvent::PickupMultiplier { rider, value });
+            }
+            ScriptCall::PickupMeter { rider, value } => {
+                self.course
+                    .cells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_event(crate::cellhost::ScriptEvent::PickupMeter { rider, value });
+            }
+            ScriptCall::PickupTime { rider, value } => {
+                self.course
+                    .cells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_event(crate::cellhost::ScriptEvent::PickupTime { rider, value });
+            }
+            ScriptCall::SpeedBoost { rider, value } => {
+                self.course
+                    .cells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_event(crate::cellhost::ScriptEvent::SpeedBoost { rider, value });
+            }
+            ScriptCall::SpinBoost { rider, value } => {
+                self.course
+                    .cells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_event(crate::cellhost::ScriptEvent::SpinBoost { rider, value });
+            }
             _ => {}
         }
     }

@@ -66,6 +66,9 @@ pub struct WorldAnim {
     /// The scripts' op 8 (`Sfx_ScriptSoundPlay` 0x2165c8) in the order they ran: (instance, the course
     /// `BANK`'s program), for `worldsound::world_sound` (row X6f).
     pub sounds: Vec<(usize, u32)>,
+    /// Rider-gameplay script events emitted by live `.ssf` threads (`PickupPoints`, `PickupMultiplier`,
+    /// `PickupMeter`, `PickupTime`, `SpeedBoost`, `SpinBoost`, `Teleport`, row E9p), drained by `ride`.
+    pub rider_ops: Vec<ScriptEvent>,
     mats: Vec<WaMat>, keys: HashMap<(usize, usize, usize, bool), usize>,
     scroll_models: HashSet<usize>,
     flips: HashMap<usize, Flip>, scrolls: HashMap<usize, Scroll>, flags: Vec<FlagRt>,
@@ -379,6 +382,23 @@ impl WorldAnim {
                         reverse: w(8) == 4,
                     };
                     match w(0) {
+                        7 => {
+                            // `cBoostNode` 0x140498 / 0x140688 (row E9p): live boost pad on disc course
+                            if let Some((min, max)) = world.course.as_ref().and_then(|c| c.object_bounds(object)) {
+                                let lo = Vec3::new(min[0], min[2], -max[1]) * 0.01;
+                                let hi = Vec3::new(max[0], max[2], -min[1]) * 0.01;
+                                let dir = Vec3::new(f(5), f(7), -f(6)).normalize_or_zero();
+                                let target = f(4);
+                                let gain = f(3);
+                                let inst = object as u32;
+                                world.pads.retain(|p| !matches!(p.kind, tricky_game::collide::PadKind::Boost { inst: Some(id), .. } if id == inst));
+                                world.pads.push(tricky_game::collide::Pad {
+                                    lo,
+                                    hi,
+                                    kind: tricky_game::collide::PadKind::Boost { dir, target, gain, inst: Some(inst) },
+                                });
+                            }
+                        }
                         10 => self.apply(level, anims, object, WOp::Scroll(ScrollDef { mode: w(1) as i32, du: f(2), dv: f(3), run: f(4), pause: f(5), life: f(6) })),
                         11 => self.apply(level, anims, object, WOp::Flip(FlipDef { start: w(1) as i32, back: w(2) != 0, speed: f(3), life: f(4), mode: w(5) as i32 })),
                         13 => self.apply(level, anims, object, WOp::Flag(FlagDef { mirror: w(1) == 1, rate: f(2), amp: f(3), life: f(4) })),
@@ -399,6 +419,7 @@ impl WorldAnim {
                 ScriptEvent::DeadObject(o) => {
                     self.killed.push(o);
                     world.off.insert(o as u32);
+                    world.pads.retain(|p| !matches!(p.kind, tricky_game::collide::PadKind::Boost { inst: Some(id), .. } if id == o as u32));
                 }
                 ScriptEvent::RestoreObject(o) => {
                     world.off.remove(&(o as u32));
@@ -417,6 +438,7 @@ impl WorldAnim {
                 }
                 ScriptEvent::KillVisual(o) => {
                     self.kill_instance(o);
+                    world.pads.retain(|p| !matches!(p.kind, tricky_game::collide::PadKind::Boost { inst: Some(id), .. } if id == o as u32));
                 }
                 ScriptEvent::ScriptSound { object, sound } => {
                     self.sounds.push((object, sound));
@@ -424,7 +446,15 @@ impl WorldAnim {
                         self.sounds.remove(0);
                     }
                 }
-                ScriptEvent::Teleport { .. } => {}
+                ev @ (ScriptEvent::Teleport { .. }
+                | ScriptEvent::PickupPoints { .. }
+                | ScriptEvent::PickupMultiplier { .. }
+                | ScriptEvent::PickupMeter { .. }
+                | ScriptEvent::PickupTime { .. }
+                | ScriptEvent::SpeedBoost { .. }
+                | ScriptEvent::SpinBoost { .. }) => {
+                    self.rider_ops.push(ev);
+                }
             }
         }
     }
@@ -463,6 +493,7 @@ impl WorldAnim {
         self.counters.clear();
         self.crowds.clear();
         self.busy.clear();
+        self.rider_ops.clear();
         self.threads.clear();
         self.fire.clear();
         self.killed.clear();
@@ -734,6 +765,7 @@ pub fn world_anim(
         if let Some(course) = world.0.course.clone() {
             course.reset_cells();
             world.0.off.clear();
+            world.0.pads.retain(|p| !matches!(p.kind, tricky_game::collide::PadKind::Boost { inst: Some(_), .. }));
             for r in rails.0.0.iter_mut() {
                 r.on = true;
                 if r.spline != usize::MAX {

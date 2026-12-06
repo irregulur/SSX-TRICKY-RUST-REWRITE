@@ -46,6 +46,18 @@ pub enum ScriptEvent {
     ResetRider(u32),
     /// Op 24 (`Boarder_TeleportToInstance` 0x11a098): teleport `rider` to `object`.
     Teleport { rider: u32, object: usize },
+    /// Op 6 (`Pickup_Points` 0x11e608): show-off point pickup for `rider` (`slot + 1`).
+    PickupPoints { rider: u32, points: i32 },
+    /// Op 14 (`Pickup_Multiplier` 0x11e660): show-off multiplier pickup (`value` = float bits).
+    PickupMultiplier { rider: u32, value: u32 },
+    /// Op 15 (`Pickup_Meter` 0x11e958): show-off meter pickup (`value` = float bits).
+    PickupMeter { rider: u32, value: u32 },
+    /// Op 16 (`Pickup_Time` 0x11e8a0): show-off bonus time pickup (`value` = float bits).
+    PickupTime { rider: u32, value: u32 },
+    /// Op 17 (`Boarder_AddSpeedBoostTime` 0x11e910): speed boost timer (`value` = float bits).
+    SpeedBoost { rider: u32, value: u32 },
+    /// Op 18 (`Boarder_AddSpinBoostTime` 0x11e930): spin boost timer (`value` = float bits).
+    SpinBoost { rider: u32, value: u32 },
     /// List 3 `BxList_UpdateAll(3)` (`0x17d950`) tick for a live visual controller (`10` UVScroll, `11` TexFlip,
     /// `13` Flag, `14` Cracked, `17` CrowdBox, `19` UVScrollTexFlip) in descending `sort_id` (newest-first) order.
     TickVisual { object: usize, kind: u32 },
@@ -854,6 +866,24 @@ impl ScriptEnv for TickCtx<'_> {
                     self.host.events.script_events.push(ScriptEvent::Teleport { rider, object: o as usize });
                 }
             }
+            ScriptCall::PickupPoints { rider, points } => {
+                self.host.events.script_events.push(ScriptEvent::PickupPoints { rider, points: points as i32 });
+            }
+            ScriptCall::PickupMultiplier { rider, value } => {
+                self.host.events.script_events.push(ScriptEvent::PickupMultiplier { rider, value });
+            }
+            ScriptCall::PickupMeter { rider, value } => {
+                self.host.events.script_events.push(ScriptEvent::PickupMeter { rider, value });
+            }
+            ScriptCall::PickupTime { rider, value } => {
+                self.host.events.script_events.push(ScriptEvent::PickupTime { rider, value });
+            }
+            ScriptCall::SpeedBoost { rider, value } => {
+                self.host.events.script_events.push(ScriptEvent::SpeedBoost { rider, value });
+            }
+            ScriptCall::SpinBoost { rider, value } => {
+                self.host.events.script_events.push(ScriptEvent::SpinBoost { rider, value });
+            }
             _ => {}
         }
     }
@@ -1213,5 +1243,72 @@ impl CellHost {
         ctx.flush_starts();
         let TickCtx { flags, batch, .. } = ctx;
         apply_batch(course, &flags, batch);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disc_courses_emit_live_boost_nodes_and_rider_gameplay_script_events() {
+        let Ok(disc) = std::env::var("TRICKY_DISC") else { return };
+        let load = |name: &str| {
+            let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(&disc).unwrap());
+            files.mount(&format!("data/models/{name}.big")).unwrap();
+            let pbd = files.load(&format!("|data/models/{name}.pbd")).unwrap().unwrap();
+            let ltg = files.load(&format!("|data/models/{name}.ltg")).unwrap().unwrap();
+            let ssf = files.load(&format!("|data/models/{name}.ssf")).unwrap().unwrap();
+            CourseGround::new(&pbd, &ltg, &ssf).unwrap()
+        };
+
+        // 1. Tokyo Megaplex (`megaple`): live `cBoostNode` (op 0 sub-type 7) + `object_bounds`
+        let tokyo = load("megaple");
+        let mut saw_boost = false;
+        for (o, _) in tokyo.ssf.object_physics.iter().enumerate() {
+            for ev_slot in [0usize, 1] {
+                let s = tokyo.ssf.event_script(o, ev_slot);
+                if s < 0 { continue; }
+                let ops = &tokyo.ssf.effects[s as usize];
+                if ops.iter().any(|op| op.op == 0 && op.args.first() == Some(&7)) {
+                    let ev = tokyo.run_event_script(o, ev_slot, 1, [0.0; 4], true, &mut crate::rand::rand_game);
+                    if ev.script_events.iter().any(|e| matches!(e, ScriptEvent::SpawnController { object, args } if *object == o && args.first() == Some(&7))) {
+                        assert!(tokyo.object_bounds(o).is_some(), "boost object {o} must have bounds");
+                        saw_boost = true;
+                        break;
+                    }
+                }
+            }
+            if saw_boost { break; }
+        }
+        assert!(saw_boost, "Tokyo Megaplex should have at least one live cBoostNode (op 0 sub-type 7)");
+
+        // 2. Garibaldi (`gari`): live pickup / speed / spin / teleport ops in event-1 scripts
+        let course = load("gari");
+        let mut saw_rider_op = 0usize;
+        for (o, _) in course.ssf.object_physics.iter().enumerate() {
+            let s = course.ssf.event_script(o, 1);
+            if s < 0 { continue; }
+            let ops = &course.ssf.effects[s as usize];
+            let has_rider_op = ops.iter().any(|op| matches!(op.op, 6 | 14 | 15 | 16 | 17 | 18 | 24));
+            if !has_rider_op { continue; }
+            let ev = course.run_event_script(o, 1, 1, [0.0; 4], true, &mut crate::rand::rand_game);
+            for e in &ev.script_events {
+                match e {
+                    ScriptEvent::PickupPoints { rider: 1, .. }
+                    | ScriptEvent::PickupMultiplier { rider: 1, .. }
+                    | ScriptEvent::PickupMeter { rider: 1, .. }
+                    | ScriptEvent::PickupTime { rider: 1, .. }
+                    | ScriptEvent::SpeedBoost { rider: 1, .. }
+                    | ScriptEvent::SpinBoost { rider: 1, .. } => saw_rider_op += 1,
+                    ScriptEvent::Teleport { rider: 1, object } => {
+                        assert!(course.object_matrix(*object).is_some(), "teleport target {object} must have matrix");
+                        saw_rider_op += 1;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(saw_rider_op > 0, "Garibaldi should emit live rider-gameplay ScriptEvents (pickups/boosts/teleports)");
     }
 }

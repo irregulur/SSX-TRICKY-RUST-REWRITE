@@ -3171,3 +3171,18 @@ fixed sun.
 The folder crowd frames (`worldanim::crowd_frames`) are now brought back to the modulated range as well
 (`TexCache::modulated`), since the crowd boxes are drawn with the model program's colours. Before, the riders'
 textures were doubled and lit by our sun (0.58 + 0.6 n · sun): the same everywhere on every course.
+
+## Live `.ssf` pickups, boosts, teleporters, and `cBoostNode` pads on disc courses (row E9p)
+
+- **Proven**: `CellHost` (`cellhost.rs`) and `Knockables` (`knockables.rs`) previously dropped `TriggerScript_ExecOp`
+  `0x13bfd0` ops 6 (`Pickup_Points` `0x11e608`), 14 (`Pickup_Multiplier` `0x11e660`), 15 (`Pickup_Meter` `0x11e958`),
+  16 (`Pickup_Time` `0x11e8a0`), 17 (`Boarder_AddSpeedBoostTime` `0x11e910`), and 18 (`Boarder_AddSpinBoostTime`
+  `0x11e930`), while `WorldAnim::apply_cell_events` (`worldanim.rs`) dropped `ScriptEvent::Teleport` (op 24,
+  `Boarder_TeleportToInstance` `0x11a098`) and op 0 sub-type 7 (`cBoostNode` `0x140498` / `0x140688`).
+- Wired all 7 rider-gameplay ops out of `knockables.rs` and `cellhost.rs` as `ScriptEvent` variants, queued into
+  `WorldAnim::rider_ops`, and drained in `ride` (`src/main.rs`) onto the target rider (`slot + 1`, using
+  `CourseGround::object_matrix` + `teleport::teleport_target` for op 24).
+- Wired op 0 sub-type 7 (`cBoostNode`) in `WorldAnim::apply_cell_events` using `CourseGround::object_bounds` to spawn
+  and remove `PadKind::Boost` entries on `CollisionWorld::pads` (cleared on `DeadObject`, `KillVisual`, and restart).
+- **Verified**: `cellhost::tests::disc_courses_emit_live_boost_nodes_and_rider_gameplay_script_events` (Tokyo Megaplex
+  `cBoostNode` + Garibaldi live rider-gameplay ops), `tests/cellhost.rs` (5/5), and `cargo check --bin tricky-rs`.

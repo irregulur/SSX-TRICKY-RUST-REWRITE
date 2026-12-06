@@ -150,6 +150,16 @@ impl CourseGround {
         self.flags.lock().unwrap_or_else(|e| e.into_inner()).get(object).copied().unwrap_or(0)
     }
 
+    /// World-space bounding box (`min`, `max` in game cm) of instance `object`.
+    pub fn object_bounds(&self, object: usize) -> Option<([f32; 3], [f32; 3])> {
+        self.with_world(|w| w.objects.get(object).map(|o| (o.min, o.max)))
+    }
+
+    /// World-space 4×4 row matrix (`rows`, game cm) of instance `object` (for `Boarder_TeleportToInstance` 0x11a098).
+    pub fn object_matrix(&self, object: usize) -> Option<[[f32; 4]; 4]> {
+        self.with_world(|w| w.objects.get(object).map(|o| o.rows))
+    }
+
     /// An object's flags (+0xe8) set (by its controller).
     pub fn set_flags(&self, object: usize, flags: u32) {
         if let Some(f) = self.flags.lock().unwrap_or_else(|e| e.into_inner()).get_mut(object) {
