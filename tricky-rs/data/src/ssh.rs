@@ -11,7 +11,8 @@
 //! The pixels go to the GS as they are (`TexMan_UploadTexture` 0x1c3ba8 uploads PSMT8 / PSMCT32 directly), so
 //! the formats are the GS's (inferred from the data, as every texture on the disc decodes cleanly): type 2 is
 //! one byte per pixel into a 256-colour palette (block 0x21: RGBA, 8 bits each, stored in order), type 5 is
-//! RGBA. Colours and alpha are the GS's: stored as 0-0x80 (0x80 = full; see [`Image::rgba_full_range`]).
+//! RGBA. Alpha is the GS's, 0-0x80 (0x80 = full); the colours are the texel's own, the GS modulating them by the
+//! draw's colour (0x80 = x1: see [`Image::rgba_modulated`], and the older [`Image::rgba_full_range`]).
 
 /// One shape's image.
 #[derive(Clone, Debug)]
@@ -31,6 +32,18 @@ impl Image {
         let mut out = self.rgba.clone();
         for (i, c) in out.iter_mut().enumerate() {
             *c = if i % 4 == 3 { (*c as u16 * 2).min(255) as u8 } else { (*c as u32 * 255 / 128).min(255) as u8 };
+        }
+        out
+    }
+
+    /// The image as the GS draws it with the texture modulated by a draw colour of 0x80 (1.0, as the HUD's sprites
+    /// give it: `Draw_TexturedRect` 0x19b730 sends the colour x 128): the colour `Ct * 0x80 >> 7` is the stored
+    /// colour itself (the stored colours run to 0xcc, they are not 0-0x80), the alpha 0x80 full and so doubled
+    /// (capped at 255) for a renderer whose full is 255.
+    pub fn rgba_modulated(&self) -> Vec<u8> {
+        let mut out = self.rgba.clone();
+        for c in out.iter_mut().skip(3).step_by(4) {
+            *c = (*c as u16 * 2).min(255) as u8;
         }
         out
     }

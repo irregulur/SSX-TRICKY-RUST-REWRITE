@@ -715,7 +715,7 @@ fn load(hud: &mut GameHud, images: &mut Assets<Image>) -> Option<()> {
         sheets.push(images.add(Image::new(
             bevy::render::render_resource::Extent3d { width: img.width as u32, height: img.height as u32, depth_or_array_layers: 1 },
             bevy::render::render_resource::TextureDimension::D2,
-            img.rgba_full_range(),
+            img.rgba_modulated(),
             bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
             bevy::asset::RenderAssetUsages::default(),
         )));
