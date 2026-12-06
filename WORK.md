@@ -103,7 +103,7 @@ matches the original.
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
 | X6i | `sound.rs`'s `glass` shot (a pane a rider or a script breaks): find the game's sound for it. The pane's instance sound ids 0x10, 0x1c, 0x39 play only after a script hit it (`levelaudio.py`: FUN_0022e240/e270), and its script may play a program by op 8 (X6f): check which, on a course with glass, then drop the stand-in | any | | | Gap of X6g |
-| X6h2 | `BankMonitor_AddInstance`'s fall-off curve for the script sounds (op 8): `worldsound.rs` uses its own to 31 m (STANDIN); port the curve the bank monitor gives `SndSys_SetPendingVolume(31, -1)`'s sounds | any | | | Gap of X6h |
+| X6h2 | `BankMonitor_AddInstance`'s fall-off curve for the script sounds (op 8): `worldsound.rs` uses its own to 31 m (STANDIN); port the curve the bank monitor gives `SndSys_SetPendingVolume(31, -1)`'s sounds | any | | irregulur/lynx (2026-12-06) | Gap of X6h |
 
 ## P5 Later
 
