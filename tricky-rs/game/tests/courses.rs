@@ -154,3 +154,16 @@ fn skies_are_the_games() {
     assert_eq!(seen, 12);
     assert!(tricky_game::courses::skies(12).is_empty());
 }
+
+#[test]
+fn rider_lighting_is_the_venue_tables() {
+    let Some(mut r) = Runner::from_env() else { return };
+    let t = r.mem.alloc(0x94 * 13 + 0x10);
+    r.cpu.set_gpr(4, t as u64);
+    r.call(0x257dc0).unwrap();
+    for (c, want) in tricky_game::courses::RIDER_LIGHT.iter().enumerate() {
+        let at = t + 0x94 * c as u32 + 0x80;
+        let got: Vec<u32> = (0..5).map(|k| r.mem.read_u32(at + 4 * k)).collect();
+        assert_eq!(&got[..], &want[..], "course {c}");
+    }
+}

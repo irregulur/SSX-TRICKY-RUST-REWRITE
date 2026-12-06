@@ -37,6 +37,7 @@ use tricky_game::rivals;
 mod rider;
 mod worldanim;
 mod patchmat;
+mod riderlight;
 
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -303,7 +304,7 @@ struct AnimState { cur: Option<Sample>, cycle: f32, was_on_snow: bool, land: f32
 struct BodyPart { part: usize, board: bool }
 
 /// A level and everything derived from it that the game needs.
-struct Loaded { level: Level, world: CollisionWorld, rails: Rails, line: Vec<Vec3>, start: Vec3, yaw: f32, course: rider::AiCourse, paths: course::AiPaths, tube: Option<props::Tube>, cml: Option<std::sync::Arc<intro::Cml>>, stage: Option<(Vec3, Quat)>, finish_area: Option<(Vec3, Quat)> }
+struct Loaded { level: Level, world: CollisionWorld, rails: Rails, line: Vec<Vec3>, start: Vec3, yaw: f32, course: rider::AiCourse, paths: course::AiPaths, tube: Option<props::Tube>, cml: Option<std::sync::Arc<intro::Cml>>, stage: Option<(Vec3, Quat)>, finish_area: Option<(Vec3, Quat)>, lights: Option<riderlight::LightWorld> }
 
 fn open_level(dir: &Path) -> Result<Loaded, String> {
     // the level from the player's disc (TRICKY_DISC, row E3a4: the course's .pbd, .ssf, .aip and sky as the game
@@ -316,15 +317,19 @@ fn open_level(dir: &Path) -> Result<Loaded, String> {
         // the course's own collision, for the casts (row E7c3): its .pbd, .ltg and .ssf as `World_RayCast` 0x25aff8 reads them
         let name = tricky_data::aip::big_name(&folder)?;
         let mut get = |ext: &str| files.load(&format!("|data/models/{name}.{ext}")).ok().flatten();
-        let course = match (get("pbd"), get("ltg"), get("ssf")) {
-            (Some(p), Some(l), Some(s)) => tricky_game::course_ground::CourseGround::new(&p, &l, &s),
+        let (pbd, ltg) = (get("pbd"), get("ltg"));
+        let course = match (&pbd, &ltg, get("ssf")) {
+            (Some(p), Some(l), Some(s)) => tricky_game::course_ground::CourseGround::new(p, l, &s),
             _ => None,
         };
         if course.is_none() { eprintln!("{folder}: the course's collision did not load; the ground is the drawn mesh's"); }
-        Some((level, course))
+        // the course's lights, for the riders' (row G8t)
+        let number = tricky_game::courses::by_file(&name).map_or(0, |c| c.number as usize);
+        let lights = match (&pbd, &ltg) { (Some(p), Some(l)) => riderlight::LightWorld::new(p, l, number), _ => None };
+        Some((level, (course, lights)))
     });
     let from_disc_ok = from_disc.is_some();
-    let (mut level, course) = match from_disc { Some((l, c)) => { println!("level from the disc"); (l, c) } None => (Level::load(dir)?, None) };
+    let (mut level, (course, lights)) = match from_disc { Some((l, c)) => { println!("level from the disc"); (l, c) } None => (Level::load(dir)?, (None, None)) };
     // the course's AI paths and race lines from the player's disc (TRICKY_DISC, row E3d: its .aip as
     // `AIP_LoadPathsFromFile` reads it), else the level folder's AIP.json
     if let Some(ai) = std::env::var("TRICKY_DISC").ok().filter(|_| !from_disc_ok).and_then(|p| {
@@ -372,7 +377,7 @@ fn open_level(dir: &Path) -> Result<Loaded, String> {
     let cml = from_disc.or_else(|| intro::Cml::load(dir)).map(std::sync::Arc::new);
     let stage = level.instances.iter().find(|i| i.instance_name.starts_with("Mdl_StageArea_Start")).map(|i| (Vec3::from(i.location), level::quat4(i.rotation)));
     let finish_area = level.instances.iter().find(|i| i.instance_name.starts_with("Mdl_StageArea_Finish")).map(|i| (Vec3::from(i.location), level::quat4(i.rotation)));
-    Ok(Loaded { level, world, rails, line, start, yaw, course, paths, tube, cml, stage, finish_area })
+    Ok(Loaded { level, world, rails, line, start, yaw, course, paths, tube, cml, stage, finish_area, lights })
 }
 /// One game tick, 1/60 s: the race clock counts 60 a second (race+0x18; row E1a1).
 pub(crate) const TICK: f32 = 1.0 / 60.0;
@@ -585,7 +590,7 @@ fn main() {
             current = i;
         }
     }
-    let Loaded { level, world, rails, line, start, yaw: start_yaw, course, paths, tube, cml, stage, finish_area } = loaded;
+    let Loaded { level, world, rails, line, start, yaw: start_yaw, course, paths, tube, cml, stage, finish_area, lights } = loaded;
     let ai_paths = tricky_game::aiglue::paths_of(&level.ai);
     let ai_start_paths = tricky_game::aiglue::start_paths_of(&level.ai);
     let (race_lines, course_no) = race_lines_of(&level);
@@ -605,6 +610,7 @@ fn main() {
     .insert_resource(LevelRes(level))
     .insert_resource(Overlay { rails: false, help: true })
     .insert_resource(World(world))
+    .insert_resource(riderlight::Lights(lights))
     .insert_resource(RiderRes(Rider::new(start + Vec3::Y * 0.5, start_yaw), DrawLerp::default()))
     .insert_resource(mode)
     .insert_resource(RailsRes(rails))
@@ -1356,6 +1362,7 @@ fn switch_level(
     commands.insert_resource(RiderRes(Rider::new(loaded.start + Vec3::Y * 0.5, loaded.yaw), DrawLerp::default()));
     commands.insert_resource(make_opponents(loaded.start, loaded.yaw, lib.player, lib.chars.len(), 0, 0));
     commands.insert_resource(World(loaded.world));
+    commands.insert_resource(riderlight::Lights(loaded.lights));
     commands.insert_resource(RailsRes(loaded.rails));
     let (race_lines, course_no) = race_lines_of(&loaded.level);
     commands.insert_resource(RaceRes(Race { ai_paths: tricky_game::aiglue::paths_of(&loaded.level.ai), ai_start_paths: tricky_game::aiglue::start_paths_of(&loaded.level.ai), race_lines, course_no, course: loaded.course, paths: loaded.paths, tube: loaded.tube, cml: loaded.cml, stage: loaded.stage, finish_area: loaded.finish_area, ..Race::new(loaded.line) }));
@@ -2935,12 +2942,13 @@ fn load_chars(level_dir: &Path, images: &mut Assets<Image>, materials: &mut Asse
             let rider = tricky_data::mpf::names::RIDERS.iter().find(|r| r.eq_ignore_ascii_case(&name))?;
             let path = tricky_data::ssh::rider_texture_path(rider, tex, 1, board)?;
             let img = tricky_data::ssh::load_image(files, &path).map_err(|e| eprintln!("{e}")).ok()?;
-            image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.rgba_full_range())
+            // modulated: the skinned draw's vertex colour carries the rest (row G8t)
+            image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.rgba_modulated())
         };
         let mut mats = HashMap::new();
         for name in model.parts.iter().map(|p| p.texture.as_str()).chain(["bord"]) {
             let file = d.join(format!("{name}.png"));
-            let tex = disc_tex(&mut disc, name, 1).or_else(|| image::open(&file).ok().map(|i| i.to_rgba8())).map(|i| images.add(make_image(i, true, true)));
+            let tex = disc_tex(&mut disc, name, 1).or_else(|| image::open(&file).ok().map(|i| modulated_range(i.to_rgba8()))).map(|i| images.add(make_image(i, true, true)));
             mats.insert(name.to_string(), materials.add(StandardMaterial {
                 base_color_texture: tex, unlit: true, cull_mode: None, double_sided: true, ..default()
             }));
@@ -2951,7 +2959,7 @@ fn load_chars(level_dir: &Path, images: &mut Assets<Image>, materials: &mut Asse
                 .or_else(|| AnimSet::load(&d.join(f)).ok()).filter(|a| a.len() > 0)
         });
         // bord1.png .. bord12.png, the rider's twelve boards (the plain bord.png if they are missing)
-        let boards = (1..=12).map(|n| match disc_tex(&mut disc, "bord", n).or_else(|| image::open(d.join(format!("bord{n}.png"))).ok().map(|i| i.to_rgba8())) {
+        let boards = (1..=12).map(|n| match disc_tex(&mut disc, "bord", n).or_else(|| image::open(d.join(format!("bord{n}.png"))).ok().map(|i| modulated_range(i.to_rgba8()))) {
             Some(i) => materials.add(StandardMaterial { base_color_texture: Some(images.add(make_image(i, true, true))), unlit: true, cull_mode: None, double_sided: true, ..default() }),
             None => mats.get("bord").cloned().unwrap_or_default(),
         }).collect();
