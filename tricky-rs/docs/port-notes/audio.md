@@ -2649,3 +2649,32 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   and `stop_now` are non-zero, otherwise stores `this+0x443c = active`.
 - Checked bit-for-bit across all 19 functions in `tests/audio_world_tail.rs` (`audio` `ported` 108 -> **89**,
   total `ported` 618 -> **599**, total `checked` 5,612 -> **5,631**).
+
+## `audio` system-lifecycle & race-audio (`0x193c68`, `0x20da50..0x212270`, row X3h, `audio_sys_check.rs`, checked: `tests/audio_sys_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **System lifecycle & `cBXAudio` (`Replay_StartRiderSounds` `0x193c68`, `Audio_CreateSystem` `0x20da50`,
+  `Audio_DeleteSystem` `0x20dad0`, `cBXAudio::cBXAudio` `0x20db18`, `Audio_Shutdown` `0x20f578`,
+  `SndMgr_GetVolume` `0x211f20`, `SndMgr_GetSlot` `0x211f38`, `Audio_SetMusicFx` `0x212270`)**:
+  `CreateSystem` allocates `0x7de0` bytes (zero-filled via `0x2cc808`) and constructs `cBXAudio(p, 0xe, 4, lang)`
+  into `0x0034_3050`. `cBXAudio::cBXAudio` installs vtable `0x0039_f200`, allocates `0x50*4` bytes at `+0x6e28`
+  (`0xdeadc0ed` fill), zeroes the 3×10 `0x50`-byte surface tables at `+0x745c`/`+0x777c`/`+0x7a9c`, sets 7
+  channel volumes at `+0x38a8` to `1.0`, and configures channels `0` (`0x3f68ba2f`), `5` (`1.0`), `6` (`1.0`)
+  plus `*0x343088` speaker mode.
+- **Voice/listener/update (`cBXAudio::vf14_20e430` `0x20e430`, `cBXAudio::vf15_20ea38` `0x20ea38`,
+  `Audio_GetListenerRider` `0x20ed20`, `Audio_InGameUpdate` `0x20ee58`)**: `vf14` opens a stream (`0x229ed0`),
+  pushes a queue entry, sets range `(f12 <= 0.0 ? 30.0 : f12, -1.0)` via `0x226dd8`, attaches optional emitter,
+  and binds via `0x20bd68`/`0x20abb8`. `vf15` maps listener rider's `0x155410(+0x5820)` score (when `+0x57b8 <= 2.0`)
+  to crowd tier `0..=3`. `InGameUpdate` manages speech/stream ducking (`+0x743c..+0x7444`) and switches on
+  `+0x6e34` (jump table `0x39ea50`, cases `2..=6`: intro fade, course-intro segment queue with sequential wrap
+  `8..15` on courses `{3, 7, 8, 11}`, and Pathfinder race-intensity `0..99` from place or speed).
+- **Frontend & race audio transitions (`Audio_StartFrontendMusic` `0x20f430`, `Audio_StopMusicAndSpeech` `0x20f530`,
+  `Audio_CancelRaceEvents` `0x210b50`, `Audio_RaceInit` `0x2116d8`, `Audio_ShutdownRace` `0x211960`,
+  `Audio_FreeCourseAudio` `0x211b18`, `Audio_StopRaceAudio` `0x211b58`)**: `CancelRaceEvents` cancels 6
+  64-bit member-callback handles (`0x39eb38..0x39eb60`). `RaceInit` branches on replay (`+0x4c`), mode `6`
+  (`0x32de8c`), or normal race, advances song `rand(0..21)` times via `0x225660`, and computes `+0x6e68` from
+  human riders' career level (`+0x464 -> +0x74`). `ShutdownRace` drains `+0x6e48` via `0x20c200`/`0x20ee58(1/60)`,
+  unloads banks `0..13` (skipping `13`), frees all 30 surface-config buffers (`0x114f80`), and calls `0x230d78`.
+- Checked bit-for-bit across all 19 functions in `tests/audio_sys_tail.rs` (`audio` `ported` 89 -> **70**,
+  total `ported` 599 -> **580**, total `checked` 5,631 -> **5,650**).
