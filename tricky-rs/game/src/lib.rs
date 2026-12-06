@@ -303,3 +303,4 @@ pub mod audio_final_check;
 pub mod render_x3_check;
 pub mod render_x3m_check;
 pub mod input_x3n_check;
+pub mod frontend_x3o1_check;

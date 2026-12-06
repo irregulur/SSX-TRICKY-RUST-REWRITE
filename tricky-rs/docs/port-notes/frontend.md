@@ -2920,3 +2920,25 @@ Proven (`SLUS_203.26` disassembly + runner):
 - **`ScreenAnimTrack_Delete` 0x1f0e60** (`overlays.rs`): calls `Mem_Delete(track)` (`0x114f80`) on `how & 1`.
 - **`ListFE3DOffsetOp_Apply6` 0x2b6978** (`fe_wlist.rs`): calls `item`'s virtual `+0x70/+0x74` (vtable at `+0xc`) with `op + 0x10`, returning `0`.
 - Checked bit-for-bit across 3,094 cases in `tests/frontend_tail.rs`, bringing `frontend` to **0 `not started`**.
+
+## `frontend` X3o1 check batch (`0x1aa090..0x243b88`, 12 functions, `frontend_x3o1_check.rs`, checked: `tests/frontend_x3o1_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Dialog & results blink (`Dialog_Set` `0x1aa090`, `Dialog_PollButtons` `0x1aac08`, `cResultsOverlay::Update` `0x1ab148`)**:
+  `Dialog_Set` measures title/message/3 button widths via `0x19dc78(font, str, 0, 1.0)` (adding `+0x28` per button),
+  sets width `+0x33c = max(title, msg, btns)`, height `+0x340 = 70.0` (`100.0` if title, `+30.0` if msg), and button
+  x-offset `+0x344 = (width - btns) * 0.5`. `Dialog_PollButtons` polls `0x1a8688(this, -1)` returning `3` (`& 0x40`),
+  `2` (`& 0x120`), `1` (`& 0x800`), or `0`, clearing `+0x328` on hit. `cResultsOverlay::Update` calls `0x1a8bd8(*this)`
+  and blinks `+0x3c = (t < 0x24)` with period `0x37` on `+0x40`.
+- **Pause menu stack & main page (`PauseMenu_Resume` `0x1ac410`, `PauseMenu_PopLevel` `0x1ac580`,
+  `PauseMenu_BuildMainPage` `0x1ac678`)**: dispatches GCC 2.95 pointer-to-member-functions (`+0x128` enter, `+0x130`
+  exit) across `this+0x7e0` stack (`sp = this+0x7e8`), playing pause/resume audio (`0x2153f8`/`0x215458` on `sp == 0`,
+  `0x1a7860` + `0x215488` on pop `< 0`, `0x225240` otherwise). `PauseMenu_BuildMainPage` populates 5 items (`1,4,5,7,6`
+  with loc IDs `0x1db,0x1e0,0x1dd,0x1de,0x1ef`, title `0xe63`) and copies 16 PMF bytes from `0x0038_e328` to `+0x548`.
+- **Overlays & time formatting (`cViewHiScoresOverlay::cViewHiScoresOverlay` `0x1b38f0`,
+  `cSelectNextEventOverlay::{vf1_1d0ec8,Draw}` `0x1d0ec8`/`0x1d11b0`, `RaceMenuOverlay_HandleInput` `0x1efdb0`,
+  `cReplayOverlay::vf2_1f0498` `0x1f0498`, `FE_FormatRaceTime` `0x243b88`)**: `FE_FormatRaceTime` formats `0xc350`
+  (loc `0x15d`), `< 0` (loc `0x18c`), `> 0x57e3f` (`0x003a_4b90`), or `mm:ss.cc` (`0x003a_4ba0` via `0x17ce70`).
+- Checked bit-for-bit across all 12 functions in `tests/frontend_x3o1_tail.rs` (`frontend` `ported` 19 -> **7**,
+  total `ported` 452 -> **440**, total `checked` 5,778 -> **5,790**).
