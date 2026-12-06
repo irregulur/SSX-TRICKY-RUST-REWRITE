@@ -362,3 +362,7 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   or `0x144`).
 - Checked bit-for-bit across all 17 functions in `tests/render_x3m_tail.rs`, bringing **`render` to 100% `checked`**
   (`render` `ported` 17 -> **0**; total `ported` 489 -> **472**, total `checked` 5,741 -> **5,758**).
+
+## X3r animation runner check (proven, SLUS_203.26)
+
+All 6 remaining `animation` functions (`AnimObjectNode_RefitBox` `0x198fc0`, `cAnimComboNode::Update` `0x19a218`, `AnimComboNode_ApplyFrames` `0x19a478`, `cAnimTexFlipNode::Update` `0x19a778`, `cAnimFrame::vf1_1cb300` `0x1cb300`, `AnimCurve_FindSegment` `0x1cb770`) are ported 1:1 in `tricky-rs/game/src/small_sys_x3r_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/small_sys_x3r_tail.rs` (`animation` 100% `checked`, 162/162). `cAnimFrame::vf1_1cb300` and `AnimCurve_FindSegment` are verified with zero stubs.

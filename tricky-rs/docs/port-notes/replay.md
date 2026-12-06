@@ -668,3 +668,7 @@ then `Replay_Read` of 0x40 / 0xc bytes at +0x860.
   (`"FrANK G. Barchard"`, `"1.03"`, `"huf"`, `"Huffman"`, `"Huffman RLE"`). Ported in `tricky_game::replay`
   (`huff_create_header`, `huff_header_bytes`), checked bit-for-bit across 200 alignments + null path against
   real ELF `memset`.
+
+## X3r runner check (proven, SLUS_203.26)
+
+`Replay_IsPlaying` (`0x21bfd0`) is ported 1:1 in `tricky-rs/game/src/small_sys_x3r_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/small_sys_x3r_tail.rs` (`replay` 100% `checked`, 188/188). Returns `1` iff `gApp->game->replay != 0` and `(state = *(i32*)(replay+0x20)) != 0 && state < 10` (signed compare).

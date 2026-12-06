@@ -307,3 +307,4 @@ pub mod frontend_x3o1_check;
 pub mod frontend_x3o2_check;
 pub mod ai_x3p_check;
 pub mod common_x3q_check;
+pub mod small_sys_x3r_check;

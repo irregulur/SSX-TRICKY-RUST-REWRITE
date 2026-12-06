@@ -324,3 +324,7 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
 
 - `Ragdoll_OnContact` 0x10ebc8: empty. `Ragdoll_Contacts` calls it at 0x10eb4c for each contact with the ragdoll
   and the contact's other object (its +0x60 − 0x82c; 0 when none or the ragdoll itself).
+
+## X3r runner check (proven, SLUS_203.26)
+
+Both remaining `wipeout` functions (`Ragdoll_HitRoller` `0x10ed68` and `CollBody_GetActiveBounds` `0x236830`) are ported 1:1 in `tricky-rs/game/src/small_sys_x3r_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/small_sys_x3r_tail.rs` (`wipeout` 100% `checked`, 30/30). `Ragdoll_HitRoller` uses restitution `0.5` (`j_num = rel_vn * -1.5`), 3×3 column-major inverse inertia tensors at `ragdoll+0x7c` and `roller+0x3c`, and VU0 4D dot/rsqrt/cross ops; `CollBody_GetActiveBounds` initializes bounds to `±0x501502f9` (`±1e10`, `w = 1.0`).

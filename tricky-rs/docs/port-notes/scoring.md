@@ -209,3 +209,7 @@ Proven (from the disassembly; Ghidra was not running):
   `Score_GetTrickName` 0x157978: score + 0x250.
 - Checked in the runner on the game's table and random ones (NaN, negative, unordered thresholds), 60,000 points;
   8 mutants: 7 killed, 1 equivalent (the rank 0 test, whose colour is already stored).
+
+## X3r runner check (proven, SLUS_203.26)
+
+All 4 remaining `scoring` functions (`TrickDef_Load` `0x154580`, `TrickDef_Unload` `0x1545b8`, `Score_Init` `0x1553a8`, `Score_IsFocusPlayer` `0x157c50`) are ported 1:1 in `tricky-rs/game/src/small_sys_x3r_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/small_sys_x3r_tail.rs` (`scoring` 100% `checked`, 56/56). `TrickDef_Load` loads `0x2760` bytes from `0x31e070` into `0x31e210` and sets `0x31e08c = 1`; `Score_IsFocusPlayer` checks `Game_IsLeadOrFocusRider` and `*(i32*)(boarder+0x418) < 0`.

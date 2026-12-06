@@ -247,3 +247,7 @@ the pad config between two stand-ins that write nothing).
 - Verified on real `TRICKY_DISC` in `tutorial::tests` (`trick` course + `CourseGround`, `BTNMAP1` -> `BTNMAP0` ->
   `BTNMAP1` swap, `Mac.big` -> `Mac01.inp` full playback to `PreviewEnd`, Perform `Score_TrickBookCheck` lesson gate,
   and page 5 uber boost/timer).
+
+## X3r runner check (proven, SLUS_203.26)
+
+All 9 remaining `tutorial` functions (`LessonMan_Reset` `0x14b5a8`, `LessonMan_PreviewLoadPad` `0x14b7c8`, `LessonMan_AdvanceAndRestorePad` `0x14b8a8`, `LessonMan_RestorePad` `0x14b958`, `Lesson_SetTrickSeen` `0x14c2a8`, `Lesson_ResetScene` `0x14d7d0`, `Lesson_RestartRider` `0x14d898`, `Lesson_OnBoarderEvent` `0x14d928`, `Lesson_SetAttemptDone` `0x14d930`) are ported 1:1 in `tricky-rs/game/src/small_sys_x3r_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/small_sys_x3r_tail.rs` (`tutorial` 100% `checked`, 35/35).
