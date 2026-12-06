@@ -1005,9 +1005,13 @@ pub fn game_hud(
         // (the records' corners are fractions of the texture: in texels for the image's rectangle)
         let size = sizes.get(*sheet as usize).copied().unwrap_or(Vec2::ONE);
         let (u0, u1, v0, v1) = (uv[1] * size.x, uv[2] * size.x, uv[0] * size.y, uv[3] * size.y);
+        // a side that spans no texel is one texel stretched (the GS samples the texel the coordinate falls in: the
+        // meters' tubes are a single row, v0 = v1 = 83.5 of `map4`); an empty rectangle draws nothing here
+        let one = |a: f32, b: f32| if (a - b).abs() < 1.0 { let t = a.min(b).floor(); (t, t + 1.0) } else { (a.min(b), a.max(b)) };
+        let ((ua, ub), (va, vb)) = (one(u0, u1), one(v0, v1));
         let img = ImageNode {
             image: sheets.get(*sheet as usize).cloned().unwrap_or_default(),
-            rect: (*sheet != NO_SHEET).then(|| Rect::new(u0.min(u1), v0.min(v1), u0.max(u1), v0.max(v1))),
+            rect: (*sheet != NO_SHEET).then(|| Rect::new(ua, va, ub, vb)),
             flip_x: u0 > u1,
             flip_y: v0 > v1,
             color: Color::srgba(rgba[1], rgba[2], rgba[3], rgba[0]),
