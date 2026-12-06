@@ -101,6 +101,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3o2 | Split of X3: final 7 `ported` `frontend` functions (`0x1ace00`, `0x1add28`, `0x1af470`, `0x1bbb30`, `0x1bc8a0`, `0x1ce9f8`, `0x1ef990`) ported 1:1 in `frontend_x3o2_check.rs` and checked bit-for-bit in `tests/frontend_x3o2_tail.rs` (clears `frontend` to 100% `checked`) | any | F4 | irregulur/neon (2026-12-06) | Split of X3 |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2243,3 +2244,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: X3n done (checked all 20 remaining `input` functions bit-for-bit in `input_x3n_check.rs`; **`input` is now 100% `checked` (53 checked, 0 ported)**, total `ported` down to **452**, total `checked` up to **5,778**).
 - 2026-12-06 irregulur/neon: added and claimed X3o1 (split of X3: first 12 of 19 `ported` `frontend` functions to check bit-for-bit).
 - 2026-12-06 irregulur/neon: X3o1 done (checked 12 of 19 `frontend` functions bit-for-bit in `frontend_x3o1_check.rs`; `frontend` `ported` down to **7**, total `ported` down to **440**, total `checked` up to **5,790**).
+- 2026-12-06 irregulur/neon: added and claimed X3o2 (split of X3: final 7 `ported` `frontend` functions, clearing `frontend` to 100% `checked`).
