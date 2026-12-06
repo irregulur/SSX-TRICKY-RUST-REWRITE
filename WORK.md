@@ -103,7 +103,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h | `Sfx_ScriptSoundPlay` 0x2165c8's special play: in game mode 4 program 0x7a goes through the audio system's virtual +0x6c (2, 0x7a) and `SndSys_QueueSounds`, not the queue; and `BankMonitor_AddInstance`'s fall-off curve for the script sounds (`worldsound.rs` uses its own to 31 m, STANDIN) | any | | | Gap of X6f |
+| X6h | `Sfx_ScriptSoundPlay` 0x2165c8's special play: on course 4 (Merqury City, 0x32de88; not the game mode) program 0x7a goes through the audio system's virtual +0x6c (2, 0x7a) and `SndSys_QueueSounds`, not the queue; and `BankMonitor_AddInstance`'s fall-off curve for the script sounds (`worldsound.rs` uses its own to 31 m, STANDIN) | any | | irregulur/lynx (2026-12-06) | Gap of X6f |
 | X6i | `sound.rs`'s `glass` shot (a pane a rider or a script breaks): find the game's sound for it. The pane's instance sound ids 0x10, 0x1c, 0x39 play only after a script hit it (`levelaudio.py`: FUN_0022e240/e270), and its script may play a program by op 8 (X6f): check which, on a course with glass, then drop the stand-in | any | | | Gap of X6g |
 
 ## P5 Later
@@ -2270,3 +2270,4 @@ matches the original.
 - 2026-12-06 irregulur/lynx: X6f done (56d9e99); added X6h.
 - 2026-12-06 irregulur/neon: added and claimed X3s (split of X3: all 12 remaining `ported` `game` functions `0x115dc0..0x259028`, clearing `game` to 100% `checked`).
 - 2026-12-06 irregulur/lynx: X6g done (658b63a); added X6i.
+- 2026-12-06 irregulur/lynx: X6h fact fixed: the special play's 4 is the course (0x32de88), not the game mode.
