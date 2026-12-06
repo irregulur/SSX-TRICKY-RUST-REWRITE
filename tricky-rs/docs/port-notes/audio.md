@@ -2705,3 +2705,33 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   on slot `1` stored at `+0x744c`, and fade `8.0`/`3.0` on stop.
 - Checked bit-for-bit across all 20 functions in `tests/audio_fe_tail.rs` (`audio` `ported` 70 -> **50**,
   total `ported` 580 -> **560**, total `checked` 5,650 -> **5,670**).
+
+## `audio` race-control, gameplay SFX & board-config (`0x214e00..0x21c078`, row X3j, `audio_sfx_check.rs`, checked: `tests/audio_sfx_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Race control & pause (`Audio_SetMusicMode4` `0x214e00`, `Audio_StopIntroStream` `0x214e08`,
+  `Audio_StartRaceMusic` `0x215220`, `Audio_OnRaceGo` `0x215288`, `Audio_UpdateCrowdBoxes` `0x215370`,
+  `Audio_ResumeAll` `0x2153f8`, `Audio_PlayPauseSound` `0x215458`, `Audio_StopAll` `0x215488`,
+  `Audio_PlayCountdownBeep` `0x216930`, `Audio_GetRiderPos` `0x21c010`, `Audio_RiderCount` `0x21c078`)**:
+  `StopIntroStream` stops stream 2 and queues fade `0x3e8`/seg `0x10` when `+0x7448 != 0`, then sets mode 5.
+  `StartRaceMusic` opens Pathfinder song `0x225ce0()+8` on slot 1, seeks 0, sets intensity `0x50`.
+  `OnRaceGo` clears `+0x3830`, fades channel 4 to `1.0`, sets mode 6, cancels events, starts/resumes race music,
+  resets world audio, and latches `race+0x18` at `+0x7ddc`. `PauseSound` (`0x7e`) and `CountdownBeep` (`0x4e`)
+  dispatch via vtable `+0x68/+0x6c`.
+- **Gameplay SFX (`Sfx_MuteRiderLoops` `0x218318`, `Sfx_PlayWipeoutSlide` `0x218700`, `Sfx_UnmuteRiderLoops`
+  `0x218b68`, `Sfx_SpinTrickStart` `0x218b78`, `Sfx_OnGrabHeld` `0x218e20`, `Sfx_SpinTrickStop` `0x218e28`,
+  `Sfx_OnMeterAdd` `0x2191c0`, `Sfx_UpdateBoostStop` `0x219760`, `Sfx_OnBoost` `0x2197d8`,
+  `Sfx_PickupMultiplier` `0x219d70`, `Sfx_PickupTime` `0x219fc0`, `Audio_PlayScoreTick` `0x21a210`)**:
+  `PlayWipeoutSlide` gates on `rider+0x5ae8 < 0` and (for non-humans) `0x20f9b0(40.0) >= 0`, maps speed
+  through `0x20d928(7, spd)` clamped to `[0, 0x7f]`, queues bank 0 prog `0x33` with `arr7c = 0` and callback
+  `0x0021_8ad0_ffff_0000`, storing handle at `rider+0x5ae8`. `PickupMultiplier` maps `<3 / <5 / >=5` to
+  `0x74 / 0x75 / 0x76`; `PickupTime` maps `<5 / <10 / >=10` to `0x71 / 0x72 / 0x73`; `ScoreTick` stops live
+  `+0x742c` and plays `0x4d`.
+- **Big-air ducking & `SNOW.INF` compiler (`Audio_BigAirMusicDuck` `0x21b828`, `Sfx_LoadBoardConfig` `0x21a7c8`)**:
+  `BigAirMusicDuck` tracks `0x34308c`/`0x343090`, ducks music toward floor `0x32` (course 7) or `0x10` (others)
+  for `air_time > 1.5`, computes `+0x389c` (crowd) and `+0x38a0` (wind * slot 4), and fires `0x20f630` / `0x20f8c0`
+  on big-air entry/exit. `Sfx_LoadBoardConfig` verified directly via `Sfx_LoadSurfaceConfig` `0x210c38` against
+  `tricky_data::snowsfx::compile_all` on synthetic in-memory `SNOW.INF` covering every opcode (zero external files).
+- Checked bit-for-bit across all 25 functions in `tests/audio_sfx_tail.rs` (`audio` `ported` 50 -> **25**,
+  total `ported` 560 -> **535**, total `checked` 5,670 -> **5,695**).
