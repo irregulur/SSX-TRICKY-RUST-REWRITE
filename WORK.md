@@ -101,6 +101,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3l | Split of X3: first 20 of 37 `ported` `render` functions (`0x135258..0x1d5180`) ported 1:1 in `render_x3_check.rs` and checked bit-for-bit in `tests/render_x3l_tail.rs` | any | F4 | irregulur/neon (2026-12-06) | Split of X3 |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2225,3 +2226,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: added and claimed X3k (split of X3: final 25 `ported` `audio` functions `0x21c4d0..0x235b70`, clearing `audio` to 100% `checked`).
 - 2026-12-06 irregulur/lynx: claimed G8q.
 - 2026-12-06 irregulur/neon: X3k done (checked final 25 `audio` functions bit-for-bit in `audio_final_check.rs`; **`audio` is now 100% `checked` (791 checked, 0 ported)**, total `ported` down to **509**, total `checked` up to **5,721**).
+- 2026-12-06 irregulur/neon: added and claimed X3l (split of X3: first 20 of 37 `ported` `render` functions `0x135258..0x1d5180` to check bit-for-bit).
