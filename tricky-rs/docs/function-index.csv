@@ -2418,7 +2418,7 @@ address,size,name,system,status
 0x1a6b38,80,cHUDOverlay::__tf,runtime,host
 0x1a6ba0,236,HUD_FormatTime,hud,checked
 0x1a6c90,168,HUD_FormatTimeSigned,hud,checked
-0x1a6d38,636,Font_PrintWrapped,hud,ported
+0x1a6d38,636,Font_PrintWrapped,hud,checked
 0x1a6fb8,1792,OverlayMan_Init,frontend,checked
 0x1a76b8,156,cOverlayMan::~cOverlayMan,frontend,checked
 0x1a7758,76,Overlay_HideAll,frontend,checked

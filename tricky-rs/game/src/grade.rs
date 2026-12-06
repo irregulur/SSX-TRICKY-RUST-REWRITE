@@ -1,5 +1,5 @@
 //! The score's grades and small trick-list helpers (board row G4l): `Score_GetGradeForPoints` 0x155588,
-//! `Score_PointsToIconTier` 0x156900, `TrickId_Matches` 0x157c18, `FUN_00155538`, `Score_ClearTrickEntries`
+//! `Score_PointsToIconTier` 0x156900, `TrickId_Matches` 0x157c18, `Score_FindTrickMessage` 0x155538, `Score_ClearTrickEntries`
 //! 0x157308, `Scoring_MsgCheckpointTime` 0x155c60, and the relation table's tolerance and cap
 //! (`RelTable_GetTolerance` 0x167dc0, `RelTable_GetAttitudeCap` 0x167de0). Checked in the function runner
 //! (`tests/aipad.rs`).
@@ -56,7 +56,7 @@ pub fn trick_id_matches(a: [u32; 2], b: [u32; 2]) -> bool {
     a[0] == b[0] && (a[1] ^ b[1]) & 0x0700_0f00 == 0
 }
 
-/// `FUN_00155538`: the first of the score's twelve entries (+0x15c, 0x14 apart) of kind 8 or 7, whether it was 8;
+/// `Score_FindTrickMessage` 0x155538: the first of the score's twelve entries (+0x15c, 0x14 apart) of kind 8 or 7, whether it was 8;
 /// found or not (none past the twelfth: 0, the flag of the last read)
 pub fn find_kind_8_or_7(kinds: &[i32; 12]) -> (bool, bool) {
     for k in kinds {

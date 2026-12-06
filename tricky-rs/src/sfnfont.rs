@@ -217,9 +217,10 @@ pub fn sfn_glyphs(mut commands: Commands, fonts: Res<SfnFonts>, texts: Query<(En
         let lines = if t.wrap > 0.0 { f.wrap(&t.text, t.scale, t.wrap) } else { t.text.split('\n').map(String::from).collect() };
         let step = f.line * sy + 4.0;
         let first_top = if t.bottom { t.y - f.line * sy - step * (lines.len() as f32 - 1.0) } else { t.y };
-        // positions follow the 640x480 screen across the window; the glyphs keep their shape
-        // (sized by the window's height, as on a 4:3 screen)
+        // the game's 640x480 screen stretched to the window, the glyphs with it (as a wide TV stretches the PS2's
+        // picture): a run's glyphs line up with the sprites they sit on
         let u = |v: f32| Val::Vh(v / 480.0 * 100.0);
+        let ux = |v: f32| Val::Vw(v / 640.0 * 100.0);
         let mut spawn = Vec::new();
         for (li, line) in lines.iter().enumerate() {
             let w = f.width(line, t.scale);
@@ -233,8 +234,8 @@ pub fn sfn_glyphs(mut commands: Commands, fonts: Res<SfnFonts>, texts: Query<(En
                     if g.w > 1.0 {
                         spawn.push((ImageNode { image: f.image.clone(), rect: Some(Rect::new(g.x, g.y, g.x + g.w, g.y + g.h)), color: col, ..default() },
                             Node { position_type: PositionType::Absolute, left: vw(t.x), top: vh(t.y),
-                                margin: UiRect { left: u(pen + g.xoff * sx + d), top: u(top + g.yoff * sy + d), ..default() },
-                                width: u(g.w * sx), height: u(g.h * sy), ..default() }, GlyphNode));
+                                margin: UiRect { left: ux(pen + g.xoff * sx + d), top: u(top + g.yoff * sy + d), ..default() },
+                                width: ux(g.w * sx), height: u(g.h * sy), ..default() }, GlyphNode));
                     }
                     pen += g.adv * sx;
                 }

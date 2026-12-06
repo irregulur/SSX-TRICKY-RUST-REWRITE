@@ -73,3 +73,95 @@ pub fn print_ascii_right(m: &mut Mem, env: &mut dyn SpritesEnv, font: u32, s: u3
     env.call(m, 0x17ccb8, &[sp, s], &[]);
     print_right(m, env, font, sp, scale, x, y, sp);
 }
+
+/// `Font_PrintWrapped` 0x1a6d38 (the ASCII text, the colour, the flags; x, y, the width, the scale) in the
+/// second font (gApp+0x60), in the colour (`Font_SetColorV` 0x14eee8: the four words into the font colour). Text
+/// that fits the width is one line, centred on x when flag 1 is set; longer text is copied into the frame (`strcpy`
+/// 0x2fd14c) and broken at spaces: walking its words, each time the line so far (the last line's start through the
+/// word) measures over the width the break goes at the space before the word (its pointer kept in the frame's
+/// list, at its bottom). Each line is then printed centred on x (flag 1 or not), one font height × the scale + 4
+/// below the last; flag 2 starts them that much higher for each break (the block ending at y).
+///
+/// The game's quirks are kept: a first word over the width breaks before itself (an empty line, and the space put
+/// back writes over its first letter), the list has room for 12 entries (11 breaks and the end) before it runs into the copy, and the walk
+/// does not measure again after a break.
+#[allow(clippy::too_many_arguments)]
+pub fn print_wrapped(m: &mut Mem, env: &mut dyn SpritesEnv, text: u32, colour: u32, flags: u32, x: f32, y: f32, width: f32, scale: f32, stack: u32) {
+    const PRINT: u32 = 0x19d3f0;
+    let sp = stack.wrapping_sub(0x160);
+    for k in 0..4 {
+        let v = m.r32(colour + 4 * k);
+        m.w32(FONT_COLOR + 4 * k, v);
+    }
+    let font = m.r32(m.r32(crate::replaymgr::GAPP) + 0x60);
+    let measure = |m: &mut Mem, env: &mut dyn SpritesEnv, s: u32| F(env.call(m, MEASURE_ASCII, &[font, s, 0], &[scale]).0 as i32 as f32);
+    let (mut x, mut y) = (F(x), F(y));
+    let w = measure(m, env, text);
+    if w.0 <= width {
+        if flags & 1 != 0 {
+            x = x - w * F(0.5);
+        }
+        env.call(m, PRINT, &[font, text], &[scale, x.0, y.0]);
+        return;
+    }
+    let buf = sp + 0x30;
+    let mut k = 0;
+    loop {
+        let c = m.r8(text + k);
+        m.w8(buf + k, c);
+        if c == 0 {
+            break;
+        }
+        k += 1;
+    }
+    let line = F(m.r32(font + 0xc) as i32 as f32) * F(scale) + F(4.0);
+    let mut total = F(0.0);
+    let (mut start, mut space, mut at, mut list) = (buf, buf, buf, sp);
+    loop {
+        let mut c = m.r8(at);
+        while c != b' ' && c != 0 {
+            at += 1;
+            c = m.r8(at);
+        }
+        let w = if c != 0 {
+            m.w8(at, 0);
+            let w = measure(m, env, start);
+            m.w8(at, b' ');
+            w
+        } else {
+            measure(m, env, start)
+        };
+        if width < w.0 {
+            total = total + line;
+            m.w32(list, space);
+            start = space + 1;
+            list += 4;
+        }
+        let c = m.r8(at);
+        space = at;
+        if c == 0 {
+            m.w32(list, at);
+            if flags & 2 != 0 {
+                y = y - total;
+            }
+            break;
+        }
+        at += 1;
+    }
+    let (mut start, mut list) = (buf, sp);
+    loop {
+        let end = m.r32(list);
+        m.w8(end, 0);
+        let w = measure(m, env, start);
+        env.call(m, PRINT, &[font, start], &[scale, (x - w * F(0.5)).0, y.0]);
+        let end = m.r32(list);
+        if end == at {
+            break;
+        }
+        m.w8(end, b' ');
+        y = y + line;
+        let end = m.r32(list);
+        list += 4;
+        start = end + 1;
+    }
+}

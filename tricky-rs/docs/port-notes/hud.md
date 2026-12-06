@@ -1202,3 +1202,25 @@ Proven (`SLUS_203.26` disassembly + runner):
   `0x80`-byte stack frame and returns immediately with no side effects).
 - Checked bit-for-bit in `tests/hud_other_tail.rs` (10,000 cases for `0x1fc330`, 10,000 cases for `0x1feaf0`, 500
   cases for `0x256100`). Both `hud` and `other` are now at 0 `not started`.
+
+## The HUD in a wide window, its textures, and the trick names (G8p, G8r)
+
+- **Proven** (`Draw_TexturedRect` 0x19b730): the HUD's sprites are drawn with the draw colour × 128 (0x4300), so the
+  GS's texture modulate gives the texel's own colour. The stored colours of `hudgame.ssh` run to 0xcc (65% above
+  0x80): they are not 0-0x80, and doubling them (`ssh::Image::rgba_full_range`) blew most of the HUD out to white.
+  The HUD's sheets now use `ssh::Image::rgba_modulated` (colour as stored, alpha 0x80 = full). The meters' tubes are
+  one texel row of `map4` (v0 = v1): the app takes the texel the row falls in.
+- **Ours**: the game's 640x480 screen is stretched to the window, sizes as well as places, for the sprites and the
+  fonts' glyphs (the human's choice, 2026-12-05: as a wide TV stretches the PS2's picture). Sizing by the height only
+  (the earlier way) kept the shapes but pulled pieces that touch on the PS2 apart (a tube off its caps).
+- **Proven** (`Font_PrintWrapped` 0x1a6d38, `fontprint::print_wrapped`, checked in `tests/fontprint.rs`, 20,000
+  cases): the text in the second font (gApp+0x60) in the given colour; one line when it fits the width (centred on x
+  with flag 1), else copied into the frame and broken at spaces, every line centred, a font height × the scale + 4
+  apart, flag 2 lifting the block by the breaks. The game's quirks are kept (a first word over the width gives an
+  empty line and the space put back writes over its first letter; 12 entries in the break list before it runs into
+  the copy, so the test keeps to 10 spaces).
+- The trick names (`HUD_DrawPlayerText`'s flag 0x20000 branch, set for races and show-offs by the HUD option's
+  flags): `Score_FindTrickMessage` 0x155538 (`grade::find_kind_8_or_7`) gives the score's +0x250 while a message of
+  kind 7 (or 8, a repeat) shows; the app writes `Score_FormatTrickName` 0x1551c0's text of the score's trick id
+  there each frame, as `Score_AnnounceTrick` 0x157088 does when it pushes the message. Drawn 0.4 × the width wide,
+  at the layout's +0x280, in pale yellow (1, 0.867, 0).

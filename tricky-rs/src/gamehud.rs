@@ -311,6 +311,16 @@ impl SpritesEnv for Env<'_> {
                 let rgba = Self::colour(m);
                 self.cmds.push(Cmd::Text { font: Self::font_index(a(0)), text, x: f(0), y: f(1), scale: f(2), rgba, layer: self.layer });
             }
+            // `Font_PrintWrapped` 0x1a6d38 (the text, the colour, the flags; x, y, the width, the scale): the trick names
+            0x1a6d38 => self.frame(0x160, |e, at| fontprint::print_wrapped(m, e, a(0), a(1), a(2), f(0), f(1), f(2), f(3), at)),
+            // `Score_FindTrickMessage` 0x155538 (the score, the flag's word): the score's trick name (+0x250) while one of
+            // its entries is a trick's message (kind 7, or 8 for a repeat: the flag), else 0
+            0x155538 => {
+                let kinds: [i32; 12] = std::array::from_fn(|k| m.r32(a(0) + 0x15c + 0x14 * k as u32) as i32);
+                let (found, repeat) = tricky_game::grade::find_kind_8_or_7(&kinds);
+                m.w32(a(1), repeat as u32);
+                return (if found { a(0) + 0x250 } else { 0 }, 0.0);
+            }
             0x19da30 | 0x19dc78 => return (tricky_game::font::measure(m, func == 0x19dc78, f(0), a(0), a(1), a(2)) as u32, 0.0),
             // the strings
             0x2c5160 => {
@@ -854,6 +864,12 @@ pub fn game_hud(
         m.w32(e + 12, t.age.to_bits());
         m.w32(e + 16, t.extra as u32);
     }
+    // the score's trick name (+0x250): `Score_AnnounceTrick` 0x157088 writes it (`Score_FormatTrickName` 0x1551c0 of
+    // the landed trick's id) with the trick's message
+    let name = tricky_data::trickdef::TrickDef { words: r.sc.trick_id, flip: 0, spin: 0, rail: 0, plus: [0; 2], slot: [0; 2] }.name();
+    for (k, c) in name.bytes().take(0x7f).chain([0]).enumerate() {
+        m.w8(rd + 0x5820 + 0x250 + k as u32, c);
+    }
     // `Boarder_GetRaceProgress` (`progress::race_progress`): with laps to go (+0x114) their laps of
     // the main path's length on top, the lap line (+0x37c) its length less its lap event's (0xd) distance
     let main = m.r32(PATH_SET + 0x10);
@@ -1017,7 +1033,9 @@ pub fn game_hud(
             color: Color::srgba(rgba[1], rgba[2], rgba[3], rgba[0]),
             ..default()
         };
-        let node = Node { position_type: PositionType::Absolute, left: px(*x), top: py(*y), width: py(*w), height: py(*h), ..default() };
+        // the game's 640x480 screen stretched to the window, sizes and places alike (the pieces of a meter or a box
+        // line up as they do on the PS2's picture)
+        let node = Node { position_type: PositionType::Absolute, left: px(*x), top: py(*y), width: px(*w), height: py(*h), ..default() };
         if *i >= *nq {
             commands.entity(groot).with_children(|p| {
                 p.spawn((img, node, QuadNode(*i), Visibility::Inherited, z(*layer, *order)));
