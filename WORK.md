@@ -68,6 +68,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | G20c3 | The control state the ground tick takes as 3 (or 0xb after a hard landing: rider+0x428, `Env::set_state` revert is ours), the ray cast's hit kind (+0x2e0, always 0 here) and the attitude quaternion across a landing (rebuilt from yaw and normal; the respawn's own is `orient::placed_attitude`, G20c3a, not kept through the air) | any | G20c | | Gap of G20c; overlaps G1, G18, E7; the respawn's attitude is kept to the landing (G20c3b), the take-off's is done (G20c3c); spin and flip G20c3c2; the hit kind split out as G20c3d; the landing's decision as the game's done as G20c3e; left: the control state through the game's state machine (G1) |
 | G5i | The order of `cRaceHandler::Update` 0x113820's `Race_UpdatePairDistances` 0x115a80 (at 0x11389c) against the riders' ticks: which tick's pair records (rider+0x40..) each rider's control states read; the app computes them after the player's tick and before the computer riders' (`src/main.rs`, STANDIN) | any | G5h | | Gap of G5h. Notes: `docs/port-notes/boarder.md`, "G5h" |
 | G20c3j | The rest of `RailSlideControl_Enter` 0x106dc8 through `states::run_routine` (checked): the board's turn for the rail kind (±π/2 across for 4 and 3, π to switch) and the stance and facing it sets; the port's rail enter in `Rider::set_control` still does its own subset (STANDIN) | any | G20c3h | | Gap of G20c3h. Notes: `docs/port-notes/boarder.md`, "G20c3h" |
+| G8p | The race HUD as the player sees it (human report 2026-12-05): the boost meter is drawn almost transparent, and items on the left side are drawn on top of each other. Find where the app's drawing of `gamehud` departs from the game's (`HUD_DrawPlayerSprites`, the sprites' alpha and positions) and fix it | any | | irregulur/lynx (2026-12-05) | Found in a play test |
 
 ## P3 Content
 
@@ -2201,3 +2202,4 @@ matches the original.
 - 2026-12-04 irregulur/lynx: X6d done (5d0345e); added X6f (gap of X6d); claimed X6e.
 
 - 2026-12-04 irregulur/lynx: X6e done (1f17bd5); added X6g (gap of X6e).
+- 2026-12-05 irregulur/lynx: added and claimed G8p (HUD: transparent boost meter, stacked left-side items, from a human play test).
