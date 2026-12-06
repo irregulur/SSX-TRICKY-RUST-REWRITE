@@ -1227,7 +1227,15 @@ impl Rider {
         }
         (self.boost, self.boost_lvl) = (meter, level);
         if let Some(s) = state {
-            self.set_control(s);
+            if jumped && s == SPIN {
+                // Defer `SpinControl_Enter` (`spin_enter_game`) until the caller finishes `take_off()` and
+                // `air_enter()` so `Takeoff_SetSpinRates` 0x126e30 sees the fresh wind-ups, landing slope, and
+                // pre-launch layer-0 clip (and runs once, not twice).
+                self.ground_exit(s);
+                self.ctl = s;
+            } else {
+                self.set_control(s);
+            }
         }
         self.port_from_records();
         // (the port's crouch kept for the jump: the app's prewind pose reads it)
@@ -2013,5 +2021,81 @@ mod tests {
         r.set_control(RAIL);
         assert_eq!(r.rail_kind, 2, "alpine goofy swaps rail_kind 1 -> 2");
         assert_eq!(r.stance(), 0, "alpine goofy flips stance 1 -> 0 on swapped kind 2 (x46d4 stays 1)");
+    }
+
+    #[test]
+    fn spin_enter_defers_until_takeoff_uses_fresh_windup_and_clears_steer_lean() {
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.grounded = true;
+        r.motion = 2;
+        r.switch = r.data.goofy; // stance == 0 (regular)
+        r.takeoff_wind = (0.9, -0.9); // stale wind-up from a previous jump
+        r.vf7.x274 = 0.7;
+        r.vf7.x278 = -0.6;
+        r.vf7.eases[4] = [0.5, 1.0, 0.5];
+        r.rec.steer = [0.4, 2.0, 0.4];
+
+        // Enter PREWIND and wind up a forward flip (+flip) with zero spin
+        r.ground_control(&Input { jump: true, ..Default::default() });
+        assert_eq!(r.ctl, PREWIND);
+        for _ in 0..25 {
+            r.ease_records();
+            assert!(!r.ground_control(&Input { jump: true, flip: 1.0, ..Default::default() }));
+        }
+        assert!(r.wind_flip.abs() > 0.3, "prewind should build flip wind-up: {}", r.wind_flip);
+
+        // Release jump -> JumpControl fires; ground_control defers spin_enter_game until take_off() runs
+        let mut jumped = false;
+        for _ in 0..20 {
+            r.ease_records();
+            if r.ground_control(&Input::default()) {
+                jumped = true;
+                break;
+            }
+        }
+        assert!(jumped);
+        assert_eq!(r.ctl, SPIN);
+        assert!(r.spin_st.is_none(), "spin_enter_game must wait until after take_off()/air_enter()");
+
+        // Now run take_off() + spin_enter_game() and check fresh wind-up & SpinControl_Enter clears
+        r.take_off();
+        r.spin_enter_game();
+        let st = r.spin_st.expect("spin_st created on spin_enter_game");
+        assert!(st.w_spin.abs() < 1e-3, "stale spin wind-up must not leak into w_spin: {}", st.w_spin);
+        assert!(st.w_flip.abs() > 1.0, "fresh flip wind-up must drive w_flip: {}", st.w_flip);
+        assert_eq!(r.vf7.x274, 0.0);
+        assert_eq!(r.vf7.x278, 0.0);
+        assert_eq!(r.rec.steer[1], 4.0);
+        assert_eq!(r.rec.steer[2], 0.0);
+        assert_eq!(r.vf7.eases[4], [0.0; 3]);
+    }
+
+    #[test]
+    fn spin_tick_persists_late_windup_and_caps_flip_at_120_degrees() {
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.grounded = false;
+        r.motion = 1;
+        r.ctl = SPIN;
+        r.land_time = 5.0;
+        r.air_time = 0.0;
+        r.spin_st = Some(crate::spin::SpinObj { mode: 2, ..Default::default() });
+        // Simulate host pad holding Left Stick Up (`ly = 0` -> AirTilt axis 11 = +1.0 -> late_windup)
+        let mut dev = crate::controls::PadDevice::default();
+        dev.read(0, Some([128, 0, 128, 128]));
+        r.set_host_pad(dev, None);
+
+        for _ in 0..120 {
+            r.spin_tick(&Input::default(), 1.0 / 60.0);
+        }
+        assert!(
+            r.vf7.x278.abs() > 0.95 && r.vf7.x278.abs() <= 1.0001,
+            "late wind-up x278 must persist and saturate at ±1.0: {}",
+            r.vf7.x278
+        );
+        assert!(
+            r.flip.abs() < 2.2,
+            "late wind-up flip must cap at ~120 deg (2.094 rad), not run away: {}",
+            r.flip
+        );
     }
 }

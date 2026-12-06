@@ -90,15 +90,36 @@ struct RiderRes(Rider, DrawLerp);
 /// theirs in `Opponent::draw`, with the player's `alpha`), and the heading too. A move over 3 m or a turn over a
 /// radian in one tick (a reset, a scene's spot) is drawn at once.
 #[derive(Default, Clone, Copy)]
-struct DrawLerp { prev: Vec3, prev_yaw: f32, alpha: f32 }
+struct DrawLerp { prev: Vec3, prev_yaw: f32, prev_frame: Option<(Quat, Vec3)>, alpha: f32 }
 impl DrawLerp {
     fn at(&self, pos: Vec3) -> Vec3 { if (pos - self.prev).length() > 3.0 { pos } else { self.prev.lerp(pos, self.alpha) } }
     fn yaw(&self, yaw: f32) -> f32 {
         let d = rider::wrap(yaw - self.prev_yaw);
         if d.abs() > 1.0 { yaw } else { yaw - d * (1.0 - self.alpha) }
     }
+    fn frame_of(r: &Rider, snap: &tricky_game::animhost::PoseSnapshot) -> Option<(Quat, Vec3)> {
+        let g = tricky_game::rider::ground_tick::port_dir;
+        let (ff, fu) = (g(snap.board_frame_raw[1]), g(snap.board_frame_raw[2]));
+        if ff.length_squared() <= 1e-6 || fu.length_squared() <= 1e-6 {
+            return None;
+        }
+        let rot = Transform::IDENTITY.looking_to(ff, fu).rotation;
+        let p = tricky_game::rider::ground_tick::to_game(r.pos, 100.0, 1.0);
+        let o = snap.board_frame_raw[3];
+        let off = g([o[0] - p[0], o[1] - p[1], o[2] - p[2], 0.0]) * 0.01;
+        Some((rot, off))
+    }
+    fn frame(&self, rot: Quat, off: Vec3) -> (Quat, Vec3) {
+        let Some((pr, po)) = self.prev_frame else { return (rot, off) };
+        let r = if pr.angle_between(rot) > 1.5 { rot } else { pr.slerp(rot, self.alpha) };
+        let o = if (off - po).length() > 3.0 { off } else { po.lerp(off, self.alpha) };
+        (r, o)
+    }
     /// before a tick: where it leaves from
-    fn mark(&mut self, r: &Rider) { (self.prev, self.prev_yaw) = (r.pos, r.yaw); }
+    fn mark(&mut self, r: &Rider) {
+        (self.prev, self.prev_yaw) = (r.pos, r.yaw);
+        self.prev_frame = r.anim.as_ref().and_then(|a| a.pose_snapshot()).and_then(|s| Self::frame_of(r, &s));
+    }
 }
 /// The exact game chase camera (`ExactCam`, row E11d) and whether it currently owns the listener view matrix
 /// (`race +0xc0`, `Game_UpdateCameras` 0x17f390; false during menu orbit, intro director shots, free cam, or
@@ -3171,16 +3192,10 @@ fn animate_visuals(
         // flip: the body is drawn in that frame alone. (Drawing them in the port's heading-on-the-snow frame and
         // flip on top tilted the board by the slope twice and turned flips twice.)
         if let Some(snap) = pose_snap.as_ref() {
-            let g = tricky_game::rider::ground_tick::port_dir;
-            let (ff, fu) = (g(snap.board_frame_raw[1]), g(snap.board_frame_raw[2]));
-            if ff.length_squared() > 1e-6 && fu.length_squared() > 1e-6 {
-                tf.rotation = Transform::IDENTITY.looking_to(ff, fu).rotation;
-                // the frame's place (`board_frame`): the rider's position + height · up + the lean along the side, and
-                // with a spin or flip moved so they turn about the pivot bone's height; taken as an offset from the
-                // drawn position (only the height was taken before: flips turned about the board, not the hips)
-                let p = tricky_game::rider::ground_tick::to_game(r.pos, 100.0, 1.0);
-                let o = snap.board_frame_raw[3];
-                tf.translation = drawn + g([o[0] - p[0], o[1] - p[1], o[2] - p[2], 0.0]) * 0.01;
+            if let Some((rot, off)) = DrawLerp::frame_of(r, snap) {
+                let (rot, off) = draw.frame(rot, off);
+                tf.rotation = rot;
+                tf.translation = drawn + off;
             }
         }
         // the box centre rider+0x4ad0 as `Boarder_UpdatePose` 0x129628 leaves it (the frame moved to the pivot bone):

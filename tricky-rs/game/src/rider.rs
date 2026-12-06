@@ -1928,8 +1928,8 @@ impl Rider {
                     self.begin_chain(0, off.steep);
                     self.air_enter(world, kind);
                     if off.jump {
+                        // `set_control(SPIN)` invokes `spin_enter_game()` once with the fresh `takeoff_wind` & `land_normal`.
                         self.set_control(control_tick::SPIN);
-                        self.spin_enter_game();
                         // `Takeoff_SetSpinRates` clears the wind-ups once their rates are taken
                         self.rec.spin = [0.0; 3];
                         self.rec.flip = [0.0; 3];
@@ -2437,6 +2437,9 @@ impl Rider {
             // `Takeoff_SetSpinRates` 0x126e30 reads the stance word itself (0x126f5c)
             fakie: self.stance() != 0,
         });
+        if let Some(v) = t.x1f0 {
+            self.vf7.eases[0] = [v, 0.0, v];
+        }
         let mut st = crate::spin::SpinObj { w_spin: t.spin, w_flip: t.flip, ..Default::default() };
         let mut e = crate::spin::SpinEnterRider {
             x138: if self.spin_used { 1.0 } else { 0.0 },
@@ -2444,7 +2447,11 @@ impl Rider {
             stance: self.data.goofy as u32,
             kind: self.rail_kind,
             up_z: o.up[2],
-            ..Default::default()
+            wind_spin: self.vf7.x274,
+            wind_flip: self.vf7.x278,
+            x218: self.rec.steer[1],
+            x21c: self.rec.steer[2],
+            x268: self.vf7.eases[4],
         };
         let a = crate::spin::AlignRider { slope_kind: self.land_word, slope: self.land_normal, fwd: o.fwd, quat: o.q, class: self.stats.kind as u32 };
         let clip_type = if let Some(anim) = &self.anim {
@@ -2462,6 +2469,11 @@ impl Rider {
             0
         };
         crate::spin::spin_enter(&mut st, &mut e, &a, clip_type);
+        self.vf7.x274 = e.wind_spin;
+        self.vf7.x278 = e.wind_flip;
+        self.rec.steer[1] = e.x218;
+        self.rec.steer[2] = e.x21c;
+        self.vf7.eases[4] = e.x268;
         self.spin_st = Some(st);
         self.att = Some((o, self.yaw));
     }
@@ -2632,6 +2644,9 @@ impl Rider {
             Some((o, _)) => *o,
             None => orient::placed_attitude(placed_heading(self.yaw), None),
         };
+        let bone = self.anim.as_ref().map_or([0.0, 0.0, 91.7 * self.stats.scale], |a| a.pivot_pos());
+        let pos_before = ground_tick::to_game(self.pos, 100.0, 1.0);
+        let switch_before = (self.switch != self.data.goofy) as u32;
         let mut r = crate::spin::SpinRider {
             timescale: dt * 60.0,
             land: (self.land_time - self.air_time).max(0.0),
@@ -2641,11 +2656,17 @@ impl Rider {
             tricks: self.stats.bytes[12],
             stat10: self.stats.bytes[2],
             mirror: self.data.goofy as u32,
-            switch: (self.switch != self.data.goofy) as u32,
+            switch: switch_before,
+            wind_spin: self.vf7.x274,
+            wind_flip: self.vf7.x278,
+            x1f0: self.vf7.eases[0][0],
+            x1f4: self.vf7.eases[0][1],
+            x1f8: self.vf7.eases[0][2],
             class: self.stats.kind as u32,
             vel: ground_tick::to_game(self.vel, 100.0, 0.0),
-            pos: ground_tick::to_game(self.pos, 100.0, 1.0),
-            bone: [0.0, 0.0, 91.7 * self.stats.scale],
+            pos: pos_before,
+            bone,
+            x5800: self.land_vel[2],
             ..Default::default()
         };
         let before = self.spin;
@@ -2742,9 +2763,45 @@ impl Rider {
                         a.play_exit_clip(&mut crate::rand::rand_game);
                     }
                 }
+                crate::spin::SpinCall::Lean(x, y) => {
+                    if let Some(a) = &self.anim {
+                        a.update_lean_anim(f32::from_bits(x), f32::from_bits(y), self.stance(), &mut crate::rand::rand_game);
+                    }
+                }
+                crate::spin::SpinCall::LandingAlign => {
+                    let mut o2 = o;
+                    o2.q = r.quat;
+                    orient::update_orientation(&mut o2);
+                    let a = crate::spin::AlignRider {
+                        slope_kind: self.land_word,
+                        slope: self.land_normal,
+                        fwd: o2.fwd,
+                        quat: o2.q,
+                        class: self.stats.kind as u32,
+                    };
+                    let mut axis = [st.align_axis[0], st.align_axis[1], st.align_axis[2], st.align_w];
+                    let mut ang = st.align;
+                    crate::spin::landing_align(&a, &mut axis, &mut ang);
+                    st.align = ang;
+                    st.align_axis = [axis[0], axis[1], axis[2]];
+                    st.align_w = axis[3];
+                }
                 // the reset button (pad bit 8): `Boarder_RequestReset`, no store of +0x304
                 crate::spin::SpinCall::Reset(_) => self.reset_req = Some(None),
                 _ => {}
+            }
+        }
+        self.vf7.x274 = r.wind_spin;
+        self.vf7.x278 = r.wind_flip;
+        self.vf7.eases[0] = [r.x1f0, r.x1f4, r.x1f8];
+        if r.pos != pos_before {
+            self.pos = ground_tick::port_dir(r.pos) * 0.01;
+        }
+        if r.switch != switch_before {
+            self.switch = (r.switch != 0) != self.data.goofy;
+            if let Some(a) = &self.anim {
+                a.set_stance(r.x46d4);
+                a.set_facing(r.x46e0);
             }
         }
         self.spin = r.spin;
@@ -2793,7 +2850,11 @@ impl Rider {
             stance: self.data.goofy as u32,
             kind: self.rail_kind,
             up_z: o.up[2],
-            ..Default::default()
+            wind_spin: self.vf7.x274,
+            wind_flip: self.vf7.x278,
+            x218: self.rec.steer[1],
+            x21c: self.rec.steer[2],
+            x268: self.vf7.eases[4],
         };
         let a = crate::spin::AlignRider { slope_kind: self.land_word, slope: self.land_normal, fwd: o.fwd, quat: o.q, class: self.stats.kind as u32 };
         let clip_type = if let Some(anim) = &self.anim {
@@ -2805,6 +2866,11 @@ impl Rider {
             0xb
         };
         crate::spin::spin_enter(&mut st, &mut e, &a, clip_type);
+        self.vf7.x274 = e.wind_spin;
+        self.vf7.x278 = e.wind_flip;
+        self.rec.steer[1] = e.x218;
+        self.rec.steer[2] = e.x21c;
+        self.vf7.eases[4] = e.x268;
         self.spin_st = Some(st);
     }
 

@@ -2606,3 +2606,15 @@ Test: `take_off_jumps_only_out_of_the_jump_state` (`rider/ground_tick.rs`): the 
 - Wired `RAIL` (`0xf`) in `Rider::set_control` (`tricky-rs/game/src/rider/control_tick.rs`) directly through `Rider::run_state_routine` → `states::run_routine(0x106dc8, ...)`, removing the rail-enter STANDIN subset.
 - `run_state_routine` now passes `orient` (`self.att` or `placed_attitude`), `stance`, `stats40` (`data.goofy`), `x1f4`/`x1f8` (`vf7.eases[0][1..]`), `x27c`/`x280` (`vf7.x27c`/`x280`), and `x46d4`/`x46e0` (animation stance & facing), writes them back on `RAIL` enter, and dispatches `ScoreSpinZero`, `BrakeTargetZero`, `TurnAllLayers` (`π`), and `TurnAllLayersBy(angle)` onto `self.anim`.
 - Verified by `rider::control_tick::tests::rail_slide_enter_turns_board_and_sets_stance` and `cargo check --bin tricky-rs`.
+
+
+## G1a5b3c: flip/spin wiring & DrawLerp board-frame interpolation (irregulur/neon, 2026-12-06)
+
+- **Double/premature `spin_enter_game` fixed** (`rider/control_tick.rs`, `rider.rs`):
+  - `ground_control` previously called `set_control(SPIN)` (which invoked `spin_enter_game()`) *before* the caller ran `take_off()` and `air_enter()`, causing `Takeoff_SetSpinRates` `0x126e30` to read stale `takeoff_wind` and `land_normal`, overwrite layer-0's clip with the launch clip, and then run a second time. `ground_control` now defers `SpinControl_Enter` when `jumped && s == SPIN`, and the duplicate `spin_enter_game()` after `set_control(SPIN)` in `motion_update` (`off.jump`) is removed.
+  - `spin_enter_game` now writes `Takeoff.x1f0` (after clip `0x218`) to `vf7.eases[0]` and writes back `SpinControl_Enter` `0x100598`'s clears (`vf7.x274`/`x278`, `rec.steer[1..=2] = [4.0, 0.0]`, `vf7.eases[4] = [0; 3]`), as does `late_start`.
+- **`SpinState_Update` `0x100908` state persistence & callbacks fixed** (`rider.rs`):
+  - `spin_tick` now passes and persists `wind_spin`/`wind_flip` (`vf7.x274`/`x278`, preventing `late_windup` from adding `rate * 120°` every tick forever while fighting auto-leveling), `x1f0..x1f8` (`vf7.eases[0]`), `bone` (`anim.pivot_pos()`), `x5800` (`land_vel[2]`), and writes back `pos` and `switch`/`x46d4`/`x46e0` (half-pipe turn).
+  - Wired `SpinCall::Lean` (`Boarder_UpdateLeanAnim` `0x127918`) onto `AnimRider::update_lean_anim` and `SpinCall::LandingAlign` (`SpinControl_CalcLandingAlign` `0x11db00`) onto `spin::landing_align`.
+- **Sub-tick board-frame interpolation** (`src/main.rs`): `DrawLerp` now marks and interpolates `board_frame_raw`'s rotation (`slerp`) and hip-pivot offset (`lerp`) between 60 Hz ticks so flips and spins do not stutter on >60 Hz displays.
+- Verified by `rider::control_tick::tests::{spin_enter_defers_until_takeoff_uses_fresh_windup_and_clears_steer_lean, spin_tick_persists_late_windup_and_caps_flip_at_120_degrees}` (14/14 `rider` lib tests) and `cargo check --bin tricky-rs`.
