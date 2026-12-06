@@ -3051,7 +3051,7 @@ fn animate_visuals(
     mut roots: Query<(&mut RiderVisual, &mut Transform, &mut Visibility, &Children)>,
     parts: Query<(&BodyPart, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut scratch: Local<(Vec<[f32; 3]>, Vec<[f32; 3]>)>, mut lights: ResMut<riderlight::Lights>,
+    mut scratch: Local<(Vec<[f32; 3]>, Vec<[f32; 3]>)>, mut lights: ResMut<riderlight::Lights>, spray: Res<spray::Spray>,
 ) {
     // paused: hold every body as it is
     if game.screen == ui::Screen::Paused { return; }
@@ -3145,6 +3145,9 @@ fn animate_visuals(
                 tf.translation = drawn + g([o[0] - p[0], o[1] - p[1], o[2] - p[2], 0.0]) * 0.01;
             }
         }
+        // the box centre rider+0x4ad0 as `Boarder_UpdatePose` 0x129628 leaves it (the frame moved to the pivot bone):
+        // where `BoarderRender_UpdateLighting` 0x135eb8 takes the lights (row G8v)
+        let centre: Option<[f32; 3]> = pose_snap.as_ref().map(|s| [s.board_frame[3][0], s.board_frame[3][1], s.board_frame[3][2]]);
         let blended = if scene_sample.is_none() && pose_snap.is_none() {
             r.anim.as_ref().and_then(|a| Some((a.read_pose(0)?, a.read_pose(1)?)))
         } else {
@@ -3178,9 +3181,12 @@ fn animate_visuals(
         };
         // the course's lights at the rider (row G8t, `BoarderRender_UpdateLighting` 0x135eb8), their directions from
         // game axes to Bevy's and into the body's frame (the mesh's normals are the body's)
-        // STANDIN: the rider's position for its box centre (+0x4ad0) the game takes the lights at
         let lit = lights.0.as_mut().map(|w| {
-            let (ambient, ls) = w.rider(tricky_game::rider::ground_tick::to_game(r.pos, 100.0, 1.0)[..3].try_into().unwrap());
+            // STANDIN: the rider's position for its box centre when the game's pose did not run (a scene's clip, no
+            // animation host)
+            let at = centre.unwrap_or_else(|| { let p = tricky_game::rider::ground_tick::to_game(r.pos, 100.0, 1.0); [p[0], p[1], p[2]] });
+            let slot = match vis.who { Who::Player => 0, Who::Ai(i) => i + 1 };
+            let (ambient, ls) = w.rider(at, spray.light_tint(slot));
             (ambient, ls.map(|(d, c)| (tf.rotation.inverse() * Vec3::new(d.x, d.z, -d.y), c)))
         });
         // STANDIN: our sun, for a level with no course lights (not from the disc)

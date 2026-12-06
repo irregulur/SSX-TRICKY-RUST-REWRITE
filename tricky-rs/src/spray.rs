@@ -306,6 +306,17 @@ fn trail_tips(bone: &[V4; 4]) -> [V4; 2] {
 }
 
 impl Spray {
+    /// The ground spray's light tint for a rider's slot (0 the player, 1.. the computer riders): the pool's +0x24
+    /// (lanes 0, r, g, b), which `BoarderRender_UpdateLighting` 0x135eb8 adds to the rider's ambient as the effects'
+    /// +0x4b84 (the pool is the effects' +0x4b60, `Boarder_UpdateEffects` 0x1350c0). Set by `Fx_SurfaceSpray` 0x1311b0:
+    /// the sparks' orange flash, fading 1/12 a tick
+    pub fn light_tint(&self, slot: usize) -> [f32; 4] {
+        match self.riders.get(slot) {
+            Some(fx) => [0, 1, 2, 3].map(|k| f32::from_bits(fx.spray.w[0x24 / 4 + k])),
+            None => [0.0; 4],
+        }
+    }
+
     fn reset_all(&mut self) {
         for fx in self.riders.iter_mut() {
             if fx.pm_active {

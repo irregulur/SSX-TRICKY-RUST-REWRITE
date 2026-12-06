@@ -66,8 +66,9 @@ impl LightWorld {
     /// The rider's light block at `pos` (game cm), as the skinned draw takes it: the ambient and three lights
     /// (direction, game axes; colour), the colours × 128. `BoarderRender_UpdateLighting` 0x135eb8: the world's
     /// lights at the rider's box centre (+0x4ad0), the ambient a + (course's − a) × blend, the ambient and the
-    /// lights' colours × the scale, the ambient + the effects' +0x4b84.
-    pub fn rider(&mut self, pos: [f32; 3]) -> (Vec3, [(Vec3, Vec3); 3]) {
+    /// lights' colours × the scale, the ambient + the effects' +0x4b84 (`tint`, the ground spray's, lanes 0, r, g, b:
+    /// `spray::Spray::light_tint`).
+    pub fn rider(&mut self, pos: [f32; 3], tint: [f32; 4]) -> (Vec3, [(Vec3, Vec3); 3]) {
         let (m, s) = (&mut self.mem, self.scratch);
         for (k, v) in pos.iter().enumerate() { m.w32(s + 4 * k as u32, v.to_bits()); }
         m.w32(s + 12, 1f32.to_bits());
@@ -79,8 +80,7 @@ impl LightWorld {
         let (blend, target, scale) = (rl[0], Vec3::new(rl[1], rl[2], rl[3]), rl[4]);
         let a = v(m, amb + 4);
         let d = (target - a) * blend;
-        // STANDIN: the effects' +0x4b84 added to the ambient taken as 0 (what sets it is not yet known)
-        let ambient = (a + d) * scale;
+        let ambient = (a + d) * scale + Vec3::new(tint[1], tint[2], tint[3]);
         let lights = [0u32, 1, 2].map(|k| (v(m, dirs + 0x10 * k), v(m, cols + 0x10 * k + 4) * scale * 128.0));
         (ambient * 128.0, lights)
     }

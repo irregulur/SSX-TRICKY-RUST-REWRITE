@@ -3150,8 +3150,14 @@ n · dir), clamped to 255, alpha 0x80; checked in `game/tests/vu1mpf.rs`), so th
 too, with their textures as stored (`rgba_modulated`): the product is the GS's (T × C) >> 7. Ours: the course's grid
 and lights are laid out in a small memory of our own and `get_lights_at` is run on it once a frame per rider; the
 light directions are turned from game axes to Bevy's (x, z, −y) and into the body's frame, since the skinned
-normals are the body's; the alpha is the rider's fade. STANDINs: the rider's position stands for the box centre
-(+0x4ad0), the effects' +0x4b84 is taken as 0, and a level not from the disc (no `.ltg` lights) keeps our old sun.
+normals are the body's; the alpha is the rider's fade. The lights are taken at the box centre +0x4ad0 as
+`Boarder_UpdatePose` 0x129628 leaves it (the frame moved to the pivot bone; `PoseSnapshot::board_frame`, row G8v).
+The effects' +0x4b84 (row G8u, proven by its only reader, 0x136018, and the effects' calls at 0x1350e8, 0x135190,
+0x135220, 0x1354b0, which all pass effects+0x4b60) is the ground spray pool's +0x24: the tint `Fx_SurfaceSpray`
+0x1311b0 sets to (0.8, 0.6, 0.2) on a spark burst on a rail or metal and fades by 1/12 a tick
+(`spray::Spray::light_tint`): the rider glows orange as the sparks fly. STANDINs: the rider's position for the
+centre when the game's pose did not run (a scene's clip), and our old sun for a level not from the disc (no `.ltg`
+lights).
 The folder crowd frames (`worldanim::crowd_frames`) are now brought back to the modulated range as well
 (`TexCache::modulated`), since the crowd boxes are drawn with the model program's colours. Before, the riders'
 textures were doubled and lit by our sun (0.58 + 0.6 n · sun): the same everywhere on every course.
