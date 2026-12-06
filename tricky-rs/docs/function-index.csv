@@ -2489,10 +2489,10 @@ address,size,name,system,status
 0x1ac580,248,PauseMenu_PopLevel,frontend,checked
 0x1ac678,356,PauseMenu_BuildMainPage,frontend,checked
 0x1ac7e0,1568,PauseMenu_DrawMainPage,frontend,checked
-0x1ace00,920,PauseMenu_UpdateMainPage,frontend,ported
+0x1ace00,920,PauseMenu_UpdateMainPage,frontend,checked
 0x1ad198,1164,PauseMenu_DrawMusicList,frontend,checked
 0x1ad628,1788,PauseMenu_DrawOptionsPage,frontend,checked
-0x1add28,1572,PauseMenu_UpdateOptionsPage,frontend,ported
+0x1add28,1572,PauseMenu_UpdateOptionsPage,frontend,checked
 0x1ae350,100,cCountdownOverlay::Reset,frontend,checked
 0x1ae3b8,248,cCountdownOverlay::Update,frontend,checked
 0x1ae4b0,416,cCountdownOverlay::Draw,frontend,checked
@@ -2505,7 +2505,7 @@ address,size,name,system,status
 0x1aeb88,452,cPopFinishOverlay::Draw,frontend,checked
 0x1aed50,1484,cPopFinishOverlay::DrawText,frontend,checked
 0x1af320,336,cBlackFadeOverlay::Draw,frontend,checked
-0x1af470,684,OverlayMan_CreateOverlays,frontend,ported
+0x1af470,684,OverlayMan_CreateOverlays,frontend,checked
 0x1af720,544,Results_BuildPages,race,checked
 0x1af940,16,Results_ClearSpeechEvent,race,checked
 0x1af950,2100,Results_BuildCareerPage,race,checked
@@ -2563,10 +2563,10 @@ address,size,name,system,status
 0x1ba330,1108,AttribPointsOverlay_Update,frontend,checked
 0x1ba788,3816,AttribPointsOverlay_Draw,frontend,checked
 0x1bb670,8,cPointDistributionOverlay::vf3_1bb670,frontend,checked
-0x1bbb30,1004,NextEventOverlay_SaveBeforeExitA,frontend,ported
+0x1bbb30,1004,NextEventOverlay_SaveBeforeExitA,frontend,checked
 0x1bbf20,1916,NextEventOverlay_DrawVenue,frontend,checked
 0x1bc6a0,8,cSelectNextVenueOverlay::vf3_1bc6a0,frontend,checked
-0x1bc8a0,1156,NextEventOverlay_SaveBeforeExitB,frontend,ported
+0x1bc8a0,1156,NextEventOverlay_SaveBeforeExitB,frontend,checked
 0x1bcd28,1120,NextEventOverlay_DrawEvent,frontend,checked
 0x1bd188,8,cSelectNextEventOverlay::vf3_1bd188,frontend,checked
 0x1bd190,288,cHelpRaceOverlay::cHelpRaceOverlay,frontend,checked
@@ -2818,7 +2818,7 @@ address,size,name,system,status
 0x1ce880,44,MCOverlay_EndSave,save,checked
 0x1ce8b0,72,MemCardOp_Begin,save,checked
 0x1ce8f8,256,MemCard_FormatSaveTitle,save,checked
-0x1ce9f8,1068,cSelectNextEventOverlay::vf54_1ce9f8,frontend,ported
+0x1ce9f8,1068,cSelectNextEventOverlay::vf54_1ce9f8,frontend,checked
 0x1cee28,60,cSelectNextEventOverlay::vf55_1cee28,frontend,checked
 0x1cee68,72,MemCardOp_Create,save,checked
 0x1ceeb0,44,MemCardOp_Destroy,save,checked
@@ -3239,7 +3239,7 @@ address,size,name,system,status
 0x1ef750,156,RaceMenuOverlay_UpdateSave,frontend,checked
 0x1ef7f0,292,RaceMenuOverlay_BeginSaveReplay,frontend,checked
 0x1ef918,116,RaceMenuOverlay_EndSaveReplay,frontend,checked
-0x1ef990,1056,RaceMenuOverlay_SetState,frontend,ported
+0x1ef990,1056,RaceMenuOverlay_SetState,frontend,checked
 0x1efdb0,132,RaceMenuOverlay_HandleInput,frontend,checked
 0x1efe38,184,RaceMenuOverlay_Draw,frontend,checked
 0x1efef0,468,RaceMenuOverlay_UpdateReplayMenu,frontend,checked

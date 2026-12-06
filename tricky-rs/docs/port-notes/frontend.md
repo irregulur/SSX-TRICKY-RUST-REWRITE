@@ -2942,3 +2942,28 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   (loc `0x15d`), `< 0` (loc `0x18c`), `> 0x57e3f` (`0x003a_4b90`), or `mm:ss.cc` (`0x003a_4ba0` via `0x17ce70`).
 - Checked bit-for-bit across all 12 functions in `tests/frontend_x3o1_tail.rs` (`frontend` `ported` 19 -> **7**,
   total `ported` 452 -> **440**, total `checked` 5,778 -> **5,790**).
+
+## `frontend` X3o2 final check batch (`0x1ace00..0x1ef990`, 7 functions, `frontend_x3o2_check.rs`, checked: `tests/frontend_x3o2_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Pause menu pages (`PauseMenu_UpdateMainPage` `0x1ace00`, `PauseMenu_UpdateOptionsPage` `0x1add28`)**:
+  `UpdateMainPage` handles back (`0x120`), trick-book page navigation (`+0x7f0`/`+0x7f4` via `0x163f18`/`0x164060`/`0x164110`),
+  up/down wrapping on `+0x438+0x14`, and item IDs `1` (resume/pop), `4` (restart confirm), `5` (options page 1), `6` (trick book),
+  `7` (quit confirm with dirty-career save prompt `0x161928`). `UpdateOptionsPage` handles back (`0x20`), start (`0x100`, pops all
+  levels while `+0x7e8 >= 0`), left/right (`0x0018_000c` on repeat) across brightness (`8`), vibration (`9`), ghost (`10`), P1/P2 camera
+  (`11`/`12` -> `0x0032_ca38`/`0x0032_ca3c`), sound mode (`13`), and 5 audio volume channels (`14,15,16,19,21` -> channels `0,1,2,4,3`
+  written to `gCareer+8+{0x1650,0x1654,0x1658,0x1664,0x1660}`).
+- **Overlay manager & next-event save flows (`OverlayMan_CreateOverlays` `0x1af470`,
+  `NextEventOverlay_SaveBeforeExitA` `0x1bbb30`, `NextEventOverlay_SaveBeforeExitB` `0x1bc8a0`)**:
+  `OverlayMan_CreateOverlays` constructs sub-overlays (`0x1a8900`, `0x1b8568`, `0x1aacb0`), installs vtables `0x0038_f7e8`/`0x0038_f620`
+  (with stack thunks when `in_charge == 0`), loads labels `0xe52`/`0xe55`/`0xe42` into `0x0033_84b0`, and clears 4 `0x6e`-byte slots at
+  `0x0033_82d8`. `SaveBeforeExitA`/`B` drive the memory-card save confirmation (`+0x430` state 0/1/2), event/mode selection, and exit
+  cleanup (`0x1a7860`, `0x161a98`, `0x113bb0`, `gCareer+0x3260`).
+- **Memory-card state machine & race menu state (`cSelectNextEventOverlay::vf54_1ce9f8` `0x1ce9f8`,
+  `RaceMenuOverlay_SetState` `0x1ef990`)**: `vf54_1ce9f8` dispatches states `1..=34` via jump table `0x0039_1f40`, updating
+  `gMemCardBusy` (`0x0033_efbc`), timers (`+0x44`), fade (`+0x4c = 1.0`, `+0x50 = 0x3c88_8f86`), and memory-card virtuals on
+  `*(this+0x224)`. `RaceMenuOverlay_SetState` dispatches states `0..=5` via jump table `0x0039_4080` (replay start/resume/pause/confirm/exit)
+  and calls `0x174c30` on all states except `4`.
+- Checked bit-for-bit across all 7 functions in `tests/frontend_x3o2_tail.rs`, bringing **`frontend` to 100% `checked`**
+  (`1,181` checked, `0` ported, `0` not started; total `ported` 440 -> **433**, total `checked` 5,790 -> **5,797**).
