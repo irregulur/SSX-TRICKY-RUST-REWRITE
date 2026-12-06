@@ -302,3 +302,28 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   / `D1_CHCR = 0x185`; signals semaphore `+0x704`.
 - Checked bit-for-bit across all 7 functions in `tests/render_final_tail.rs`, bringing **`render` to 0
   `not started`** (every game system in `SLUS_203.26` is now at 0 `not started`; only `lib-snd: 264` remains).
+
+## `render` X3l check batch 1 (`0x135258..0x1d5180`, 20 functions, `render_x3_check.rs`, checked: `tests/render_x3l_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Boarder render, mesh anim & text-box (`BoarderRender_EmitBrakeSpray` `0x135258`, `BoarderRender_UpdateLighting`
+  `0x135eb8`, `cTexFlip::cTexFlip` `0x142ac8`, `MeshAnimNode_Start` `0x146f40`, `TextBox_Destruct` `0x14f390`,
+  `MeshAnim_ApplyFrames` `0x199258`, `MeshAnimNode_GetFrameMatrix` `0x1998d0`)**: `UpdateLighting` samples world
+  light (`0x25a160`), blends ambient toward `lighting+0x84..+0x8c` via `0x102f80(blend)`, scales ambient and 3
+  directional lights by `lighting+0x90`, adds `extra+0x4b84`, and sums ambient + 3 lights into `+0x470`.
+  `MeshAnimNode_Start` populates per-piece spin rates (`+0x340`), VU0-normalized random axes (`+0x1c0`), and
+  randomized initial velocities (`+0x540`).
+- **Section parser & `cPS2Device` (`Parse_FindSection` `0x179d98`, `Parse_SkipSpace` `0x17a148`,
+  `Parse_IsSectionEnd` `0x17a1a8`, `Parse_SkipLine` `0x17a208`, `cPS2Device::{cPS2Device,vf9,vf1,vf2}`
+  `0x17ac40..0x17b640`)**: `cPS2Device::cPS2Device` installs vtable `0x0038_5908`, sets `+0x14`/`+0x18` to
+  `32768.0`, `+0x30`/`+0x84`/`+0x88` to `-1`, and `+0x48`/`+0x80` to `1`; `vf1` accepts buttons `< 14` except
+  `7` and `8` when `+0x4c != 0`; `vf2` returns `u8[+0x68 + idx] / 255.0`.
+- **PS2 draw state pools, matrix/viewport caches & particles (`Gfx_InitStatePools` `0x1c4088`,
+  `PS2Draw_SelectMatrixSet` `0x1c4650`, `PS2Draw_SelectViewport` `0x1c4c38`, `cSnowFallMan::~cSnowFallMan`
+  `0x1c9ae8`, `ParticleSys_RandomizeFactors` `0x1d5180`)**: `Gfx_InitStatePools` allocates `0x8000` + `0x40000`
+  bytes (`0xdeadc0ed` fill), stamps `0x0039_0ad0` vtable into all 4,096 `0x40`-byte state slots at `+0x18`, and
+  tail-calls `0x1c41a0`. `SelectMatrixSet` / `SelectViewport` deduplicate against `+0x20` (`0x180` stride) /
+  `+0x3024` (`8` stride) and write active slot to `+0xfa5c` / `+0xfa60`, clearing `+0xfa54`.
+- Checked bit-for-bit across all 20 functions in `tests/render_x3l_tail.rs` (`render` `ported` 37 -> **17**,
+  total `ported` 509 -> **489**, total `checked` 5,721 -> **5,741**).

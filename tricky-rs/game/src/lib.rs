@@ -300,3 +300,4 @@ pub mod audio_sys_check;
 pub mod audio_fe_check;
 pub mod audio_sfx_check;
 pub mod audio_final_check;
+pub mod render_x3_check;
