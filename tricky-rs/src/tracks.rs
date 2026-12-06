@@ -55,14 +55,23 @@ fn game_dir(v: Vec3) -> V4 {
     [v.x, -v.z, v.y, 0.0]
 }
 
-/// STANDIN: a fixed sun for the rider's light set (+0x5ae0): an ambient and one light from up and to one side
+/// The rider's light set (+0x5ae0) its last draw left (`riderlight::Sets`, row G8w): the ambient at +0x404, the lights'
+/// colours at +0x414 and their directions at +0x440
+fn light_set(sets: &crate::riderlight::Sets, slot: usize) -> Lights {
+    let Some(l) = sets.get(slot) else { return sun() };
+    let rgb = |a: [f32; 4]| [a[1], a[2], a[3]];
+    Lights { ambient: rgb(l.ambient), weights: l.colours.map(rgb), dirs: l.dirs }
+}
+
+/// STANDIN: a fixed sun for the rider's light set (+0x5ae0) when its draw has not lit it yet (a level not from the
+/// disc, or the first tick): an ambient and one light from up and to one side
 fn sun() -> Lights {
     let d = { let v = [0.45f32, 0.3, 0.84]; let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / l, v[1] / l, v[2] / l, 0.0] };
     Lights { ambient: [0.25; 3], weights: [[0.5; 3], [0.0; 3], [0.0; 3]], dirs: [d, [0.0; 4], [0.0; 4]] }
 }
 
 /// What `Fx_BoardTrack` reads of a rider
-fn track_in(r: &Rider) -> TrackIn {
+fn track_in(r: &Rider, lights: Lights) -> TrackIn {
     let motion = if r.crashed > 0.0 { 5 } else if r.rail.is_some() { 3 } else if r.grounded { 2 } else { 1 };
     let m = tricky_game::pose::board_corners(r.board_bone_frame(), r.stats.kind as u32, r.data.goofy as u32, r.stats.scale);
     TrackIn {
@@ -76,7 +85,7 @@ fn track_in(r: &Rider) -> TrackIn {
         ground: game(r.pos, 1.0),
         f1fc: r.brake_v,
         f214: r.steer,
-        lights: sun(),
+        lights,
     }
 }
 
@@ -119,14 +128,15 @@ impl DrawEnv for Collect<'_> {
 pub fn tracks(
     rider: Res<RiderRes>, opponents: Res<Opponents>, game_ui: Res<ui::Game>, mode: Res<Mode>,
     mut tracks: ResMut<Tracks>, mut meshes: ResMut<Assets<Mesh>>, mut place: Query<&mut Transform, With<TrackMesh>>,
+    sets: Res<crate::riderlight::Sets>,
 ) {
     if game_ui.screen == ui::Screen::Paused || *mode != Mode::Ride { return; }
     let n = 1 + opponents.0.len();
     if tracks.trails.len() != n { tracks.trails = (0..n).map(|_| Trail::default()).collect(); }
     if game_ui.screen == ui::Screen::Menu { for t in tracks.trails.iter_mut() { *t = Trail::default(); } }
     else {
-        boardtrack::board_track(&mut tracks.trails[0], &track_in(&rider.0));
-        for (i, o) in opponents.0.iter().enumerate() { boardtrack::board_track(&mut tracks.trails[i + 1], &track_in(&o.rider)); }
+        boardtrack::board_track(&mut tracks.trails[0], &track_in(&rider.0, light_set(&sets, 0)));
+        for (i, o) in opponents.0.iter().enumerate() { boardtrack::board_track(&mut tracks.trails[i + 1], &track_in(&o.rider, light_set(&sets, i + 1))); }
     }
     // the meshes sit at the player (vertices relative to it) so they sort after the see-through terrain they lie on
     let origin = rider.0.pos;

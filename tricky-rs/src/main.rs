@@ -610,7 +610,7 @@ fn main() {
     .insert_resource(LevelRes(level))
     .insert_resource(Overlay { rails: false, help: true })
     .insert_resource(World(world))
-    .insert_resource(riderlight::Lights(lights))
+    .insert_resource(riderlight::Lights(lights)).init_resource::<riderlight::Sets>()
     .insert_resource(RiderRes(Rider::new(start + Vec3::Y * 0.5, start_yaw), DrawLerp::default()))
     .insert_resource(mode)
     .insert_resource(RailsRes(rails))
@@ -1366,6 +1366,7 @@ fn switch_level(
     commands.insert_resource(make_opponents(loaded.start, loaded.yaw, lib.player, lib.chars.len(), 0, 0));
     commands.insert_resource(World(loaded.world));
     commands.insert_resource(riderlight::Lights(loaded.lights));
+    commands.insert_resource(riderlight::Sets::default());
     commands.insert_resource(RailsRes(loaded.rails));
     let (race_lines, course_no) = race_lines_of(&loaded.level);
     commands.insert_resource(RaceRes(Race { ai_paths: tricky_game::aiglue::paths_of(&loaded.level.ai), ai_start_paths: tricky_game::aiglue::start_paths_of(&loaded.level.ai), race_lines, course_no, course: loaded.course, paths: loaded.paths, tube: loaded.tube, cml: loaded.cml, stage: loaded.stage, finish_area: loaded.finish_area, ..Race::new(loaded.line) }));
@@ -3052,6 +3053,7 @@ fn animate_visuals(
     parts: Query<(&BodyPart, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>, mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut scratch: Local<(Vec<[f32; 3]>, Vec<[f32; 3]>)>, mut lights: ResMut<riderlight::Lights>, spray: Res<spray::Spray>,
+    mut sets: ResMut<riderlight::Sets>,
 ) {
     // paused: hold every body as it is
     if game.screen == ui::Screen::Paused { return; }
@@ -3186,7 +3188,9 @@ fn animate_visuals(
             // animation host)
             let at = centre.unwrap_or_else(|| { let p = tricky_game::rider::ground_tick::to_game(r.pos, 100.0, 1.0); [p[0], p[1], p[2]] });
             let slot = match vis.who { Who::Player => 0, Who::Ai(i) => i + 1 };
-            let (ambient, ls) = w.rider(at, spray.light_tint(slot));
+            let set = w.rider(at, spray.light_tint(slot));
+            sets.set(slot, set);
+            let (ambient, ls) = set.draw();
             (ambient, ls.map(|(d, c)| (tf.rotation.inverse() * Vec3::new(d.x, d.z, -d.y), c)))
         });
         // STANDIN: our sun, for a level with no course lights (not from the disc)

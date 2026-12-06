@@ -3158,6 +3158,16 @@ The effects' +0x4b84 (row G8u, proven by its only reader, 0x136018, and the effe
 (`spray::Spray::light_tint`): the rider glows orange as the sparks fly. STANDINs: the rider's position for the
 centre when the game's pose did not run (a scene's clip), and our old sun for a level not from the disc (no `.ltg`
 lights).
+
+**The board's effects and tracks lit by the rider's light set (G8w, `riderlight::Sets`).** Proven:
+`BoarderRender_UpdateLighting` leaves the set in the rider's renderer (`*(rider+0x5ae0)`): the ambient at +0x400,
+the lights' colours at +0x410 and directions at +0x440 (16 apart), and at +0x470 the ambient plus the three colours,
+lane by lane (0..3). The effects' tick reads +0x470 as their colour (`Fx_SurfaceSpray` 0x1311b0 and the others in
+`src/spray.rs`) and `Fx_BoardTrack` 0x132648's light sum 0x1325b8 reads +0x404, +0x414 and +0x440 (`boardtrack::
+Lights`). The draw writes the set and the next tick reads it, so ours keeps each rider's last set by slot
+(`LightSet`, written by `animate_visuals`) for `spray::spray` and `tracks::tracks`. STANDINs: before a rider's first
+draw, or on a level not from the disc, the effects keep their fixed colour (`LIGHT_COLOUR`) and the tracks their
+fixed sun.
 The folder crowd frames (`worldanim::crowd_frames`) are now brought back to the modulated range as well
 (`TexCache::modulated`), since the crowd boxes are drawn with the model program's colours. Before, the riders'
 textures were doubled and lit by our sun (0.58 + 0.6 n · sun): the same everywhere on every course.

@@ -68,8 +68,8 @@ const SPRITES: [u32; 38] = [
     20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37,
 ];
 
-/// STANDIN: fixed snow light colour `[0, r, g, b]` matching `tracks.rs`'s fixed sun, for the rider's
-/// light set `*(rider+0x5ae0) + 0x470` (row G7b).
+/// STANDIN: a fixed snow light colour `[0, r, g, b]`, for the rider's light set `*(rider+0x5ae0) + 0x470` when its
+/// draw has not lit it yet (a level not from the disc, or the first tick; `riderlight::Sets`, row G8w)
 const LIGHT_COLOUR: V4 = [0.0, 0.85, 0.88, 0.95];
 
 #[derive(Component)]
@@ -332,8 +332,9 @@ impl Spray {
 
     /// Run `Boarder_UpdateEffects` 0x1350c0 and `cBoarderRender::vf7` 0x1356f8's particle trail update for one
     /// rider tick, consuming any pending landing puffs (`Fx_SpawnLandingPuffs` 0x12e0e8) and impact bursts
-    /// (`Fx_BrakeSpray_Emit` 0x12e008). Every random number comes from `Rand_Fx` 0x23d4a8.
-    fn step_rider(&mut self, slot: usize, r: &mut Rider) {
+    /// (`Fx_BrakeSpray_Emit` 0x12e008). Every random number comes from `Rand_Fx` 0x23d4a8. `colour_in` is the
+    /// rider's light sum (`*(rider+0x5ae0) + 0x470`, `riderlight::LightSet::sum`) its last draw left.
+    fn step_rider(&mut self, slot: usize, r: &mut Rider, colour_in: V4) {
         while self.riders.len() <= slot {
             self.riders.push(RiderFx::default());
         }
@@ -362,7 +363,7 @@ impl Spray {
                 ground,
                 fwd: bone[0],
                 side: bone[2],
-                colour: LIGHT_COLOUR,
+                colour: colour_in,
             };
             brakefx::spawn_landing_puffs(&mut fx.brake, vn, &lin, &mut PlainRandEnv);
         }
@@ -371,12 +372,12 @@ impl Spray {
         if let Some((cp, cv, cn)) = r.crash_spray.take() {
             let mut env = BrakeUpdateEnv {
                 splash: &mut fx.brake.splash,
-                rider: SplashRider { mode: r.hit_kind, pos: vel, colour: LIGHT_COLOUR, scale: cfg58 },
+                rider: SplashRider { mode: r.hit_kind, pos: vel, colour: colour_in, scale: cfg58 },
             };
             brakespray::emit(
                 &mut fx.brake.pool,
                 r.hit_kind,
-                LIGHT_COLOUR,
+                colour_in,
                 game_pos(cp),
                 game_vel(cv),
                 game_dir(cn),
@@ -395,7 +396,7 @@ impl Spray {
                         turn: r.steer,
                         at: bone[3],
                         axis: frame[2],
-                        colour: LIGHT_COLOUR,
+                        colour: colour_in,
                     };
                     puff::puff_update(&mut fx.puffs, &pin, &mut rand_fx);
                 }
@@ -410,7 +411,7 @@ impl Spray {
                         up,
                         vel,
                         ground,
-                        colour: LIGHT_COLOUR,
+                        colour: colour_in,
                         cfg: [surf_word(surf, 22), surf_word(surf, 23), surf_word(surf, 24)],
                     };
                     boardtrail::update(&mut fx.trail, &tin, &mut rand_fx);
@@ -436,7 +437,7 @@ impl Spray {
                         v180: frame[0],
                         v190: frame[1],
                         v1a0: frame[2],
-                        colour: LIGHT_COLOUR,
+                        colour: colour_in,
                         cfg,
                     };
                     surfacespray::update(&mut fx.spray, &sin, &mut fx.light, &SPRITES, &mut rand_fx);
@@ -451,7 +452,7 @@ impl Spray {
                         up,
                         ground,
                         w4a60: bone[0],
-                        colour: LIGHT_COLOUR,
+                        colour: colour_in,
                     };
                     brakefx::brake_update(&mut fx.brake, &fin, &mut PlainRandEnv);
                 }
@@ -464,7 +465,7 @@ impl Spray {
                         other: pos,
                         vel,
                         up,
-                        colour: LIGHT_COLOUR,
+                        colour: colour_in,
                     };
                     puff::dust_update(&mut fx.dust, &din, &mut rand_fx);
                 }
@@ -807,6 +808,7 @@ pub fn spray(
     mut images: ResMut<Assets<Image>>,
     cam: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut holders: Query<&mut Transform, With<SprayMesh>>,
+    sets: Res<crate::riderlight::Sets>,
 ) {
     if game.screen == ui::Screen::Paused {
         return;
@@ -842,9 +844,10 @@ pub fn spray(
     // Run the game's 60 Hz ticks (`GameTick`, row E1a2).
     for _ in 0..tick.n {
         if *mode == Mode::Ride && !in_menu {
-            spray.step_rider(0, &mut rider.0);
+            let colour = |slot: usize| sets.get(slot).map_or(LIGHT_COLOUR, |l| l.sum);
+            spray.step_rider(0, &mut rider.0, colour(0));
             for (i, o) in opponents.0.iter_mut().enumerate() {
-                spray.step_rider(i + 1, &mut o.rider);
+                spray.step_rider(i + 1, &mut o.rider, colour(i + 1));
             }
         }
         if spray_test {
@@ -858,7 +861,7 @@ pub fn spray(
             r.steer = 1.0;
             r.brake_v = 0.0;
             r.surface = 1;
-            spray.step_rider(0, &mut r);
+            spray.step_rider(0, &mut r, LIGHT_COLOUR);
         }
     }
 
@@ -1012,7 +1015,7 @@ mod tests {
                     r.surface = 13; // metal sparks
                     r.rail = Some((0, 0.0, 0.0));
                 }
-                sp.step_rider(0, &mut r);
+                sp.step_rider(0, &mut r, LIGHT_COLOUR);
             }
             (sp, r, tricky_game::rand::streams().fx)
         };
@@ -1067,7 +1070,7 @@ mod tests {
 
         // Turn off spin_timer -> cParticleMan removes both slots cleanly
         r.spin_timer = 0.0;
-        sp.step_rider(0, &mut r);
+        sp.step_rider(0, &mut r, LIGHT_COLOUR);
         assert!(!sp.riders[0].pm_active);
         assert_eq!(sp.m.r32(PM + 0xc), 0, "all cParticleMan slots should be released");
         assert_eq!(sp.m.r32(PM + 0xb5c), 0, "all cParticleMan particles should return to free pool");
