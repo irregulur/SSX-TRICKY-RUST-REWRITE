@@ -2678,3 +2678,30 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   unloads banks `0..13` (skipping `13`), frees all 30 surface-config buffers (`0x114f80`), and calls `0x230d78`.
 - Checked bit-for-bit across all 19 functions in `tests/audio_sys_tail.rs` (`audio` `ported` 89 -> **70**,
   total `ported` 599 -> **580**, total `checked` 5,631 -> **5,650**).
+
+## `audio` front-end, menu & load-screen sounds (`0x212300..0x214dd0`, row X3i, `audio_fe_check.rs`, checked: `tests/audio_fe_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **FE & screen sounds (`Audio_PlayFESound32Gated` `0x212300`, `Audio_PlayFESound30` `0x212348`,
+  `Audio_PlayFESound12` `0x2123c8`, `Audio_PlayFESound32` `0x2123f8`, `Audio_PlayFERiderChange` `0x212428`,
+  `Audio_PlayFESound11` `0x212680`, `Audio_PlayFEScreenSound20` `0x2128d8`, `Audio_PlayFEScreenChange` `0x212960`,
+  `Audio_PlayTextCursorSound` `0x214dd0`)**: `32Gated`/`30`/`12`/`32`/`ScreenSound20`/`ScreenChange`/`TextCursor`
+  dispatch through vtable slot `+0x68`/`+0x6c` (`cBXAudio::PlayFESound`); `32Gated` gates on `+0x3714 >= 4`,
+  `ScreenSound20` on `+0x3714 != 0`, and `ScreenChange` on `+0x3714 != 0 || +0x7454 != 0` (stopping any live
+  handle at `+0x7438` via `0x2d0908`/`0x2d3338`/`0x2d0938` + `0x20c2a0(0.0)` and clearing `+0x7454`).
+  `RiderChange` (`0x10` -> `+0x7430`) and `Sound11` (`0x11` -> `+0x7434`) stop any prior voice, push a bank-0
+  slot-4 entry (`0x211f38(4)`), and play via `0x20c948`.
+- **Volume tests (`Audio_PlayFEVolumeTest` `0x2129f8`, `Audio_PlayPauseVolumeTest` `0x212e98`)**: both switch on
+  `channel + 1 < 6` (jump tables `0x39ed20` and `0x39ed40`). `FEVolumeTest` maps `-1|0 -> ch 4 -> Audio_PlayFESound11`,
+  `2|3 -> bank 0 prog 0x40 slot 0x211f38(ch)`, `1 -> noop`. `PauseVolumeTest` maps `-1|0 -> bank 0 prog 0x70`
+  (no slot lookup) and `1..=4 -> bank 0 prog 0x70 slot 0x211f50(ch)`.
+- **Menu & load-screen sounds (`Audio_PlayMenuTickSound` `0x213b38`, `Audio_PlayMenuMoveSound` `0x213d60`,
+  `Audio_PlayMenuBackSound` `0x213f88`, `Audio_PlayMenuErrorSound` `0x2141d0`, `Audio_LoadLoadingScreenBank`
+  `0x214878`, `Audio_PollLoadScreenBank` `0x2148c8`, `Audio_PlayLoadScreenLoop` `0x214910`,
+  `Audio_StopLoadScreenLoop` `0x214d10`, `Audio_UnloadLoadScreenBank` `0x214d78`)**: menu sounds play bank 0
+  slot 4 (`0x7c`, `0x70`, `0x70` + `arr24[idx][1]=0x18`, `0x71` with prior stop) storing handle at `+0x6e48`.
+  Load-screen uses bank `0xd` (`0x28000` bytes, `0x0039_ed58`), state at `(*+0xa3c)+0x4e0`, loop prog `0`/`1`
+  on slot `1` stored at `+0x744c`, and fade `8.0`/`3.0` on stop.
+- Checked bit-for-bit across all 20 functions in `tests/audio_fe_tail.rs` (`audio` `ported` 70 -> **50**,
+  total `ported` 580 -> **560**, total `checked` 5,650 -> **5,670**).
