@@ -327,3 +327,38 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `+0x3024` (`8` stride) and write active slot to `+0xfa5c` / `+0xfa60`, clearing `+0xfa54`.
 - Checked bit-for-bit across all 20 functions in `tests/render_x3l_tail.rs` (`render` `ported` 37 -> **17**,
   total `ported` 509 -> **489**, total `checked` 5,721 -> **5,741**).
+
+## `render` X3m final check batch (`0x1d8488..0x2b9fd8`, 17 functions, `render_x3m_check.rs`, checked: `tests/render_x3m_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Factories & particle init (`ParticleNode_InitMem` `0x1d8488`, `PS2LightMan_Create` `0x1db9f0`,
+  `PS2GraphicsMan_Create` `0x1dba58`, `PS2VideoPlayer_Create` `0x2b9fd8`)**: `ParticleNode_InitMem` returns `a0`.
+  `PS2LightMan_Create` allocates `0x90` bytes (`0x2ccf70`), fills `0xdeadc0de` (`0x2cc808`), calls `0x1ce0f0`,
+  and installs vtable `0x0039_3958`. `PS2GraphicsMan_Create` allocates `0x1da0` bytes, fills `0xdeadc0de`, and
+  calls `0x1ea0c0`. `PS2VideoPlayer_Create` reads `*0x003b_b978` flags, dispatches to `0x23d3b0` (bit 30 set) or
+  `0x2ccf70` (`flags & 0x03ff_ffff`), fills `0` (bit 31 set) or `0xdeadc0de`, and constructs via `0x2ba098`.
+- **VU1/VIF packet builders (`cPS2GraphicsMan::{vf99_1dee80,vf101_1df120,vf100_1df2d8}` `0x1dee80..0x1df2d8`)**:
+  advance `this+0x680` writing DMA/VIF headers (`0x6000_0000 | (count*4+9)`, `0x6000_0008`,
+  `0x1000_0002 | (count*4)`), VIF `FLUSH` (`0x8800 << 45`), `UNPACK` headers, matrix/lighting qwords from
+  `this+0x17f0..0x1870` (`vf101` first scales `this+0x17f0..0x1830` by `1.0 / scale`), per-element 64-byte blocks,
+  `MSCAL 0xe` (`0x1400_000e`) trailers, and update the `*(this+0x470)` packet cache tag (`8`) / dirty flag
+  `this+0x474`.
+- **Brightness/fade & model matrices (`Render_SetColorScale` `0x1e0db8`, `Gfx_GetBrightness` `0x1e0eb8`,
+  `Render_SetFade` `0x1e0fb8`, `PS2Render_UpdateModelMatrices` `0x1e85b0`)**: color scale and fade clamp to
+  `[0.0, 1.0]` and quantize via `0x2f79a8(x * 128.0)` into `this+0x66c..0x678`; `Gfx_GetBrightness` converts
+  unsigned `u32` back via `* (1.0 / 128.0)`. `PS2Render_UpdateModelMatrices` early-outs on `this+0x17d0 != 0`,
+  computes 3 VU0 4x4 products (`+0x1770 = +0x1730 * *+0x3f4`, `+0x490 = *+0x3f4`, `+0x510 = +0x4d0 * +0x490`,
+  `+0x5b0 = +0x570 * +0x490`), and calls `0x1c4650(*(this+0x480), this+0x490)` and
+  `0x1c4c38(*(this+0x480), this+0x610)`.
+- **Texture swizzle, MPF, sphere-tree cache & GIF DMA (`Tex_Swizzle` `0x1fbe98`, `MpfFile_Open` `0x208468`,
+  `MpfFile_AddPart` `0x208488`, `SphereTreeCache_Get` `0x238f50`, `Dma_SendGif` `0x2403a8`,
+  `Dma_SendGifChain` `0x2408c8`)**: `Tex_Swizzle` validates power-of-2 dims in `1..=1024`, tiles into `128x64`
+  blocks through two `0x2000`-byte scratch buffers calling `0x1fb920(a0, 0x80, 0x40, buf0, buf1)`.
+  `SphereTreeCache_Get` selects small (`0x3439a0..ac`) vs large (`0x3439b0..bc`) ring caches against
+  `*0x3439c0`, fast-paths `tags[slot] == id`, scans, or loads via `0x239b20`. `Dma_SendGif`/`Dma_SendGifChain`
+  optionally wait on `D2_CHCR & 0x100`, clear `GIF_MODE` (`0x1000_3010`), remap SPR addresses `> 0x6fff_ffff` to
+  `(addr & 0x3ff0) | 0x8000_0000`, write `D2_MADR`/`D2_QWC` or `D2_TADR`, and start `D2_CHCR` (`0x101`, `0x104`,
+  or `0x144`).
+- Checked bit-for-bit across all 17 functions in `tests/render_x3m_tail.rs`, bringing **`render` to 100% `checked`**
+  (`render` `ported` 17 -> **0**; total `ported` 489 -> **472**, total `checked` 5,741 -> **5,758**).

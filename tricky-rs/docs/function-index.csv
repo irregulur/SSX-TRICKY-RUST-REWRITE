@@ -2976,7 +2976,7 @@ address,size,name,system,status
 0x1d5a08,36,Rand_VuNext,common,checked
 0x1d5a30,304,ParticleSys_StepEmitter,render,checked
 0x1d5b60,10532,ParticleSys_CalcBounds,render,checked
-0x1d8488,8,ParticleNode_InitMem,render,ported
+0x1d8488,8,ParticleNode_InitMem,render,checked
 0x1d8490,1592,ParticleSys_Create,render,checked
 0x1d8ac8,52,ParticleNode_SetLifetime,render,checked
 0x1d8b00,28,ParticleNode_FreeMem,render,checked
@@ -3028,8 +3028,8 @@ address,size,name,system,status
 0x1db8b8,80,cPS2BezierMan::__tf,runtime,host
 0x1db908,36,cBezierMan::~cBezierMan,render,checked
 0x1db930,64,cBezierMan::__tf,runtime,ported
-0x1db9f0,100,PS2LightMan_Create,render,ported
-0x1dba58,84,PS2GraphicsMan_Create,render,ported
+0x1db9f0,100,PS2LightMan_Create,render,checked
+0x1dba58,84,PS2GraphicsMan_Create,render,checked
 0x1dbab0,36,cGraphicsMan::~cGraphicsMan,render,checked
 0x1dbad8,1680,cPS2GraphicsMan::vf1_1dbad8,render,checked
 0x1dc168,164,cPS2GraphicsMan::vf2_1dc168,render,checked
@@ -3052,9 +3052,9 @@ address,size,name,system,status
 0x1dec38,180,PS2Render_FlushMeshCache,render,checked
 0x1decf0,360,cPS2GraphicsMan::vf68_1decf0,render,checked
 0x1dee58,36,cPS2GraphicsMan::vf69_1dee58,render,checked
-0x1dee80,672,cPS2GraphicsMan::vf99_1dee80,render,ported
-0x1df120,436,cPS2GraphicsMan::vf101_1df120,render,ported
-0x1df2d8,416,cPS2GraphicsMan::vf100_1df2d8,render,ported
+0x1dee80,672,cPS2GraphicsMan::vf99_1dee80,render,checked
+0x1df120,436,cPS2GraphicsMan::vf101_1df120,render,checked
+0x1df2d8,416,cPS2GraphicsMan::vf100_1df2d8,render,checked
 0x1df478,2480,cPS2GraphicsMan::vf91_1df478,render,checked
 0x1dfe30,344,cPS2GraphicsMan::vf93_1dfe30,render,checked
 0x1dff88,1328,cPS2GraphicsMan::vf94_1dff88,render,checked
@@ -3063,9 +3063,9 @@ address,size,name,system,status
 0x1e0680,48,Gfx_DispatchDisplayMode,render,checked
 0x1e06e0,764,Gfx_SetDisplayMode,render,checked
 0x1e09e0,984,Gfx_SetDitherMatrix,render,checked
-0x1e0db8,256,Render_SetColorScale,render,ported
-0x1e0eb8,252,Gfx_GetBrightness,render,ported
-0x1e0fb8,116,Render_SetFade,render,ported
+0x1e0db8,256,Render_SetColorScale,render,checked
+0x1e0eb8,252,Gfx_GetBrightness,render,checked
+0x1e0fb8,116,Render_SetFade,render,checked
 0x1e1088,8,cPS2GraphicsMan::vf38_1e1088,render,checked
 0x1e1090,28,cPS2GraphicsMan::vf39_1e1090,render,checked
 0x1e10b0,8,cPS2GraphicsMan::vf40_1e10b0,render,checked
@@ -3124,7 +3124,7 @@ address,size,name,system,status
 0x1e80a0,340,StripPacket_Destroy,render,checked
 0x1e81f8,20,StripPacket_Init,render,checked
 0x1e8210,924,cPS2GraphicsMan::vf77_1e8210,render,checked
-0x1e85b0,648,PS2Render_UpdateModelMatrices,render,ported
+0x1e85b0,648,PS2Render_UpdateModelMatrices,render,checked
 0x1e8838,140,PS2Render_Submit,render,checked
 0x1e88c8,96,PS2Render_FlushState,render,checked
 0x1e8928,48,cPS2GraphicsMan::vf36_1e8928,render,checked
@@ -3302,7 +3302,7 @@ address,size,name,system,status
 0x1fb690,652,Tex_SwizzlePage4,render,checked
 0x1fb920,652,Tex_SwizzlePage8,render,checked
 0x1fbbb0,744,Tex_Swizzle4,render,checked
-0x1fbe98,736,Tex_Swizzle,render,ported
+0x1fbe98,736,Tex_Swizzle,render,checked
 0x1fc178,440,Sprite_DrawAnchored,hud,checked
 0x1fc330,1012,Sprite_DrawAnchoredGradient,hud,checked
 0x1fc728,1436,Sprite_DrawTiled,hud,checked
@@ -3444,8 +3444,8 @@ address,size,name,system,status
 0x2083e8,16,Boarder_SetSkinChildMatrices,boarder,checked
 0x2083f8,8,Boarder_BuildBoneMatrices,boarder,checked
 0x208400,100,RiderSkin_CopyBoneMatrices,render,checked
-0x208468,32,MpfFile_Open,render,ported
-0x208488,184,MpfFile_AddPart,render,ported
+0x208468,32,MpfFile_Open,render,checked
+0x208488,184,MpfFile_AddPart,render,checked
 0x208540,164,StaticInit_BdrLoad,boarder,checked
 0x2085e8,64,Mat4_TransformVec4Copy1,common,checked
 0x208628,44,Vec4_ScaleCopy28,common,checked
@@ -4229,7 +4229,7 @@ address,size,name,system,status
 0x238a80,44,Vec4_ScaleCopy29,common,checked
 0x238af0,736,SphereTreeCache_Init,render,checked
 0x238dd0,384,SphereTreeBufCache_FreeAll,render,checked
-0x238f50,568,SphereTreeCache_Get,render,ported
+0x238f50,568,SphereTreeCache_Get,render,checked
 0x2391c8,8,SphTree_Assert,world,checked
 0x2391d0,20,bxSphereTree::~bxSphereTree,world,checked
 0x2391e8,344,SphTree_Copy,world,checked
@@ -4410,8 +4410,8 @@ address,size,name,system,status
 0x2401c8,20,Rand_LoadSnapshot,common,checked
 0x2401e0,220,Rand_Next,common,checked
 0x2402c0,172,Rand_Seed,common,checked
-0x2403a8,204,Dma_SendGif,render,ported
-0x2408c8,204,Dma_SendGifChain,render,ported
+0x2403a8,204,Dma_SendGif,render,checked
+0x2408c8,204,Dma_SendGifChain,render,checked
 0x240a98,480,CourseDma_PatchContext,race,checked
 0x240c78,516,CourseDma_RebuildChain,race,checked
 0x240e80,88,Name_ElfHash,common,ported
@@ -6019,7 +6019,7 @@ address,size,name,system,status
 0x2b9e78,100,C8bitBuffer::~C8bitBuffer,comm,host
 0x2b9ee0,172,C8bitBuffer::vf3_2b9ee0,comm,host
 0x2b9f98,64,C8bitBuffer::__tf,runtime,host
-0x2b9fd8,188,PS2VideoPlayer_Create,render,ported
+0x2b9fd8,188,PS2VideoPlayer_Create,render,checked
 0x2ba098,248,PS2VideoPlayer_Init,render,checked
 0x2ba190,176,cPS2VideoPlayer::~cPS2VideoPlayer,render,checked
 0x2ba240,80,VideoStream_FlushFrames,video,checked
