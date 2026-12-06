@@ -106,6 +106,23 @@ impl Cml {
         let (d, b) = self.find(3, n)?;
         d.get(b..b + 0x134)
     }
+    /// The camera regions (CML kind 4), file by file in load order (`CmlFile_FirstOfType` 0x16e408 /
+    /// `CmlFile_NextOfType` 0x16e468 on each handle): each one's raw body up to its +0x194 (the fields
+    /// `cBxCamera::vf1` 0x177078's region scan reads).
+    pub fn raw_regions(&self) -> Vec<Vec<&[u8]>> {
+        self.files.iter().map(|d| {
+            let mut out = Vec::new();
+            let mut r = word(d, 4 + 4 * 4);
+            let mut guard = 0;
+            while r != 0xFFFF_FFFF && (r as usize) + 0x20 < d.len() && guard < 10_000 {
+                let b = word(d, r as usize + 8) as usize;
+                if let Some(body) = d.get(b..b + 0x194) { out.push(body); }
+                r = word(d, r as usize);
+                guard += 1;
+            }
+            out
+        }).collect()
+    }
     /// A named camera; None for one that rides along with a rider (the chase cameras).
     pub fn camera(&self, n: &str) -> Option<Shot> {
         let (d, b) = self.find(0, n)?;

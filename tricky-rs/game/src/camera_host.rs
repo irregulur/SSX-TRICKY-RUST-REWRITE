@@ -11,8 +11,8 @@ use std::sync::Arc;
 use glam::{Mat3, Quat, Vec3};
 
 use crate::camera::{
-    self, CamEnv, CamOut, CamP, Entry, LastDir, Line, LookEnv, LookEntry, LookP, LookRider, LookView, RayRes, Shake,
-    SmoothEnv, StageOut, TargetRider, TrackRider, Tracker, WorldEnv,
+    self, CamEnv, CamOut, CamP, CondP, CondRider, Entry, LastDir, Line, LookEnv, LookEntry, LookP, LookRider, LookView,
+    RayRes, RegionEnv, RegionP, Shake, SmoothEnv, StageOut, TargetRider, TrackRider, Tracker, WorldEnv,
 };
 use crate::camera_ctl;
 use crate::camera_update::{self, CamEntry, EntryEnv};
@@ -275,6 +275,11 @@ pub struct ExactCam {
     obj: Vec<u32>,
     /// The 26 rider trackers (`Camera_SetFocusRider` 0x173c50 / `Camera_UpdateRiderTracks` 0x174010).
     trackers: [Tracker; 26],
+    /// The trackers' marker positions (+0x14) as last frame left them (`Camera_UpdateRiderTracks`' copy to +0x828),
+    /// for the region triggers.
+    prev_markers: [[f32; 3]; 26],
+    /// The camera regions (CML kind 4) of each loaded camera file, in load order (row E11n).
+    regions: Vec<Vec<Region>>,
     /// Loaded named camera blocks from `COMMONOB.CML` (plus course `.cml` / `scripts.cml`).
     blocks: HashMap<String, CamBlock>,
     /// Optional raw `Cml` handle to look up additional named cameras on demand.
@@ -338,6 +343,8 @@ impl Default for ExactCam {
             basis: (Vec3::X, Vec3::Y, Vec3::NEG_Z),
             obj,
             trackers: std::array::from_fn(|_| Tracker::default()),
+            prev_markers: [[0.0; 3]; 26],
+            regions: Vec::new(),
             blocks: fallback_presets(),
             cml: None,
             stage_area: None,
@@ -370,6 +377,7 @@ impl ExactCam {
                 }
             }
         }
+        self.regions = cml.raw_regions().into_iter().map(|f| f.into_iter().map(Region::parse).collect()).collect();
         self.cml = Some(cml);
     }
 
@@ -547,7 +555,9 @@ impl ExactCam {
             }
         }
 
-        // 2. `Camera_UpdateRiderTracks` 0x174010 -> `Camera_TrackRider` 0x173270 on each active rider slot
+        // 2. `Camera_UpdateRiderTracks` 0x174010 -> `Camera_TrackRider` 0x173270 on each active rider slot (last frame's
+        //    slots kept first, +0x828)
+        self.prev_markers = std::array::from_fn(|i| self.trackers[i].marker);
         self.obj[0xea8 / 4] = 1;
         let cut_force = self.obj[1] as i64;
         for i in 0..riders.len().min(8) {
@@ -563,6 +573,15 @@ impl ExactCam {
             if let Some(r) = slots[i] {
                 let tr = track_rider_of(r);
                 self.trackers[i] = Tracker { speed: tr.f1b0, dir: [0.0; 3], marker: tr.v4ad0 };
+            }
+        }
+
+        // 2b. At a cut (+0xea8 1, +0xeb0 clear) the region scan (row E11n)
+        if self.obj[0xea8 / 4] == 1 && self.obj[0xeb0 / 4] == 0 {
+            let now: [[f32; 3]; 26] = std::array::from_fn(|i| self.trackers[i].marker);
+            let started = scan_regions(&self.regions, &slots, &now, &self.prev_markers, self.stage_area, self.finish_area, &self.obj);
+            for name in started {
+                self.start_script(&name);
             }
         }
 
@@ -724,6 +743,145 @@ fn rider_orient(r: &Rider) -> orient::Orient {
         Some((o, _)) => o,
         None => orient::placed_attitude(placed_heading(r.yaw), None),
     }
+}
+
+/// A camera region (CML kind 4): the fields `cBxCamera::vf1` 0x177078's scan and `CamRegion_IsInside` 0x171610 /
+/// `CamRegion_CheckCondition` 0x171500 read from its body.
+#[derive(Clone, Debug, Default)]
+pub struct Region {
+    /// +0x120, +0x12f, +0x13e: the scripts started on entering, leaving, and while inside
+    pub names: [Vec<u8>; 3],
+    /// +0x15c, +0x158, +0x160: the three triggers on (entering, leaving, inside)
+    pub triggers: [bool; 3],
+    /// +0x164: on in play (+0x168, on in the replay's camera, is not read: the app has no replay)
+    pub on: bool,
+    /// +0x16c: held while the rider has not crossed the line (+0x418 negative)
+    pub x16c: bool,
+    /// +0x170 (halfword): held while the rider's +0x114 is zero; +0x172: held while 0x11f488 says not ready
+    pub x170: bool,
+    pub x172: bool,
+    pub p: RegionP,
+    pub cond: CondP,
+}
+
+impl Region {
+    pub fn parse(b: &[u8]) -> Self {
+        let w = |o: usize| u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+        let f = |o: usize| f32::from_bits(w(o));
+        let h = |o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+        let name = |o: usize| b[o..o + 15].iter().copied().take_while(|c| *c != 0).collect::<Vec<u8>>();
+        Region {
+            names: [name(0x120), name(0x12f), name(0x13e)],
+            triggers: [w(0x15c) != 0, w(0x158) != 0, w(0x160) != 0],
+            on: w(0x164) != 0,
+            x16c: w(0x16c) != 0,
+            x170: h(0x170) != 0,
+            x172: h(0x172) != 0,
+            p: RegionP {
+                pos: [f(0x3c), f(0x68), f(0x94)],
+                f150: f(0x150),
+                w154: w(0x154) as i32,
+                w174: w(0x174) as i32,
+                f178: f(0x178),
+                f17c: f(0x17c),
+                f180: f(0x180),
+                w190: w(0x190) as i32,
+            },
+            cond: CondP { w184: w(0x184) as i32, w18c: w(0x18c) as i32, f188: f(0x188) },
+        }
+    }
+}
+
+/// `CamRegion_IsInside` 0x171610's calls out: the stage areas and `CamRegion_CheckCondition` 0x171500 on the
+/// region's rider and entry
+struct HostRegionEnv<'a> {
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
+    cond: &'a CondP,
+    rider: Option<CondRider>,
+    p14: [f32; 3],
+}
+
+impl RegionEnv for HostRegionEnv<'_> {
+    fn stage_area_to_world(&mut self, area: i32, v: [f32; 4]) -> StageOut {
+        stage_area_to_world(self.stage_area, self.finish_area, area, v)
+    }
+    fn check_condition(&mut self) -> u64 {
+        camera::region_check_condition(self.cond, self.rider.as_ref(), self.p14)
+    }
+}
+
+/// The C string at byte `at` of the camera object
+fn obj_name(obj: &[u32], at: usize) -> Vec<u8> {
+    (at..).map(|k| (obj[k / 4] >> (8 * (k % 4))) as u8).take_while(|c| *c != 0).take(64).collect()
+}
+
+/// The region scan of `cBxCamera::vf1` 0x177078 (`camera_ctl::frame`'s): in each camera file, the first region that
+/// is on and whose rider is not held back and whose trigger fires (`CamRegion_CheckTrigger` 0x171e28 on this
+/// frame's markers and last frame's) starts its script (`CamScript_Start` 0x175de0 with 1): entering the one at
+/// +0x120, leaving +0x12f, inside +0x13e unless a script runs (`CamScript_IsRunning` 0x175e50) or the camera's
+/// script (+0x34) is already that one (+0x50). Returns the scripts to start, in order.
+pub fn scan_regions(
+    files: &[Vec<Region>], slots: &[Option<&Rider>; 26], now: &[[f32; 3]; 26], prev: &[[f32; 3]; 26],
+    stage_area: Option<(Vec3, Quat)>, finish_area: Option<(Vec3, Quat)>, obj: &[u32],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in files {
+        for reg in file {
+            if !reg.on || !(0..26).contains(&reg.p.w154) {
+                continue;
+            }
+            let rider = slots[reg.p.w154 as usize];
+            let mut held = false;
+            if let Some(r) = rider {
+                if reg.x16c {
+                    held = r.sc.rider_418 < 0;
+                }
+                // STANDIN: +0x170 (the rider's +0x114) and +0x172 (0x11f488) never hold; no course's camera file
+                // sets either (checked on every .CML of the disc)
+                let _ = (reg.x170, reg.x172);
+            }
+            if held {
+                continue;
+            }
+            let inside = |pts: &[[f32; 3]; 26]| {
+                let mut env = HostRegionEnv {
+                    stage_area,
+                    finish_area,
+                    cond: &reg.cond,
+                    rider: rider.map(|r| CondRider {
+                        motion: r.motion as i32,
+                        f57b8: (r.land_time - r.air_time).max(0.0),
+                        v57c0: [r.land_point[0], r.land_point[1], r.land_point[2]],
+                    }),
+                    p14: pts[reg.p.w154 as usize],
+                };
+                camera::region_is_inside(&reg.p, pts, &mut env) != 0
+            };
+            // `CamRegion_CheckTrigger` 0x171e28: 0 entering, 1 leaving, 2 inside
+            let fires = |kind: usize| match kind {
+                0 => inside(now) && !inside(prev),
+                1 => inside(prev) && !inside(now),
+                _ => inside(now),
+            };
+            let name = |k: usize| String::from_utf8_lossy(&reg.names[k]).into_owned();
+            if reg.triggers[0] && fires(0) {
+                out.push(name(0));
+                break;
+            }
+            if reg.triggers[1] && fires(1) {
+                out.push(name(1));
+                break;
+            }
+            if reg.triggers[2] && camscript::is_running(obj) == 0 && fires(2) {
+                if obj[0x34 / 4] == 0 || obj_name(obj, 0x50) != reg.names[2] {
+                    out.push(name(2));
+                }
+                break;
+            }
+        }
+    }
+    out
 }
 
 fn track_rider_of(r: &Rider) -> TrackRider {
@@ -1629,6 +1787,51 @@ impl UpdateEnv for HostScriptEnv<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A region body as the camera files hold it: a cube of reach 100 at (1000, 2000, 300) on rider slot 0
+    fn region_body(on: bool, triggers: [u32; 3], x16c: bool) -> Vec<u8> {
+        let mut b = vec![0u8; 0x194];
+        let mut put = |o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        put(0x3c, 1000f32.to_bits());
+        put(0x68, 2000f32.to_bits());
+        put(0x94, 300f32.to_bits());
+        put(0x150, 100f32.to_bits());
+        put(0x15c, triggers[0]);
+        put(0x158, triggers[1]);
+        put(0x160, triggers[2]);
+        put(0x164, on as u32);
+        put(0x16c, x16c as u32);
+        for (o, n) in [(0x120, &b"In"[..]), (0x12f, b"Out"), (0x13e, b"Stay")] {
+            b[o..o + n.len()].copy_from_slice(n);
+        }
+        b
+    }
+
+    /// `cBxCamera::vf1` 0x177078's region scan (row E11n): an entering, leaving and inside trigger on the focus
+    /// slot's marker, the region off, and +0x16c holding back a rider not over the line
+    #[test]
+    fn region_scan_starts_scripts_on_its_triggers() {
+        let at = [1000.0, 2000.0, 300.0];
+        let away = [5000.0, 2000.0, 300.0];
+        let pts = |p: [f32; 3]| -> [[f32; 3]; 26] { std::array::from_fn(|i| if i == 0 { p } else { away }) };
+        let none: [Option<&Rider>; 26] = [None; 26];
+        let obj = vec![0u32; 0xec0 / 4];
+        let scan = |reg: Region, slots: &[Option<&Rider>; 26], now, prev| {
+            scan_regions(&[vec![reg]], slots, &pts(now), &pts(prev), None, None, &obj)
+        };
+        let reg = |on, t, h| Region::parse(&region_body(on, t, h));
+        assert_eq!(scan(reg(true, [1, 0, 0], false), &none, at, away), vec!["In".to_string()]);
+        assert!(scan(reg(true, [1, 0, 0], false), &none, at, at).is_empty());
+        assert_eq!(scan(reg(true, [0, 1, 0], false), &none, away, at), vec!["Out".to_string()]);
+        assert_eq!(scan(reg(true, [0, 0, 1], false), &none, at, at), vec!["Stay".to_string()]);
+        assert!(scan(reg(false, [1, 1, 1], false), &none, at, away).is_empty());
+        let mut r = Rider::new(Vec3::ZERO, 0.0);
+        r.sc.rider_418 = -1;
+        let mut held: [Option<&Rider>; 26] = [None; 26];
+        held[0] = Some(&r);
+        assert!(scan(reg(true, [1, 0, 0], true), &held, at, away).is_empty());
+        assert_eq!(scan(reg(true, [1, 0, 0], false), &held, at, away), vec!["In".to_string()]);
+    }
 
     #[test]
     fn exact_cam_orbits_behind_and_looks_at_rider_across_all_four_modes() {

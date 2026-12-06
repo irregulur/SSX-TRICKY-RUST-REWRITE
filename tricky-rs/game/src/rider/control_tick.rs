@@ -508,7 +508,9 @@ impl ControlEnv for Env<'_> {
     fn race_state(&mut self) -> i32 {
         self.race_state
     }
-    // STANDIN: the rider's camera scripts (`CamScript_Start` 0x175de0, "RaceStarted2") are the app's camera's
+    /// `CamScript_Start` 0x175de0 on the rider's camera ("RaceStarted2" from `SitAndWaitControl_Update` 0x105bc0):
+    /// the game passes 0 as its third argument (0x105c14), and with 0 the call returns at once (0x175df4 `beqz a2`).
+    /// Nothing to do (row E11n).
     fn cam_start(&mut self, _index: i32, _script: &str) {}
     fn run_control(&mut self, _r: &mut control::Rider, _control: u32) {}
 }
@@ -599,8 +601,8 @@ impl Rider {
                 self.from_gate_rider(&g);
             }
             LAND_NORMAL => self.land_normal_enter(),
-            // `Gate2BaseControl_Enter` 0x105d80: a player's camera script (0x175de0, the name at 0x360630);
-            // STANDIN: the app's camera follows the rider (row E11)
+            // `Gate2BaseControl_Enter` 0x105d80: for a player's rider (+0x38 ≥ 0) `CamScript_Start` 0x175de0 on its
+            // camera with "RaceStarted" (0x360630) and 0 (0x105da0), which returns at once: nothing to do (row E11n)
             GATE2BASE => {}
             // `BumpControl_Enter` 0x104190, `CruiseControl_Enter` 0x102fb0, `PrewindControl_Enter` 0x105070 through
             // `states::run_routine` (checked)

@@ -366,3 +366,27 @@ call-outs through `FeEnv`, floats as bits):
   `Rider::body_root_pos()` (`rider+0x4498` = `snap.body_world_mats[0][3]`) in `rider.rs` and `camera_host.rs`.
 - **Verified**: `camera_host::tests::exact_cam_does_not_orbit_during_frontflip_or_spin_flip` (6/6 passing) and
   `cargo check --bin tricky-rs`.
+
+## The riders' camera scripts and the region triggers in the app (row E11n)
+
+- **Proven: the riders' own camera scripts start nothing.** `Gate2BaseControl_Enter` 0x105d80 ("RaceStarted",
+  0x360630) and `SitAndWaitControl_Update` 0x105bc0 ("RaceStarted2", 0x360620) both call `CamScript_Start` 0x175de0
+  on the player's camera (gApp+0x730 + 0x80 · rider+0x38 + 0xa0) with 0 as the third argument (`move a2, zero` at
+  0x105da0 and 0x105c14), and `CamScript_Start` returns at once when it is 0 (`beqz a2` at 0x175df4). The control
+  tick's `cam_start` and the Gate2Base enter (`rider/control_tick.rs`) are therefore empty on purpose, not stand-ins.
+- **The region scan** (`cBxCamera::vf1` 0x177078's, ported as `camera_ctl::scan_regions`) runs on `ExactCam` in
+  `step_tick` after the rider tracks and before the clock and the script step: `camera_host::scan_regions` with the
+  regions of each camera file (`Cml::raw_regions`, CML kind 4, bodies parsed by `camera_host::Region`), this frame's
+  markers (slot +0x14) and last frame's (the +0x828 copy, `ExactCam::prev_markers`), `CamRegion_CheckTrigger`
+  0x171e28 → `camera::region_is_inside` (0x171610) → `camera::region_check_condition` (0x171500). A region that
+  fires starts its script through `ExactCam::start_script`.
+- **Proven from the disc's files:** only the course files have regions (`commonob`, `scripts` and `trick` none):
+  Garibaldi 42, Alaska 56, Aloha 37, Elysium 59, Merqury 56, Mesablanca 42, Pipedream 47, Snowdream 30, Tokyo 30,
+  Untracked 64. All of them trigger on entering (+0x15c) on slot 0 (the focus rider), none sets +0x16c, +0x170 or
+  +0x172. Nearly all are on only for the replay's camera (+0x168); on in play (+0x164) are just two: Tokyo's
+  `TR_Finish1` (script `T_Fini1`, near the finish) and Untracked's `LarryCam01`. So in a race the scan almost never
+  fires; the replay's regions wait for a replay in the app (row E11o).
+- STANDIN: the holds +0x170 (the rider's +0x114) and +0x172 (0x11f488) never hold (no file sets them); +0x16c reads
+  the rider's +0x418 sign (`Rider::sc.rider_418`).
+- Checked: `camera_host`'s unit test `region_scan_starts_scripts_on_its_triggers` (entering, leaving, inside, off,
+  held). The scan's order and tests against the original are `camera_ctl::frame`'s (row E11h, function runner).

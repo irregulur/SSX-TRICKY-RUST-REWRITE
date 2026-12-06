@@ -2154,7 +2154,8 @@ Proven (disassembly; the handlers runner-checked in `tests/gate.rs` and `tests/r
 - `Boarder_SetState` 0x11f608 runs the old state's exit, then the new one's enter: leaving 8,
   `GateAnticipateControl_Exit` 0x106140 sets the launch speed rider+0x1c8; entering 9, `GateLaunchControl_Enter`
   0x106228 leans to 1 at the start stat's base rate; entering 8 zeroes the rock (state+8, +0xc, +0x10);
-  `Gate2BaseControl_Enter` 0x105d80 starts a player's camera script (0x175de0, the name at 0x360630).
+  `Gate2BaseControl_Enter` 0x105d80 calls `CamScript_Start` 0x175de0 on a player's camera with "RaceStarted"
+  (0x360630) and 0, which returns at once (row E11n): it starts nothing.
 - The lean's targets are clip markers: `AnimCtl_GetMarkerPhase` 0x15fde0(n, layer 0) with n = 1 in
   `GateAnticipateControl_Update` (0x105f88) and n = 2 in `GateLaunchControl_Update` (0x106368). (`gate.rs` called
   these "layer 1/2": they are the marker numbers.)
@@ -2175,7 +2176,7 @@ pad word's stick. Checked in the app: 8 through the countdown in motion 4, 9 at 
 7 with clip 0x1fd, then cruising (3) when 0x1fd ends; unit test `start_gate_states_rock_launch_and_ride_off`.
 
 Stand-ins left: the app's keys as the stick (as `ground_control`); without an animation attached the port's own
-marker phases; `Gate2BaseControl_Enter`'s camera script (the app's camera); state 0x11 `cSitAndWaitControl` (row G1s; done, below);
+marker phases; state 0x11 `cSitAndWaitControl` (row G1s; done, below);
 the stance words still relative to the natural stance (row G1t, split out of G1r; done, below).
 
 ## G1t: the stance words absolute (irregulur/lynx, 2026-11-29)
@@ -2261,7 +2262,8 @@ motion 2 at 4.17 m/s with clip 0x221 when 0x1fe ends; Garibaldi's gate unchanged
 
 Stand-ins left (row G1w): motion 6 (`GetUpMotion_Update` 0x1102c8: held to the ground and turned toward the course;
 the port's motion 4, still where placed) while getting up; the race's state before GO (the port's 0; only 4 is
-read); the "RaceStarted2" camera script (the app's camera).
+read). The "RaceStarted2" camera script is no stand-in: `CamScript_Start` is called with 0 (0x105c14) and starts
+nothing (row E11n).
 
 Fix (2026-11-30, reported in the app): on Untracked the sitting rider faced the plane's back and rode off into it. The
 port's placement drops the rider 1.0146 m (`Rider::place`), and on the plane's slope that landing came down past 90°
