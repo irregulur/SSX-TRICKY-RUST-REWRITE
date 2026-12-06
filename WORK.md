@@ -105,7 +105,7 @@ matches the original.
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
 | X6f | `worldsound.rs`'s script sounds (SoundPlay, op 8, `Sfx_ScriptSoundPlay` 0x2165c8: the fireworks) from the disc: the course's scripts' op-8 programs on the course `BANK`, as the disc path of X6d takes emitters and knocks (`WorldSounds::load_level_disc`) | any | | | Gap of X6d |
 | X6g | `sound.rs`'s last by-ear shots (`glass`, `levelup`, `go`, the ride/air/grind/slide/crowd loops used without the board sounds): find the game's calls for them (the prop shatter, the boost tier change) and play those programs | any | X6e | | Gap of X6e |
-| X7 | The app's test `spray::tests::board_effects_step_and_draw_through_vu1_program6_and_rand_fx` (`tricky-rs/src/spray.rs` ~1011) fails about one run in six: it compares the global `Rand_Fx` stream across two runs while other tests in the same process draw from it in parallel; give it its own stream or a lock | any | | | Found 2026-12-01 (irregulur/lynx, G11g) |
+| X7 | The app's test `spray::tests::board_effects_step_and_draw_through_vu1_program6_and_rand_fx` (`tricky-rs/src/spray.rs` ~1011) fails about one run in six: it compares the global `Rand_Fx` stream across two runs while other tests in the same process draw from it in parallel; give it its own stream or a lock | any | | irregulur/lynx (2026-12-06) | Found 2026-12-01 (irregulur/lynx, G11g) |
 
 ## P5 Later
 
