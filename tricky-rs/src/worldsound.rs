@@ -46,10 +46,20 @@ pub struct WorldSounds {
     /// wavs decoded from the disc, by the name the export gives them (row X6d)
     bytes: HashMap<String, Vec<u8>>,
     disc: Option<DiscWorld>,
+    /// The course's `BANK` (BANKS.INF slot 2) programs and its instances' positions (+0x30), when the course came
+    /// from the disc (rows X6d, X6f).
+    course_bank: std::collections::BTreeMap<usize, ProgWavs>,
+    inst_pos: Vec<Vec3>,
+    /// instance -> its last script sound, while it plays (`Sfx_ScriptSoundPlay`'s "already queued")
+    script_playing: HashMap<usize, Entity>,
 }
 
 #[derive(Component)]
 pub struct WorldLoop;
+
+/// A script's op-8 sound while it plays (row X6f).
+#[derive(Component)]
+pub struct ScriptShot;
 
 fn g2b(v: Vec3) -> Vec3 { Vec3::new(v.x, v.z, -v.y) * 0.01 }
 
@@ -77,7 +87,10 @@ fn knock_level(cms: f32) -> f32 {
 }
 
 /// The one-shots' loss with distance from the listener (metres).
-fn falloff(d: f32) -> f32 { let k = ((30.0 - (d - 0.5).max(0.0)) / 30.0).max(0.0); k * k }
+fn falloff(d: f32) -> f32 { falloff_over(d, 30.0) }
+
+/// The same, silent at `far` metres.
+fn falloff_over(d: f32, far: f32) -> f32 { let k = ((far - (d - 0.5).max(0.0)) / far).max(0.0); k * k }
 
 impl WorldSounds {
     fn get(&mut self, assets: &mut Assets<AudioSource>, name: &str) -> Option<Handle<AudioSource>> {
@@ -155,6 +168,9 @@ impl WorldSounds {
         self.collision.clear();
         self.script.clear();
         self.cool.clear();
+        self.course_bank.clear();
+        self.inst_pos.clear();
+        self.script_playing.clear();
         let Ok(text) = std::fs::read_to_string(dir.join("audio").join("levelaudio.json")) else {
             if self.disc.is_some() { self.load_level_disc(dir); }
             return;
@@ -349,12 +365,28 @@ impl WorldSounds {
         self.on = true;
     }
 
+    /// The course `BANK`'s (BANKS.INF slot 2) program `p`: its premix or its first layer.
+    fn bank_wav(&self, p: usize) -> Option<String> {
+        self.course_bank.get(&p).map(|w| w.mix_file.clone().unwrap_or(w.file.clone()))
+    }
+
+    /// The sample a world sound id plays from the disc (`SoundId_ToBankProgram` 0x22d8a8): an ambient id the swap
+    /// bank's, otherwise the course `BANK`'s program (its premix or its first layer).
+    fn disc_wav(&self, id: u32) -> Option<String> {
+        match tricky_game::worldemitter::sound_id_to_bank_program(id) {
+            (6, _) => self.disc.as_ref()?.swap.get(&id).cloned(),
+            (2, Some(p)) => self.bank_wav(p as usize),
+            _ => None,
+        }
+    }
+
     /// Row X6d: a course's placed sounds from the disc. Its `.adl` zones bound to its `.pbd` instances
     /// (`AudioTGroups_Bind` 0x22a5f0 by `pbd.hash.lists[1]`): each zone's word 0 is the sound the instance makes
     /// when hit (`Sfx_InstanceCollision` 0x216c50 reads `*(inst+0xf4)` word 0), each shape an emitter (word 0 its
     /// form, 1 the sound id, 2..4 its offset from the instance, then for a sphere 5 the radius and 6 the curve).
     /// A "bank" id plays the course's `BANK` (BANKS.INF, slot 2) program: its premix or its first layer.
-    /// Gap (row X6f): the level scripts' SoundPlay (op 8, the fireworks) are not taken from the disc yet.
+    /// The scripts' SoundPlay (op 8) play the course `BANK`'s program ([`WorldSounds::bank_wav`]) at
+    /// [`WorldSounds::inst_pos`] (row X6f).
     fn load_level_disc(&mut self, dir: &std::path::Path) {
         let Some(path) = self.disc.as_ref().map(|d| d.path.clone()) else { return };
         let track = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -374,14 +406,8 @@ impl WorldSounds {
             files.load(&format!("|data/models/{big}.pbd")).ok().flatten().and_then(|b| tricky_data::pbd::Pbd::parse(&b)),
             files.load(&format!("|data/models/{big}.adl")).ok().flatten().and_then(|b| tricky_data::adl::Adl::parse(&b)),
         ) else { return };
-        let swap = self.disc.as_ref().map(|d| d.swap.clone()).unwrap_or_default();
-        let wav_of = |id: u32| -> Option<String> {
-            match tricky_game::worldemitter::sound_id_to_bank_program(id) {
-                (6, _) => swap.get(&id).cloned(),
-                (2, Some(p)) => course_bank.get(&(p as usize)).map(|w| w.mix_file.clone().unwrap_or(w.file.clone())),
-                _ => None,
-            }
-        };
+        self.course_bank = course_bank;
+        self.inst_pos = pbd.instances.iter().map(|iw| g2b(Vec3::new(f32::from_bits(iw[12]), f32::from_bits(iw[13]), f32::from_bits(iw[14])))).collect();
         let Some(ht) = &pbd.hash else { return };
         let by_hash: HashMap<u32, u32> = ht.lists[1].iter().copied().collect();
         for &(hash, zone_off) in &adl.entries {
@@ -389,7 +415,7 @@ impl WorldSounds {
             let Some(iw) = pbd.instances.get(inst as usize) else { continue };
             let at = Vec3::new(f32::from_bits(iw[12]), f32::from_bits(iw[13]), f32::from_bits(iw[14]));
             if zone.word0 != 0 && !matches!(zone.word0, 0x10 | 0x1c | 0x39) {
-                if let Some(w) = wav_of(zone.word0) { self.collision.insert(inst as usize, w); }
+                if let Some(w) = self.disc_wav(zone.word0) { self.collision.insert(inst as usize, w); }
             }
             for sh in &zone.shapes {
                 let f = |k: usize| sh.words.get(k).copied().map(f32::from_bits).unwrap_or(0.0);
@@ -397,7 +423,7 @@ impl WorldSounds {
                 // only the sphere records play here (the rest are not on the courses that ship)
                 if sh.kind != 0 { continue; }
                 let Some((kind, looped)) = self.kinds.get(&id).cloned() else { continue };
-                let wav = wav_of(id);
+                let wav = self.disc_wav(id);
                 if wav.is_none() && kind != "speech" { continue; }
                 self.emitters.push(Emitter {
                     pos: g2b(at + Vec3::new(f(2), f(3), f(4))), radius: f(5) * 0.01, curve: f(6) as u8, id, wav, looped, swap: kind == "swap",
@@ -413,7 +439,7 @@ impl WorldSounds {
 #[allow(clippy::too_many_arguments)]
 pub fn world_sound(
     time: Res<Time>, level: Res<LevelRes>, world: Res<World>, game: Res<ui::Game>, mode: Res<Mode>, sounds: Res<crate::sound::Sounds>,
-    race: Res<RaceRes>, mut ws: ResMut<WorldSounds>, mut rider: ResMut<RiderRes>, mut props: ResMut<Props>, mut parts: ResMut<crate::particles::Particles>,
+    race: Res<RaceRes>, mut ws: ResMut<WorldSounds>, mut rider: ResMut<RiderRes>, mut props: ResMut<Props>, (mut parts, mut wa, shots_q): (ResMut<crate::particles::Particles>, ResMut<crate::worldanim::WorldAnim>, Query<(), With<ScriptShot>>),
     mut assets: ResMut<Assets<AudioSource>>, mut commands: Commands, cam: Query<&GlobalTransform, With<Camera3d>>,
     mut sinks: Query<&mut AudioSink, With<WorldLoop>>,
 ) {
@@ -457,7 +483,26 @@ pub fn world_sound(
         near.sort_by(|a, b| a.0.total_cmp(&b.0));
         for (d, w) in near.into_iter().take(4) { shots.push((w, falloff(d))); }
     }
+    // The scripts' op 8 on a disc course (`Sfx_ScriptSoundPlay` 0x2165c8): the course `BANK`'s program (the queue's
+    // kind 2 is the bank slot, its id the program) at the object's place (+0x30), cut off past 31 m (the pending
+    // volume 31, -1), unless the object's last one is still queued.
+    // STANDIN: our fall-off to 31 m, for `BankMonitor_AddInstance`'s; the special play of program 0x7a in game
+    // mode 4 is not ported (row X6h).
+    let mut script_shots: Vec<(usize, String, f32)> = Vec::new();
+    for (o, prog) in std::mem::take(&mut wa.sounds) {
+        if ws.script_playing.get(&o).is_some_and(|e| shots_q.contains(*e)) { continue; }
+        let (Some(w), Some(&p)) = (ws.bank_wav(prog as usize), ws.inst_pos.get(o)) else { continue };
+        script_shots.push((o, w, falloff_over(p.distance(ear), 31.0)));
+    }
     if fx > 0.0 {
+        for (o, w, vol) in script_shots {
+            if vol <= 0.01 { continue; }
+            let (speed, lvl) = ws.tune(&w);
+            if let Some(h) = ws.get(&mut assets, &w) {
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl * 0.9), speed, ..default() }, ScriptShot)).id();
+                ws.script_playing.insert(o, e);
+            }
+        }
         for (w, vol) in shots {
             if vol <= 0.01 { continue; }
             let (speed, lvl) = ws.tune(&w);

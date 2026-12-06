@@ -61,7 +61,16 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
 - A world sound id picks the bank (`SoundId_ToBankProgram` 0x22d8a8): 0x4f-0x60, 0x67-0x93, 0x9f-0xb2, 0xb7-0xb9 a swap bank (program 0, loaded into slot 6; only one swap bank at a time); 0x61-0x63 crowd programs 0-2; 0x66 a random chant (C_*.bnk); the rest a program of the course bank from a table.
 - Ambient emitters (`WorldEmitter_GatherForListener` 0x22b370, `WorldEmitter_Update` 0x22bf60): each instance with IncludeSound has ExternalSounds records; type 0 is a sphere at Location + (U2,U3,U4), radius U5, volume curve U6 of x = d/radius: 0 `1-x^2`, 1 `1-x/(1.5-0.5x)`, 2 `1-x`, 3 `(1-x)/(1+0.5x)`, 4 `(1-x)^2`, 5 flat to 0.7 then linear. No other distance loss; dropped emitters fade in 0.25 s; at most 40.
 - Knocks (`Sfx_InstanceCollision` 0x216c50): the instance's CollisonSound id; volume by rider speed (cm/s) 200 -> 33, 400 -> 70, 550 -> 100, 800 -> 127, times ((30 - max(d - 0.5, 0)) / 30)^2 with d metres from the camera.
-- Script SoundPlay (op 8, `Sfx_ScriptSoundPlay` 0x2165c8): a program of the course bank played once at the target instance, same 30 m falloff (the fireworks: program 82).
+- Script SoundPlay (op 8, `Sfx_ScriptSoundPlay` 0x2165c8): a program of the course bank played once at the target instance (the fireworks: program 82).
+  Row X6f (irregulur/lynx, 2026-12-06), proven: op 8's p2 goes straight to the queue as its id with kind 2 (the queue's
+  +0xa40 is the bank slot, BANKS.INF slot 2 the course `BANK`), so it is a program number, not a world sound id
+  (no `SoundId_ToBankProgram`); the place is the object's +0x30; `SndSys_SetPendingVolume`(31, -1) gives cull and
+  fall-off distance 31 m; nothing is queued while the object's sound still is (0x2154e0); game mode 4 with 0x7a takes
+  the audio system's special play instead. Port, with `TRICKY_DISC`: `CellHost`'s `ScriptEvent::ScriptSound` →
+  `WorldAnim::sounds` → `world_sound` plays `WorldSounds::bank_wav(program)` at `inst_pos[object]` (the course `.pbd`'s
+  instance +0x30), one at a time per object (`ScriptShot`). Garibaldi's start (instances 768..815) asks program 82
+  (garibaldi1_82). STANDIN: the fall-off curve (ours, to 31 m) for `BankMonitor_AddInstance`'s; the mode-4 special
+  play is not ported (row X6h).
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

@@ -63,6 +63,9 @@ struct Thread { src: Src, pc: usize, inst: Option<usize>, wait: f32 }
 
 #[derive(Resource, Default)]
 pub struct WorldAnim {
+    /// The scripts' op 8 (`Sfx_ScriptSoundPlay` 0x2165c8) in the order they ran: (instance, the course
+    /// `BANK`'s program), for `worldsound::world_sound` (row X6f).
+    pub sounds: Vec<(usize, u32)>,
     mats: Vec<WaMat>, keys: HashMap<(usize, usize, usize, bool), usize>,
     scroll_models: HashSet<usize>,
     flips: HashMap<usize, Flip>, scrolls: HashMap<usize, Scroll>, flags: Vec<FlagRt>,
@@ -415,7 +418,13 @@ impl WorldAnim {
                 ScriptEvent::KillVisual(o) => {
                     self.kill_instance(o);
                 }
-                ScriptEvent::ScriptSound { .. } | ScriptEvent::Teleport { .. } => {}
+                ScriptEvent::ScriptSound { object, sound } => {
+                    self.sounds.push((object, sound));
+                    if self.sounds.len() > 64 {
+                        self.sounds.remove(0);
+                    }
+                }
+                ScriptEvent::Teleport { .. } => {}
             }
         }
     }
