@@ -13,7 +13,7 @@ address,size,name,system,status
 0x102dc0,40,SpinControl_SaveSnapshot,boarder,checked
 0x102de8,20,SpinControl_LoadSnapshot,boarder,checked
 0x102e80,208,Quat_Multiply,common,checked
-0x102f50,44,Vec4_Scale,common,ported
+0x102f50,44,Vec4_Scale,common,checked
 0x102f80,44,Vec3_Scale,common,checked
 0x102fb0,24,CruiseControl_Enter,boarder,ported
 0x102fc8,1012,CruiseControl_Update,boarder,checked
@@ -109,7 +109,7 @@ address,size,name,system,status
 0x10b0d0,3984,RailSlideMotion_Update,boarder,checked
 0x10c060,40,RailSlideMotion_SaveSnapshot,boarder,checked
 0x10c088,20,RailSlideMotion_LoadSnapshot,boarder,checked
-0x10c120,24,Vec4_Set,common,ported
+0x10c120,24,Vec4_Set,common,checked
 0x10c138,44,Vec4_ScaleCopy14,common,checked
 0x10c198,340,WipeoutMotion_Enter,wipeout,checked
 0x10c2f0,5004,WipeoutMotion_Update,wipeout,checked
@@ -549,8 +549,8 @@ address,size,name,system,status
 0x136f88,100,BoarderRender_DestructEffects,render,checked
 0x137040,84,cBoarderRender::__tf,runtime,host
 0x1370d8,44,Vec4_ScaleCopy15,common,checked
-0x137108,56,Vec3_Div,common,ported
-0x137140,48,Vec3_Dot,common,ported
+0x137108,56,Vec3_Div,common,checked
+0x137140,48,Vec3_Dot,common,checked
 0x1371e0,280,AIComputer_DirNoseComponent,ai,checked
 0x1372f8,720,AIComputer_SteerTowards,ai,checked
 0x1375c8,656,AIComputer_RideLine,ai,checked
@@ -1014,7 +1014,7 @@ address,size,name,system,status
 0x14f510,64,cAIStateHandler::__tf,runtime,host
 0x14f550,28,PadCfg_Destruct,input,checked
 0x14f5b0,64,cLessonManState::__tf,runtime,host
-0x14f5f0,20,Vec4_Set,common,ported
+0x14f5f0,20,Vec4_Set,common,checked
 0x14f608,188,ContactPool_Init,world,checked
 0x14f6c8,88,ContactPool_Destruct,world,checked
 0x14f720,28,ContactPool_Alloc,world,checked
@@ -1473,7 +1473,7 @@ address,size,name,system,status
 0x1703a0,20,CamView_SetTarget,camera,checked
 0x1703b8,8,CamView_Update,camera,checked
 0x1703c0,124,StaticInit_Camera,camera,checked
-0x170440,44,Vec4_Scale,common,ported
+0x170440,44,Vec4_Scale,common,checked
 0x170470,60,CamPath::CamPath,camera,checked
 0x1704b0,96,Math_Hermite,common,checked
 0x170510,252,CamPath_EvalStart,camera,checked
@@ -1553,7 +1553,7 @@ address,size,name,system,status
 0x177f00,80,CamScene::__tf,runtime,host
 0x177f58,80,CamPath::__tf,runtime,host
 0x178038,64,cOfflineObject::__tf,runtime,host
-0x178078,64,Mat4_TransformVec4,common,ported
+0x178078,64,Mat4_TransformVec4,common,checked
 0x1780b8,44,Vec4_ScaleCopy21,common,checked
 0x1781c0,124,cCamControl::cCamControl,boarder,ported
 0x178240,100,cCamControl::~cCamControl,boarder,checked
@@ -1686,8 +1686,8 @@ address,size,name,system,status
 0x17cd30,60,WStr_CopyN,common,checked
 0x17cdb8,68,WStr_ToAsciiN,common,checked
 0x17ce00,52,WStr_Append,common,checked
-0x17ce38,52,WStr_Format,common,ported
-0x17ce70,168,WStr_FormatAscii,common,ported
+0x17ce38,52,WStr_Format,common,checked
+0x17ce70,168,WStr_FormatAscii,common,checked
 0x17cf50,68,cBxObjNode::cBxObjNode,world,checked
 0x17cf98,68,cBxObjNode::cBxObjNode,world,checked
 0x17cfe0,100,cBxObjNode::~cBxObjNode,world,checked
@@ -1798,7 +1798,7 @@ address,size,name,system,status
 0x181eb0,36,cGameModule::~cGameModule,game,checked
 0x181ed8,64,cGameModule::__tf,runtime,host
 0x181ff0,80,cGameState::__tf,runtime,host
-0x182040,28,Color_SetRGB,common,ported
+0x182040,28,Color_SetRGB,common,checked
 0x182060,8,cLoadModule::vf4_182060,game,checked
 0x182068,8,cGameModule::vf4_182068,game,checked
 0x182070,64,cReplayRecordHeader::__tf,runtime,host
@@ -3461,7 +3461,7 @@ address,size,name,system,status
 0x209a98,8,AsyncSys_CancelAll,audio,checked
 0x209aa0,8,AsyncSys_PopNext,audio,checked
 0x209af0,80,cAsyncSys::__tf,runtime,host
-0x209b40,88,RingQueue_Destroy,common,ported
+0x209b40,88,RingQueue_Destroy,common,checked
 0x209c18,48,BankSlot_Init,audio,checked
 0x209c48,92,BankSlot_Destroy,audio,checked
 0x209ca8,80,BankInstance_UnloadChain,audio,checked
@@ -3726,7 +3726,7 @@ address,size,name,system,status
 0x21eca8,52,CrowdSoundList_Construct,audio,checked
 0x21ece0,76,CrowdSoundList_Destruct,audio,checked
 0x21ed30,100,CrowdSoundList_Add,audio,checked
-0x21ed98,84,List_PickRandom,common,ported
+0x21ed98,84,List_PickRandom,common,checked
 0x21edf0,124,PtrArray_FreeAll,common,checked
 0x21ee70,232,CrowdBox_Init,world,ported
 0x21ef58,88,CrowdBox_Destruct,world,checked
@@ -4414,7 +4414,7 @@ address,size,name,system,status
 0x2408c8,204,Dma_SendGifChain,render,checked
 0x240a98,480,CourseDma_PatchContext,race,checked
 0x240c78,516,CourseDma_RebuildChain,race,checked
-0x240e80,88,Name_ElfHash,common,ported
+0x240e80,88,Name_ElfHash,common,checked
 0x240ed8,32,Name_Hash,common,checked
 0x240ef8,3256,Huff_DecodeBlock,replay,checked
 0x241bb8,308,Huff_CreateHeader,replay,checked
@@ -4539,7 +4539,7 @@ address,size,name,system,status
 0x250298,80,cFlakeSpinnerLoad::__tf,runtime,host
 0x250328,64,cLoadModule::__tf,runtime,host
 0x250428,200,Mat4_FromPosQuat,common,checked
-0x2504f0,564,Mat4_ToPosQuat,common,ported
+0x2504f0,564,Mat4_ToPosQuat,common,checked
 0x250728,400,Quat_RotateByVecToVec,common,checked
 0x2508b8,400,Quat_RotateVecToVec,common,checked
 0x250a48,452,Quat_Slerp,common,checked
@@ -4661,7 +4661,7 @@ address,size,name,system,status
 0x2575b0,8,SurfaceTable_Destruct,boarder,ported
 0x2575b8,116,App_SendVu0InitChain,game,ported
 0x257630,116,Game_SendVu0InitChain,game,ported
-0x2576a8,96,Vu0_RunPatchProgram,common,ported
+0x2576a8,96,Vu0_RunPatchProgram,common,checked
 0x257708,120,Vu0_CopyOutData,common,checked
 0x257780,12,Vu0_GetVi1,common,checked
 0x257810,176,cWorldBoarder::cWorldBoarder,world,checked

@@ -47,3 +47,21 @@ source and destination are the same (then `v0` is left as it was); `Rand_Init` c
   from VU0 data memory `0x11004200` into `$a1`.
 - `Vu0_GetVi1` 0x257780 (`tricky_game::terrain::vu0_get_vi1`, 2,005 cases): `cfc2 $v0, vi1` (returns VU0 integer
   register `vi1`, zero-extended to `u32`).
+
+## `common` X3q final check batch (`0x102f50..0x2576a8`, 15 functions, `common_x3q_check.rs`, checked: `tests/common_x3q_tail.rs`)
+
+Proven (`SLUS_203.26` R5900 disassembly + runner):
+
+- **Vectors, matrices & colour (`Vec4_Scale` `0x102f50`/`0x170440`, `Vec4_Set` `0x10c120`/`0x14f5f0`, `Vec3_Div`
+  `0x137108`, `Vec3_Dot` `0x137140`, `Mat4_TransformVec4` `0x178078`, `Color_SetRGB` `0x182040`,
+  `Mat4_ToPosQuat` `0x2504f0`)**: `Vec4_Scale` multiplies all 4 lanes via VU0 `vmulx.xyzw`; `Vec3_Div` multiplies
+  by `1.0 / denom`; `Color_SetRGB` writes `[1.0, r, g, b]`; `Mat4_ToPosQuat` copies row 3 (`+0x30..+0x3c`) to
+  `dst+0..+0xc` and extracts `[w, x, y, z]` into `dst+0x10..+0x1c` via trace `> 0` or max-diagonal branch.
+- **Formatting, containers, hashing & VU0 dispatch (`WStr_Format` `0x17ce38`, `WStr_FormatAscii` `0x17ce70`,
+  `RingQueue_Destroy` `0x209b40`, `List_PickRandom` `0x21ed98`, `Name_ElfHash` `0x240e80`, `Vu0_RunPatchProgram`
+  `0x2576a8`)**: `WStr_FormatAscii` widens each ASCII byte via sign-extension (`i8 as i16 as u16`) before calling
+  `0x2c48e8`. `Name_ElfHash` uses `h = (h << 4) + (ch as i8 as i32 as u32)` with top-nibble fold `top >> 23`
+  (note: shift 23, not 24). `Vu0_RunPatchProgram` loads `vf1..=vf16` from `a1 + 0x00..0xf0`, sets `CMSAR0 = 0`,
+  and executes `vcallmsr vi27`.
+- Checked bit-for-bit across all 15 functions in `tests/common_x3q_tail.rs`, bringing **`common` to 100% `checked`**
+  (`135` checked, `0` ported, `0` not started; total `ported` 417 -> **402**, total `checked` 5,813 -> **5,828**).
