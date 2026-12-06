@@ -219,7 +219,7 @@ address,size,name,system,status
 0x115a30,76,Race_ClearAiTargets,race,ported
 0x115a80,616,Race_UpdatePairDistances,race,checked
 0x115db8,8,thunk_FUN_00115df0,runtime,ported
-0x115dc0,40,Game_ResetWorld,game,ported
+0x115dc0,40,Game_ResetWorld,game,checked
 0x115de8,8,thunk_FUN_00115df0,runtime,ported
 0x115df0,56,AIWorld_ClearSlots,ai,checked
 0x115e28,444,cAIWorld::vf1_115e28,ai,checked
@@ -1760,7 +1760,7 @@ address,size,name,system,status
 0x17f390,3232,Game_UpdateCameras,camera,checked
 0x180030,644,Game_CreateCameras,camera,checked
 0x1802b8,148,Game_DeleteCameras,camera,checked
-0x180350,452,Game_LayoutViewports,game,ported
+0x180350,452,Game_LayoutViewports,game,checked
 0x180518,584,Game_AssignCameraRiders,camera,checked
 0x180760,232,Game_GetLeadingPlayer,game,checked
 0x180848,456,Game_MoveLeaderToSlot0,game,checked
@@ -1803,7 +1803,7 @@ address,size,name,system,status
 0x182068,8,cGameModule::vf4_182068,game,checked
 0x182070,64,cReplayRecordHeader::__tf,runtime,host
 0x1820b0,188,Game_Main,game,checked
-0x182170,680,App_VSyncIntcHandler,game,ported
+0x182170,680,App_VSyncIntcHandler,game,checked
 0x182418,20,cPS2ExecutionMan::~cPS2ExecutionMan,render,checked
 0x182430,324,cPS2ExecutionMan::vf1_182430,render,checked
 0x182578,88,cPS2ExecutionMan::vf2_182578,render,checked
@@ -2718,7 +2718,7 @@ address,size,name,system,status
 0x1c71b0,92,tPS2DrawState::vf0_1c71b0,render,checked
 0x1c7210,64,tPS2DrawState::__tf,runtime,host
 0x1c7290,88,Game_DrawLists,game,checked
-0x1c72e8,1320,Game_DrawFrame,game,ported
+0x1c72e8,1320,Game_DrawFrame,game,checked
 0x1c7810,220,cTerrainObjNode::Draw,world,checked
 0x1c78f0,12,cModelsObjNode::Draw,world,checked
 0x1c7900,204,cSkyBoxObjNode::cSkyBoxObjNode,world,checked
@@ -2767,7 +2767,7 @@ address,size,name,system,status
 0x1cadb8,80,cFogObjMan::__tf,runtime,host
 0x1cae08,64,cFogVolume::__tf,runtime,host
 0x1cae48,44,Vec4_ScaleCopy23,common,checked
-0x1caef8,212,EffectsLoader_LoadTextures,game,ported
+0x1caef8,212,EffectsLoader_LoadTextures,game,checked
 0x1cb078,92,AnimFrame_Init,animation,checked
 0x1cb0d8,116,AnimFrame_SetKey,animation,checked
 0x1cb150,68,AnimFrame_Clear,animation,checked
@@ -3259,15 +3259,15 @@ address,size,name,system,status
 0x1f0e80,200,ScreenAnim_Step,game,checked
 0x1f0f48,372,ScreenAnimTrack_Eval,frontend,checked
 0x1f10c0,100,ScreenAnim_Init,game,checked
-0x1f1128,148,ScreenAnim_Delete,game,ported
-0x1f11c0,148,LoadScreen_AddStatBar,game,ported
+0x1f1128,148,ScreenAnim_Delete,game,checked
+0x1f11c0,148,LoadScreen_AddStatBar,game,checked
 0x1f1258,120,ScreenAnim_Reset,game,checked
 0x1f12d0,372,ScreenAnim_Update,game,checked
 0x1f1448,60,ScreenAnim_GetValue,game,checked
 0x1f1488,84,ScreenAnim_Eval,game,checked
 0x1f1580,11964,SpriteSet_InitFrontEndRects,hud,ported
 0x1f4440,15076,SpriteSet_InitHudGameRects,hud,checked
-0x1f7f28,3436,LoadScreen_InitSpriteTable,game,ported
+0x1f7f28,3436,LoadScreen_InitSpriteTable,game,checked
 0x1f8c98,1000,HUD_LoadIconShapes,hud,checked
 0x1f9080,836,SpriteSet_BindHudGameTex,hud,checked
 0x1f93c8,392,HUD_LoadLoadingIcons,hud,checked
@@ -4659,8 +4659,8 @@ address,size,name,system,status
 0x256138,80,cCourseResolve_PS2::__tf,runtime,host
 0x256188,5156,SurfaceTable_Init,boarder,checked
 0x2575b0,8,SurfaceTable_Destruct,boarder,ported
-0x2575b8,116,App_SendVu0InitChain,game,ported
-0x257630,116,Game_SendVu0InitChain,game,ported
+0x2575b8,116,App_SendVu0InitChain,game,checked
+0x257630,116,Game_SendVu0InitChain,game,checked
 0x2576a8,96,Vu0_RunPatchProgram,common,checked
 0x257708,120,Vu0_CopyOutData,common,checked
 0x257780,12,Vu0_GetVi1,common,checked
@@ -4676,8 +4676,8 @@ address,size,name,system,status
 0x257ca0,96,cWorldBoarder::vf10_257ca0,world,checked
 0x257d00,80,cWorldBoarder::__tf,runtime,host
 0x257d50,44,Vec4_ScaleCopy9,common,checked
-0x257dc0,4712,Game_InitVenueTable,game,ported
-0x259028,8,Game_EmptyHook,game,ported
+0x257dc0,4712,Game_InitVenueTable,game,checked
+0x259028,8,Game_EmptyHook,game,checked
 0x259030,768,World_ProbeGround,world,checked
 0x259330,3320,Rail_ClosestPoint,boarder,checked
 0x25a028,312,Lights_InsertStrongest,render,checked
