@@ -2968,6 +2968,32 @@ impl Rider {
         let f = self.board_frame();
         [f[1], f[2], f[0], f[3]]
     }
+
+    /// Post-pivot board frame position `rider+0x4ad0` (`Boarder_UpdatePose` 0x129628 -> `pose::frame_where`: the
+    /// pivot/hip bone in world game cm, which stays stationary at the center of spin/flip rotations instead of
+    /// orbiting with the feet).
+    pub fn pivot_frame_pos(&self) -> [f32; 3] {
+        if let Some(snap) = self.anim.as_ref().and_then(|a| a.pose_snapshot()) {
+            let p = snap.board_frame[3];
+            return [p[0], p[1], p[2]];
+        }
+        let f0 = self.board_frame();
+        let pivot = [0.0, 0.0, 91.7 * self.stats.scale];
+        let motion = if self.crashed > 0.0 { 5 } else if self.rail.is_some() { 3 } else if self.grounded { 2 } else { 1 };
+        let p = crate::pose::frame_where(f0, pivot, false, motion, self.up, self.body_off, self.stats.scale);
+        [p[0], p[1], p[2]]
+    }
+
+    /// Body skin root position `rider+0x4498` (pelvis/hip bone world translation in game cm, used by
+    /// `CamCamera_EvalLookAt` 0x1722e8 for `w34 == -1`).
+    pub fn body_root_pos(&self) -> [f32; 3] {
+        if let Some(snap) = self.anim.as_ref().and_then(|a| a.pose_snapshot()) {
+            if let Some(root) = snap.body_world_mats.first() {
+                return [root[3][0], root[3][1], root[3][2]];
+            }
+        }
+        self.pivot_frame_pos()
+    }
     /// `Rail_TryCapture` 0x125cb8 / `Landing_CheckAngles` 0x12ba78 clip gate (rows E8n, E8s, E8t):
     /// refuses capture/landing while layer-0 clip is type `0xe..=0x10` (grab, tweak, uber) without flag 4
     /// (`AnimCtl_TestClipFlag` 0x15ffb8 / `AnimClip_Advance` 0x15a030).

@@ -728,33 +728,35 @@ fn rider_orient(r: &Rider) -> orient::Orient {
 
 fn track_rider_of(r: &Rider) -> TrackRider {
     let o = rider_orient(r);
-    let bf = r.board_frame();
     TrackRider {
         w424: r.motion as i32,
         w428: r.ctl as i32,
         v150: ground_tick::game_dir(r.vel * 100.0),
         v180: o.fwd,
         f1b0: o.yaw,
-        v4ad0: [bf[3][0], bf[3][1], bf[3][2]],
+        // `rider+0x4ad0` is `Boarder_UpdatePose`'s post-pivot frame position (hips), NOT pre-pivot `f0[3]` (feet).
+        v4ad0: r.pivot_frame_pos(),
     }
 }
 
 fn target_rider_of(r: &Rider) -> TargetRider {
     let bb = r.board_bone_frame();
     let bone = [bb[3][0], bb[3][1], bb[3][2]];
+    let body = r.body_root_pos();
     let v2d0 = if r.rail_grid { [r.rail_hit[0], r.rail_hit[1], r.rail_hit[2]] } else { bone };
     TargetRider {
         f130: if r.speed_timer > 0.0 { 1.0 } else { r.boost_lvl },
         flag40: r.data.goofy,
         v2d0,
         v4a90: bone,
-        t4498: bone,
+        t4498: body,
     }
 }
 
 fn look_rider_of(r: &Rider) -> LookRider {
     let bb = r.board_bone_frame();
     let bone = [bb[3][0], bb[3][1], bb[3][2]];
+    let body = r.body_root_pos();
     let v2d0 = if r.rail_grid { [r.rail_hit[0], r.rail_hit[1], r.rail_hit[2]] } else { bone };
     let n = ground_tick::game_dir(r.normal);
     LookRider {
@@ -767,7 +769,7 @@ fn look_rider_of(r: &Rider) -> LookRider {
         v2d0,
         f464_60: r.stats.scale,
         v4a90: bone,
-        t4498: bone,
+        t4498: body,
     }
 }
 
@@ -1860,5 +1862,34 @@ mod tests {
         assert!(!cam.script_running() && !cam.script_active());
         let (p_chase, _) = cam.update(&world, &r, TICK);
         assert!(p_chase.distance(r.pos) < 15.0, "after stop_script, chase cam should return near rider: {p_chase:?}");
+    }
+
+    #[test]
+    fn exact_cam_does_not_orbit_during_frontflip_or_spin_flip() {
+        let world = CollisionWorld::default();
+        let mut r = Rider::new(Vec3::new(0.0, 5.0, 0.0), 0.0);
+        r.grounded = false;
+        r.motion = 1;
+        r.vel = Vec3::new(0.0, 0.0, -15.0);
+        let base_v4ad0 = track_rider_of(&r).v4ad0;
+        let base_t4498 = look_rider_of(&r).t4498;
+        let mut cam = ExactCam::default();
+        let (p0, _) = cam.update(&world, &r, TICK);
+
+        // Rotate through a full 360° flip + 360° spin while stationary in pos:
+        // `rider+0x4ad0` (hips) and `rider+0x4498` (body root) must remain stationary (< 1 mm), not orbit 1.83 m!
+        for k in 1..=16 {
+            let a = (k as f32) * std::f32::consts::TAU / 16.0;
+            r.flip = a;
+            r.spin = a;
+            let tr = track_rider_of(&r);
+            let lk = look_rider_of(&r);
+            for i in 0..3 {
+                assert!((tr.v4ad0[i] - base_v4ad0[i]).abs() < 1e-2, "v4ad0[{i}] drifted during flip: {} vs {}", tr.v4ad0[i], base_v4ad0[i]);
+                assert!((lk.t4498[i] - base_t4498[i]).abs() < 1e-2, "t4498[{i}] drifted during flip: {} vs {}", lk.t4498[i], base_t4498[i]);
+            }
+            let (p, _) = cam.update(&world, &r, TICK);
+            assert!(p.distance(p0) < 0.05, "camera orbited during flip at step {k}: p={p:?} vs p0={p0:?}");
+        }
     }
 }

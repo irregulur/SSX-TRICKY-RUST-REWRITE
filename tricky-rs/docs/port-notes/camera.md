@@ -354,3 +354,15 @@ call-outs through `FeEnv`, floats as bits):
 - **Verified**: `camera_host::tests` (5/5 passing with `TRICKY_DISC`, exercising `Cam_StageAreaToWorld`, Garibaldi's
   `RaceLoaded`, `STG_COM_1`, and `FL_WIN_1` scripts, and returning cleanly to chase cam) and `cargo check --bin
   tricky-rs`.
+
+## Fix: `ExactCam` orbiting during flips (row E11d1)
+
+- **Proven**: `Boarder_UpdatePose` `0x129628` moves `rider+0x4ad0` to the world pivot bone (`pose::frame_where(f0,
+  pivot)`, the hips) after posing the skeleton, while `rider+0x4498` is the body skin root (hips). `camera_host.rs`
+  previously passed pre-pivot `r.board_frame()[3]` (feet, orbiting a ~1.83 m diameter circle during flips) for
+  `v4ad0` and `r.board_bone_frame()[3]` (spinning board) for `t4498`, causing the chase camera to orbit with the
+  feet/board during flips.
+- Fixed via `Rider::pivot_frame_pos()` (`rider+0x4ad0` = `snap.board_frame[3]` / `pose::frame_where`) and
+  `Rider::body_root_pos()` (`rider+0x4498` = `snap.body_world_mats[0][3]`) in `rider.rs` and `camera_host.rs`.
+- **Verified**: `camera_host::tests::exact_cam_does_not_orbit_during_frontflip_or_spin_flip` (6/6 passing) and
+  `cargo check --bin tricky-rs`.
