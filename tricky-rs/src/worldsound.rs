@@ -50,6 +50,8 @@ pub struct WorldSounds {
     /// from the disc (rows X6d, X6f).
     course_bank: std::collections::BTreeMap<usize, ProgWavs>,
     inst_pos: Vec<Vec3>,
+    /// the course's number (`tricky_game::courses`), when it came from the disc
+    course_num: Option<u32>,
     /// instance -> its last script sound, while it plays (`Sfx_ScriptSoundPlay`'s "already queued")
     script_playing: HashMap<usize, Entity>,
 }
@@ -170,6 +172,7 @@ impl WorldSounds {
         self.cool.clear();
         self.course_bank.clear();
         self.inst_pos.clear();
+        self.course_num = None;
         self.script_playing.clear();
         let Ok(text) = std::fs::read_to_string(dir.join("audio").join("levelaudio.json")) else {
             if self.disc.is_some() { self.load_level_disc(dir); }
@@ -407,6 +410,7 @@ impl WorldSounds {
             files.load(&format!("|data/models/{big}.adl")).ok().flatten().and_then(|b| tricky_data::adl::Adl::parse(&b)),
         ) else { return };
         self.course_bank = course_bank;
+        self.course_num = tricky_game::courses::by_file(big).map(|c| c.number);
         self.inst_pos = pbd.instances.iter().map(|iw| g2b(Vec3::new(f32::from_bits(iw[12]), f32::from_bits(iw[13]), f32::from_bits(iw[14])))).collect();
         let Some(ht) = &pbd.hash else { return };
         let by_hash: HashMap<u32, u32> = ht.lists[1].iter().copied().collect();
@@ -486,21 +490,26 @@ pub fn world_sound(
     // The scripts' op 8 on a disc course (`Sfx_ScriptSoundPlay` 0x2165c8): the course `BANK`'s program (the queue's
     // kind 2 is the bank slot, its id the program) at the object's place (+0x30), cut off past 31 m (the pending
     // volume 31, -1), unless the object's last one is still queued.
-    // STANDIN: our fall-off to 31 m, for `BankMonitor_AddInstance`'s; the special play of program 0x7a in game
-    // mode 4 is not ported (row X6h).
-    let mut script_shots: Vec<(usize, String, f32)> = Vec::new();
+    // On course 4 (Merqury City, 0x32de88) program 0x7a is the special play instead: the audio system's +0x6c (2,
+    // 0x7a), as a front-end sound, from no place and at the program's own level, outside the queue (row X6h).
+    // STANDIN: our fall-off to 31 m, for `BankMonitor_AddInstance`'s (row X6h2).
+    let mut script_shots: Vec<(Option<usize>, String, f32)> = Vec::new();
     for (o, prog) in std::mem::take(&mut wa.sounds) {
         if ws.script_playing.get(&o).is_some_and(|e| shots_q.contains(*e)) { continue; }
+        if ws.course_num == Some(4) && prog == 0x7a {
+            if let Some(w) = ws.bank_wav(0x7a) { script_shots.push((None, w, 1.0)); }
+            continue;
+        }
         let (Some(w), Some(&p)) = (ws.bank_wav(prog as usize), ws.inst_pos.get(o)) else { continue };
-        script_shots.push((o, w, falloff_over(p.distance(ear), 31.0)));
+        script_shots.push((Some(o), w, 0.9 * falloff_over(p.distance(ear), 31.0)));
     }
     if fx > 0.0 {
         for (o, w, vol) in script_shots {
             if vol <= 0.01 { continue; }
             let (speed, lvl) = ws.tune(&w);
             if let Some(h) = ws.get(&mut assets, &w) {
-                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl * 0.9), speed, ..default() }, ScriptShot)).id();
-                ws.script_playing.insert(o, e);
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() }, ScriptShot)).id();
+                if let Some(o) = o { ws.script_playing.insert(o, e); }
             }
         }
         for (w, vol) in shots {

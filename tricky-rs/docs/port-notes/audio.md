@@ -65,12 +65,13 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   Row X6f (irregulur/lynx, 2026-12-06), proven: op 8's p2 goes straight to the queue as its id with kind 2 (the queue's
   +0xa40 is the bank slot, BANKS.INF slot 2 the course `BANK`), so it is a program number, not a world sound id
   (no `SoundId_ToBankProgram`); the place is the object's +0x30; `SndSys_SetPendingVolume`(31, -1) gives cull and
-  fall-off distance 31 m; nothing is queued while the object's sound still is (0x2154e0); game mode 4 with 0x7a takes
-  the audio system's special play instead. Port, with `TRICKY_DISC`: `CellHost`'s `ScriptEvent::ScriptSound` →
+  fall-off distance 31 m; nothing is queued while the object's sound still is (0x2154e0); on course 4 (Merqury City:
+  0x32de88 is the course, not the game mode, 0x32de8c) program 0x7a takes the audio system's special play instead
+  (row X6h: its vf +0x6c (2, 0x7a), the front-end play, from no place, then `SndSys_QueueSounds`; the app plays the
+  program at its own level, unplaced, and does not mark the object as sounding, as the queue is bypassed). Port, with `TRICKY_DISC`: `CellHost`'s `ScriptEvent::ScriptSound` →
   `WorldAnim::sounds` → `world_sound` plays `WorldSounds::bank_wav(program)` at `inst_pos[object]` (the course `.pbd`'s
   instance +0x30), one at a time per object (`ScriptShot`). Garibaldi's start (instances 768..815) asks program 82
-  (garibaldi1_82). STANDIN: the fall-off curve (ours, to 31 m) for `BankMonitor_AddInstance`'s; the mode-4 special
-  play is not ported (row X6h).
+  (garibaldi1_82). STANDIN: the fall-off curve (ours, to 31 m) for `BankMonitor_AddInstance`'s (row X6h2).
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

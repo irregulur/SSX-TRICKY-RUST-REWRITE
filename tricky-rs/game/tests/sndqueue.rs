@@ -1035,8 +1035,8 @@ fn script_sound_play_matches_the_original() {
         fill(&mut r, sys, &l, &mut g);
         r.mem.write_u32(sys + 4, vt);
         let w80 = r.mem.read_u32(sys + 0x80);
-        let mode = [4u32, 4, 4, 3, 0][g.next() as usize % 5];
-        r.mem.write_u32(0x32de88, mode);
+        let course = [4u32, 4, 4, 3, 0][g.next() as usize % 5];
+        r.mem.write_u32(0x32de88, course);
         let pos: [u32; 4] = std::array::from_fn(|_| g.next());
         for (k, w) in pos.iter().enumerate() {
             r.mem.write_u32(node + 0x30 + 4 * k as u32, *w);
@@ -1063,10 +1063,10 @@ fn script_sound_play_matches_the_original() {
         let local = *emit.borrow();
         let mut q = before.clone();
         or.borrow_mut().vals = vals;
-        script_sound_play(&mut q, w80, mode == 4, id, pos, local, &mut ScriptEnv(or.clone()));
+        script_sound_play(&mut q, w80, course == 4, id, pos, local, &mut ScriptEnv(or.clone()));
         let mine = std::mem::take(&mut or.borrow_mut().log);
-        assert_eq!(orig, mine, "case {case} mode {mode} id {id:#x}");
-        assert_eq!(after, q, "case {case} state mode {mode} id {id:#x}");
+        assert_eq!(orig, mine, "case {case} course {course} id {id:#x}");
+        assert_eq!(after, q, "case {case} state course {course} id {id:#x}");
     }
 }
 

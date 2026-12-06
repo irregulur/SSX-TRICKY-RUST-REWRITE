@@ -477,14 +477,14 @@ pub trait ScriptSoundEnv: QueueEnv {
 }
 
 /// `Sfx_ScriptSoundPlay` 0x2165c8: a trigger script plays sound `id` at a node's position `pos` (its +0x30..0x40): unless the
-/// node's sound is already queued, either (in game mode 4, for sound 0x7a) a special play, or a queue entry
+/// node's sound is already queued, either (on course 4, Merqury City: 0x32de88, for sound 0x7a) a special play, or a queue entry
 /// (kind 2, flag +0x38 = 1) whose emitter is a copy of the position on the caller's stack (`local`), with the
 /// pending volume set to 31, -1 and the listener of the nearer player; then the follow-up sounds are queued.
-pub fn script_sound_play(q: &mut Queue, word_80: u32, mode_is_4: bool, id: i64, pos: [u32; 4], local: u32, env: &mut dyn ScriptSoundEnv) {
+pub fn script_sound_play(q: &mut Queue, word_80: u32, course_is_4: bool, id: i64, pos: [u32; 4], local: u32, env: &mut dyn ScriptSoundEnv) {
     if env.is_queued() {
         return;
     }
-    if mode_is_4 && id == 0x7a {
+    if course_is_4 && id == 0x7a {
         let played = env.play_special();
         env.queue_sounds(played, word_80.wrapping_add(0x32));
         return;
