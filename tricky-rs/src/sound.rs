@@ -11,7 +11,7 @@ use std::collections::HashMap;
 // STANDIN: effect samples picked from the banks by ear (audio/<name>.wav, README "Sound and snow"), and when to play them, for the
 // game's own sound programs where boardsound.rs and worldsound.rs have none yet (countdown and menu_move play the
 // game's own programs instead when the board sounds are loaded: `game_sfx`)
-const SHOTS: [&str; 13] = ["land", "jump", "rail_on", "crash", "glass", "menu_move", "countdown", "pickup", "tricky", "go", "boost", "reset", "levelup"];
+const SHOTS: [&str; 11] = ["land", "jump", "rail_on", "crash", "glass", "menu_move", "countdown", "pickup", "tricky", "boost", "reset"];
 
 #[derive(Component, Clone, Copy, PartialEq)]
 pub enum Loop { Ride, Air, Grind, Slide, Crowd, Music(usize) }
@@ -107,8 +107,11 @@ pub fn course_songs(track: &str) -> &'static [&'static str] {
 
 /// The zbxsfx program the game plays for one of our moments (kind 0 through the sound system's vf at +0x6c,
 /// `cBXAudio::PlayFESound` 0x20eaf0): `Audio_PlayCountdownBeep` 0x216930 (0x4e, each half second of
-/// `cCountdownHandler::Update` 0x113600's count) and `Sfx_PlayMenuSelect` 0x2138f0 (0x70). The rest of `SHOTS` have
-/// no call found yet and stay on their stand-ins.
+/// `cCountdownHandler::Update` 0x113600's count, and each of a show-off's last ten seconds from `cHUDOverlay::Update`
+/// 0x1a1f18) and `Sfx_PlayMenuSelect` 0x2138f0 (0x70). GO (`Audio_OnRaceGo` 0x215288, the countdown's tail call) plays
+/// no effect of its own: the music and the announcer; nothing plays a sound when the boost meter passes a third (the
+/// thirds are read only by the speed caps, the HUD, the streaks and `Sfx_UpdateBoost`'s start sound), so neither has
+/// a shot (row X6g). The rest of `SHOTS` have no call found yet and stay on their stand-ins.
 pub fn game_sfx(name: &str) -> Option<u32> {
     match name {
         "countdown" => Some(0x4e),
@@ -118,12 +121,13 @@ pub fn game_sfx(name: &str) -> Option<u32> {
 }
 
 #[derive(Default)]
-pub struct Prev { on_snow: bool, air: f32, crashed: bool, rail: bool, uber: bool, gone: usize, cursor: usize, screen: Option<ui::Screen>, count: i32, master: bool, song: usize, boosting: bool, tier: u32, respawns: u32, pause: usize }
+pub struct Prev { on_snow: bool, air: f32, crashed: bool, rail: bool, uber: bool, gone: usize, cursor: usize, screen: Option<ui::Screen>, count: i32, master: bool, song: usize, boosting: bool, respawns: u32, pause: usize }
 
 pub fn sound(
     time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, rider: Res<RiderRes>, race: Res<RaceRes>, game: Res<ui::Game>, props: Res<Props>, mode: Res<Mode>,
     mut sounds: ResMut<Sounds>, mut sinks: Query<(&Loop, &mut AudioSink)>, mut commands: Commands, mut prev: Local<Prev>,
     (board, world, course, pf): (Res<crate::boardsound::BoardSounds>, Res<crate::worldsound::WorldSounds>, Res<crate::coursemusic::CourseMusic>, Res<crate::pathmusic::PathMusic>),
+    mut hud: ResMut<crate::gamehud::GameHud>,
 ) {
     // with the game's own board sounds the stand-ins for them stay quiet
     let original = board.on;
@@ -174,8 +178,8 @@ pub fn sound(
             commands.spawn((AudioPlayer::new(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), speed, ..default() }));
         }
     };
-    let tier = (r.boost * 3.0 + 0.001) as u32;
-    let mut go = false;
+    // the show-off's last ten seconds (`cHUDOverlay::Update` 0x1a1f18 → `Audio_PlayCountdownBeep` 0x216930)
+    for _ in 0..std::mem::take(&mut hud.beeps) { play_at("countdown", 0.9, 1.0); }
     let gone = props.0.iter().filter(|p| p.hidden && matches!(p.kind, Kind::Touch { .. })).count();
     if game.screen != ui::Screen::Menu && *mode == Mode::Ride {
         if on_snow && !prev.on_snow && prev.air > 0.3 && r.crashed <= 0.0 { play_at("land", (0.4 + prev.air * 0.3).min(1.0), 1.0); }
@@ -191,18 +195,15 @@ pub fn sound(
         let count = if race.0.state == RaceState::Countdown { (race.0.countdown * 2.0).ceil() as i32 } else { 0 };
         // the boost sound goes with how full the meter is
         if r.boosting && !prev.boosting { play_at("boost", 0.6 + 0.1 * r.boost_level(), 0.9 + 0.1 * r.boost_level()); }
-        if tier > prev.tier { play_at("levelup", 0.8, 1.0); }
         if r.respawns > prev.respawns && prev.screen == Some(game.screen) && race.0.state == RaceState::Running { play_at("reset", 0.8, 1.0); }
-        if count != prev.count && game.screen == ui::Screen::Playing { if count == 0 && prev.count > 0 { go = true; } else if (1..=4).contains(&count) { play_at("countdown", 0.9, 1.0); } }
+        if count != prev.count && game.screen == ui::Screen::Playing && (1..=4).contains(&count) { play_at("countdown", 0.9, 1.0); }
         prev.count = count;
     }
     if game.cursor + game.row * 10 + game.board * 100 != prev.cursor || game.master != prev.master { play_at("menu_move", 0.7, 1.0); }
     if prev.screen.is_some() && prev.screen != Some(game.screen) { play_at("menu_move", 0.9, 1.0); }
     if game.screen == ui::Screen::Paused && game.pause_cursor != prev.pause { play_at("menu_move", 0.7, 1.0); }
-    // GO: its own sound if one has been found (the original has none of its own: the crowd and the music carry it)
-    if go && sounds.shots.contains_key("go") { play_at("go", 0.9, 1.0); }
     // each new run moves on to the course's next song
     let song = prev.song + (prev.screen == Some(ui::Screen::Menu) && game.screen == ui::Screen::Playing) as usize;
     prev.air = if r.grounded || r.rail.is_some() { 0.0 } else { prev.air + time.delta_secs() };
-    *prev = Prev { on_snow, air: prev.air, crashed: r.crashed > 0.0, rail: r.rail.is_some(), uber: r.uber_ready(), gone, cursor: game.cursor + game.row * 10 + game.board * 100, screen: Some(game.screen), count: prev.count, master: game.master, song, boosting: r.boosting, tier, respawns: r.respawns, pause: game.pause_cursor };
+    *prev = Prev { on_snow, air: prev.air, crashed: r.crashed > 0.0, rail: r.rail.is_some(), uber: r.uber_ready(), gone, cursor: game.cursor + game.row * 10 + game.board * 100, screen: Some(game.screen), count: prev.count, master: game.master, song, boosting: r.boosting, respawns: r.respawns, pause: game.pause_cursor };
 }

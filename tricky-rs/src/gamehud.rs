@@ -101,6 +101,9 @@ pub struct TextNode(usize);
 
 #[derive(Resource, Default)]
 pub struct GameHud {
+    /// `Audio_PlayCountdownBeep` 0x216930 calls from `cHUDOverlay::Update` (the show-off's last ten seconds) not yet
+    /// played: `sound::sound` plays and clears them (row X6g)
+    pub beeps: u32,
     tried: bool,
     on: bool,
     mem: Option<Mem>,
@@ -411,12 +414,15 @@ impl SpritesEnv for Env<'_> {
 }
 
 /// The HUD state's calls: the overlay manager idle (the HUD only draws while the app's race plays), the score from
-/// the rider's trick in progress (+0x24 units, +0x28 multiplier) through the ported score functions, no sounds
+/// the rider's trick in progress (+0x24 units, +0x28 multiplier) through the ported score functions; the speech
+/// and the beep are handed on
 struct StateEnv {
     units: f32,
     mult: f32,
     /// `Speech_OnTenSecondsLeft` 0x233ff0 was called (the app's announcer runs it)
     ten: bool,
+    /// `Audio_PlayCountdownBeep` 0x216930 was called
+    beep: bool,
     /// each rider's race progress (`Boarder_GetRaceProgress`): its distance to the finish (+0x374), cm
     progress: [f32; 4],
 }
@@ -431,6 +437,10 @@ impl HudEnv for StateEnv {
             0x155440 => tricky_game::score::calc_points(self.units, self.mult) as u32,
             0x233ff0 => {
                 self.ten = true;
+                0
+            }
+            0x216930 => {
+                self.beep = true;
                 0
             }
             0x1554c0 => tricky_game::score::calc_base_points(self.units) as u32,
@@ -807,7 +817,7 @@ pub fn game_hud(
         laps[k] = m.line.laps_left;
     }
     let riding = *mode == Mode::Ride && game.screen == ui::Screen::Playing;
-    let GameHud { mem, loc, sheets, sizes, mode: built, disc, quads: nq, texts: nt, pop_cmds, finished: was_finished, .. } = &mut *hud;
+    let GameHud { mem, loc, sheets, sizes, mode: built, disc, quads: nq, texts: nt, pop_cmds, finished: was_finished, beeps, .. } = &mut *hud;
     let Some(m) = mem.as_mut() else { return };
     // the game mode for the app's event (its menu's "World Circuit - Race" / "- Show-off" / "Free Ride":
     // `courses::Mode` CircuitRace 4, CircuitShowoff 5, Freeride 7) and the course's number from the game's course
@@ -836,7 +846,7 @@ pub fn game_hud(
         if let Some(aip) = aip {
             build_paths(m, &aip);
         }
-        hudstate::hud_overlay_new(m, &mut StateEnv { units: 0.0, mult: 0.0, ten: false, progress }, HUD);
+        hudstate::hud_overlay_new(m, &mut StateEnv { units: 0.0, mult: 0.0, ten: false, beep: false, progress }, HUD);
         hudstate::set_view_layout(m, 0);
         *built = Some((game_mode, course));
     }
@@ -943,7 +953,7 @@ pub fn game_hud(
         hudsprites::show_item(m, &mut pop, MAN, 0xc, player, fading);
     }
     *was_finished = done;
-    let mut state = StateEnv { units: r.sc.units, mult: r.sc.mult, ten: false, progress };
+    let mut state = StateEnv { units: r.sc.units, mult: r.sc.mult, ten: false, beep: false, progress };
     // the game's ticks this frame (`GameTick`, row E1a3)
     for _ in 0..ticks.n {
         // the race's tick, and its placings (every 6th: the riders' places, +0x110) as the game keeps them
@@ -965,6 +975,7 @@ pub fn game_hud(
     if state.ten {
         rider.0.speech.push(tricky_game::rider::RiderSpeech::TenSecondsLeft);
     }
+    *beeps += state.beep as u32;
     let mut env = new_env(loc.as_ref(), strings, next_string, !racing, progress);
     if riding {
         hudsprites::draw_player_sprites(m, &mut env, 0.0, 0.0, 640.0, HUD, 0, STACK_TOP - 0x200);

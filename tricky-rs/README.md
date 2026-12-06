@@ -255,9 +255,9 @@ longer walls: touching one puts you back at your last good spot, as the game doe
 emitter objects (fireworks triggers and so on) are not solid any more; one of them was blocking Snowdream's gate.
 
 **Sound files as now used** (in `audio/`): `ride`, `air`, `grind`, `slide` (loops; `slide` plays while braking),
-`land`, `jump`, `rail_on`, `boost` (once, when a boost starts), `levelup` (the boost meter passing a third, two
-thirds, full), `reset`, `countdown` (3, 2, 1; GO is the same beep an octave up until a `go.wav` exists),
-`pickup`, `tricky`, `menu_move` (sound 112), `crowd`, and optional `crash.wav`, `glass.wav`, `go.wav`. `audio/unlabeled/`
+`land`, `jump`, `rail_on`, `boost` (once, when a boost starts), `reset`, `countdown` (the start's beeps and a
+show-off's last ten seconds; GO has no sound of its own in the game, row X6g), `pickup`, `tricky`, `menu_move`
+(sound 112), `crowd`, and optional `crash.wav`, `glass.wav`. `audio/unlabeled/`
 holds every distinct sound of the board, effects, Garibaldi, crowd and TRICKY banks, numbered, for identifying.
 
 **The courses' own sounds** (`audio/world/`, every bank of `DATA/AUDIO/AUDIO.BIG` decoded by

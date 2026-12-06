@@ -2772,3 +2772,24 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
   `-2`.
 - Checked bit-for-bit across all 25 functions in `tests/audio_x3k_tail.rs` (**`audio` is now 100% `checked`:
   `0` ported, `0` not started**; total `ported` 534 -> **509**, total `checked` 5,696 -> **5,721**).
+
+## The last by-ear shots (X6g, irregulur/lynx, 2026-12-06)
+
+Proven (disassembly):
+- `Audio_PlayCountdownBeep` 0x216930 (zbxsfx 0x4e through the audio system's vf +0x6c) has two callers: the tail jump
+  of `cCountdownHandler::Update` 0x113600 (0x113724: the handler's clock +0x14 goes up 2 a tick from below 0 and beeps
+  when it is a multiple of 60, i.e. each half second) and `cHUDOverlay::Update` 0x1a1f18 (0x1a2070: in show-offs, game
+  modes 3 and 5, each of the last ten whole seconds of the clock, once, when a rider of the race still has +0x418
+  below 0, i.e. has not finished; at 10 `Speech_OnTenSecondsLeft` 0x233ff0 first). A `jal` scan misses the first:
+  look for `j` too.
+- GO: at clock ≥ 0 the countdown tail-jumps to `Audio_OnRaceGo` 0x215288 (its only caller besides
+  `RaceMenuOverlay_SetState`), which sets the music state and mode, cancels the race events, frees the race stream,
+  resumes or starts the song, resets the world triggers, `Audio_InitRiderSounds`, `Speech_OnRaceGo`: no effect of its
+  own.
+- The boost meter's thirds (0x3f2a7e78, 0x3eaad18b) are read only by `cBoarder::vf7` (the speed caps 0x452e4d6e,
+  0x4551338e, 0x45400245, 0x453746e1), `Boarder_UpdateBoost`, `Boarder_Wipeout`, `BoarderRender_RecordStreaks`,
+  `Circuit_ScoreEventResult`, `HudOverlay_InitTables` and `Sfx_UpdateBoost` (the boost start sound 0x78/0x79/0x7a):
+  no sound when the meter passes a third.
+
+Port: the HUD state's env (`src/gamehud.rs` `StateEnv`) counts the 0x216930 calls into `GameHud::beeps`, which
+`sound::sound` plays as the countdown program. The `go` and `levelup` shots are gone. Left: `glass` (row X6i).
