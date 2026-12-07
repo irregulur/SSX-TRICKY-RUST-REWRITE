@@ -354,9 +354,14 @@ impl AirEnv for AirGlue<'_> {
         self.s.land_puffs_vn = Some(vn);
     }
 
-    /// `Sfx_UpdateAir` 0x217d50 (`sndqueue::update_air`): the crowd's cheer and the landing's sound. Gap (row X6j):
-    /// not run here; the app's own landing sound plays instead.
-    fn sfx_update_air(&mut self, _r: &mut AirRider, _score: f32) {}
+    /// `Sfx_UpdateAir` 0x217d50 (`sndqueue::update_air`): the crowd's cheer and the landing's sound, run by the app's
+    /// audio (`racespeech.rs`) with the landing's score, the rider's +0x798 and its surface's sound group
+    /// (`Sfx_SurfaceSoundType` 0x20f908, read here as the original reads it at the call)
+    fn sfx_update_air(&mut self, r: &mut AirRider, score: f32) {
+        let s = &mut *self.s;
+        let sound = crate::sfxcalc::surface_sound_type(s.motion, s.rail_word, r.surface as u32);
+        s.speech.push(RiderSpeech::AirLanded { score, fall: r.fall, sound });
+    }
 
     /// `cPlayer::vf18` 0x1535b0 → `ReplayPin_End` 0x193448 (replays only); `cBoarder::vf18` 0x122d70 is empty
     fn virtual_9c(&mut self, _r: &mut AirRider) {}

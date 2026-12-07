@@ -95,7 +95,6 @@ matches the original.
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
 | X6h5 | `worldsound.rs`'s placed one-shots (and `boardsound.rs`'s loops): the stereo pan `cBXAudio::ListenerLocate` 0x20e730 gives (Bevy's `AudioSink` has none: a spatial sink or our own mixer), and a one-shot culled past +0x8c and come back within started again from its beginning (`BankInstance_CullByDistance` 0x20b688) | any | | | Gap of X6h4 |
-| X6j | Run `Sfx_UpdateAir` 0x217d50 (`sndqueue::update_air`: the crowd's level and the landing sound from the landing's score) from the rider's air tick (`AirEnv::sfx_update_air` in `tricky-rs/game/src/rider/air_tick.rs`) and play what it queues | any | E8a4 | | Gap of E8a4 |
 
 ## P5 Later
 
@@ -147,6 +146,7 @@ matches the original.
 | E8 | Physics: check the ported boarder motion against the original once F4 exists: ground `cBoarder_GroundMotion_Update` 0x10a0d8, drag 0x109cb8, side friction 0x109ef8, thrust 0x109950, spring 0x109878, probe 0x128ae8, surface table `SurfaceTable_Init` 0x256188 | P2 | irregulur/lynx | 2026-12-06 | every part checked (E8b–E8u); 098060b |
 | E8a | Air: `Air_IntegrateRK4` 0x12b340, `AirPredict_AtTakeoff` 0x123b10, landing `Air_MotionUpdate` 0x108378, `Landing_CheckAngles` 0x12ba78, `Landing_ChooseState` 0x109308 | P2 | irregulur/lynx | 2026-12-06 | every function checked (E8a1–E8a3), live tick E8a4 098060b |
 | E8a4 | Run `AirMotion_Update` 0x108378 itself (`air_motion::update`, checked in E8a3) as the rider's air tick on the course: `Rider::air_motion_update` hands its callees to an `AirEnv` over the rider, replacing the port's own composition of it (`course_landing`, `finish_course_landing`, `air_wall`) | P2 | irregulur/lynx | 2026-12-06 | 098060b |
+| X6j | Run `Sfx_UpdateAir` 0x217d50 (`sndqueue::update_air`: the crowd's level and the landing sound from the landing's score) from the rider's air tick (`AirEnv::sfx_update_air` in `tricky-rs/game/src/rider/air_tick.rs`) and play what it queues | P4 | irregulur/lynx | 2026-12-06 | HASH |
 | X6h3 | `worldsound.rs`'s one-shots (knocks, trigger and script sounds) fall off each tick from the listener (`BankInstance_UpdatePositional` 0x20b700's `SndVoice_DistanceVolume`) | P4 | irregulur/lynx | 2026-12-06 | 6939184 |
 | X6h4 | `worldsound.rs`'s placed one-shots take `SndVoice_DopplerPitch` 0x20ab48's pitch each tick (`BankInstance_UpdatePositional` 0x20b700); pan and restart left to X6h5 | P4 | irregulur/lynx | 2026-12-06 | 77fbbfb |
 | X7 | The app's test `spray::tests::board_effects_step_and_draw_through_vu1_program6_and_rand_fx` (`tricky-rs/src/spray.rs` ~1011) fails about one run in six: it compares the global `Rand_Fx` stream across two runs while other tests in the same process draw from it in parallel; give it its own stream or a lock: `rand::own_streams()` (a thread's own streams) in the tests that seed and compare | P2 | irregulur/lynx | 2026-12-06 | 0374901 |
@@ -2322,3 +2322,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: G1c done (274624c: `Boarder_RiderCollisions` `0x123fc8` shove hit window & right-stick knockdowns wired on layer-1 clip `0x15` + `shove_heading`).
 - 2026-12-06 irregulur/neon: split and claimed G1d (investigate and fix disc-course rail capture in `AirMotion_Update` & `GroundMotion_Update`).
 - 2026-12-06 irregulur/neon: G1d done (366d0a0: ground & air disc-course rail capture wired via `Rail_TryCapture` `0x125cb8` with `Capture::point` lookup and real `AnimHost` clip/flag checks).
+- 2026-12-06 irregulur/lynx: X6j done.

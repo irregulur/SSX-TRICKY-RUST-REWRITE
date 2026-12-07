@@ -2807,3 +2807,25 @@ and `ApplyImpact` 0x145808 call no sound. A pane is heard through its hit sound 
 `Mdl_Glass_*` have no zone) and its scripts' SoundPlay (op 8, X6f). The hit-only keys 0x10, 0x1c, 0x39 are not
 glass (Merqury's fire hydrants carry 0x1c). `sound.rs`'s `glass` shot is gone.
 
+## The landing sound and the crowd at a landing (row X6j, irregulur/lynx, 2026-12-06)
+
+Proven: `AirMotion_Update` 0x108378 calls `Sfx_UpdateAir` 0x217d50 (score, the audio system, the rider) once per
+clean landing, after the landing puffs. Its calls (read from the binary): `Replay_IsPlaying` 0x21bfd0,
+`Audio_GetListenerRider` 0x20ed20, then for the listener's rider `Audio_StopCrowdBox` 0x2210c8 (score <= 0) or
+`Audio_PlayCrowdCheer` 0x221068 with level 0 / 1 / 2 (score < 0.25 / < 0x3f266666 / above); then, for the player's
+rider or one within 40 m of the view (`Audio_FindRiderNear` 0x20f9b0), the board bank's (kind 1) program
+`Sfx_SurfaceSoundType` 0x20f908 × 8 + 1 (the player's) or + 5 (the others'), its volume `Sfx_EvalCurve` 0x20d928 of
+curve 0 (the player's) or 1 (the others') on +0x798, the speed into the snow (cm/s, as an integer), placed on the
+rider (+0x140).
+
+In the app (`sndqueue::update_air`, checked earlier): the air tick (`rider/air_tick.rs`, `AirEnv::sfx_update_air`)
+pushes `RiderSpeech::AirLanded { score, fall, sound }`, with the surface's sound group read at the call as the original
+reads it; `racespeech.rs` runs `update_air` with `AirSfx` (the crowd boxes of `CrowdHost`, the queue and
+`BankHost::play_from_queue` on the disc's BOARD bank, slot 1). A placed sound starts silent in `SndSys_PlayPending`
+0x20c948 and the bank monitor sets its volume (`BankMonitor_AddInstance` 0x20bd68 with no fall-off set, so 30 m and
+never culled; `BankInstance_UpdatePositional` 0x20b700): the app sets it once at the start from the camera's
+distance (`bankmon::instance_distance_volume`, then channel slot 4). STANDIN: once at the start, for the monitor's
+update every frame; the camera for the listener (as the speech's `find_near`). `boardsound.rs`'s own landing sound
+now only plays without the disc (STANDIN). Heard with `TRICKY_SPEECHLOG=1` (lines `air: rider k landed ...`): the
+player's landings play program 1 (snow) at curve 0's volume, the others' program 5 when near.
+

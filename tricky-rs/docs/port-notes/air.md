@@ -269,8 +269,8 @@ vtables; gcc 2 vtables have 8-byte slots):
 - `Boarder_InstanceCollisions` 0x125088 (`ground_tick::air_instance_collisions`), the wall ray
   (`cWorldBoarder`, body +0x24 = 0xcf) and `Boarder_Translate` 0x1267a0 on the animated body.
 - Rail capture in the air: the game-capture block moved into `Rider::air_rail_capture`.
-- `Sfx_UpdateAir` 0x217d50 (crowd level and landing sound from the landing's score) is not run: the app's sound
-  does not take it yet (row X6j).
+- `Sfx_UpdateAir` 0x217d50 (crowd level and landing sound): pushed as `RiderSpeech::AirLanded` and run by the
+  app's audio (row X6j, `audio.md`).
 
 Inferred: `stats+0x74` (the celebrate threshold index) is the rider's level clamped to 9, and `+0x28` the
 celebrate counter.

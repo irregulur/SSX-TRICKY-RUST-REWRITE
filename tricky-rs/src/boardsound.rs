@@ -579,7 +579,9 @@ pub fn board_sound(
         }
     }
     // one-shots
-    let landed = r.grounded && !last.grounded && r.crashed <= 0.0;
+    // STANDIN: without the disc's banks (`racespeech` runs `Sfx_UpdateAir` 0x217d50 on them, row X6j), the landing
+    // sound by the speed into the snow on the exported samples
+    let landed = r.grounded && !last.grounded && r.crashed <= 0.0 && std::env::var("TRICKY_DISC").is_err();
     if landed {
         // the impact: speed into the snow at touchdown (cm/s)
         let impact = (-last.vel.dot(r.normal)).max(0.0) * 100.0;

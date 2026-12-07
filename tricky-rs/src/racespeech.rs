@@ -301,6 +301,71 @@ impl CheerEnv for Cheer<'_> {
     }
 }
 
+/// What `Sfx_UpdateAir` 0x217d50 (`sndqueue::update_air`) asks of the audio system at a landing.
+struct AirSfx<'a> {
+    crowd: &'a mut CrowdHost,
+    /// the landing rider's position and the listener's (game cm)
+    at: [f32; 3],
+    view: [f32; 3],
+    /// `Sfx_SurfaceSoundType` 0x20f908 of the rider, taken at the call
+    sound: u32,
+    next_handle: u32,
+    played: bool,
+    log: bool,
+}
+
+impl QueueEnv for AirSfx<'_> {
+    /// `SndMgr_GetSlot` 0x211f38: channel slot address in `BankHost`.
+    fn get_slot(&mut self, ch: u32) -> u32 {
+        BankHost::slot_addr(ch)
+    }
+    fn rider_listener(&mut self) -> u32 {
+        rider_id(0)
+    }
+    /// `SndSys_PlayPending` 0x20c948: reserves the next `SND_PlayBankSound` handle; caller executes `play_from_queue`.
+    fn play_pending(&mut self) -> u64 {
+        self.played = true;
+        self.next_handle as u64
+    }
+}
+
+impl sndqueue::AirEnv for AirSfx<'_> {
+    // STANDIN: the app has no replays
+    fn replay_is_playing(&mut self) -> bool {
+        false
+    }
+    /// `Audio_GetListenerRider` 0x20ed20: the player's rider (one player in the app, 2P is row L1)
+    fn listener_rider(&mut self, _: u32) -> i64 {
+        rider_id(0) as i64
+    }
+    /// `Audio_StopCrowdBox` 0x2210c8 → `CrowdBox_Stop` 0x2206e0.
+    fn crowd_off(&mut self, who: u32) {
+        if self.log {
+            println!("crowd: Audio_StopCrowdBox(box={who})");
+        }
+        self.crowd.stop(who);
+    }
+    /// `Audio_PlayCrowdCheer` 0x221068 → `CrowdBox_PlayCheer` 0x2203a8.
+    fn crowd_level(&mut self, level: u32, who: u32) {
+        if self.log {
+            println!("crowd: Audio_PlayCrowdCheer(level={level}, box={who})");
+        }
+        self.crowd.play_cheer(level, who);
+    }
+    /// `Audio_FindRiderNear` 0x20f9b0 over the app's one view
+    fn find_rider_near(&mut self, radius: f32, _: u32) -> i64 {
+        let view = self.view;
+        sndqueue::find_rider_near(radius, &mut || 1, &mut |_| view, self.at) as i64
+    }
+    /// `Sfx_EvalCurve` 0x20d928 on the executable's curves
+    fn eval_curve(&mut self, slot: u32, x: i32) -> i64 {
+        tricky_game::sfxcalc::eval_slot(slot, x as i64)
+    }
+    fn surface_sound_type(&mut self) -> u32 {
+        self.sound
+    }
+}
+
 /// What `Sfx_OnWipeout` 0x2181e8 reaches: the crowd and the rider's wipe-out line.
 struct Wipeout<'a, 'b> {
     announcer: &'a Announcer,
@@ -788,6 +853,40 @@ pub fn race_speech(
                 RiderSpeech::Shoved => rs.announcer.on_rider_collision(&mut env, &who),
                 RiderSpeech::Reset => rs.announcer.on_rider_reset(&mut env, &who),
                 RiderSpeech::AirTime => rs.announcer.on_air_time(&mut env, &who),
+                RiderSpeech::AirLanded { score, fall, sound } => {
+                    let log = std::env::var("TRICKY_SPEECHLOG").is_ok();
+                    let at = env.pos.get(k).copied().unwrap_or(env.view);
+                    let mut a = AirSfx { crowd: &mut rs.crowd, at, view: env.view, sound, next_handle: rs.banks.peek_next_voice_handle(), played: false, log };
+                    // the emitter (+0x140) only has to be non-zero: the sound is the rider's, placed
+                    let air = sndqueue::AirRider { flag_41c: (k == 0) as u32, player: k as u32, air: fall, emitter: rider_id(k) };
+                    let vol0 = {
+                        sndqueue::update_air(&mut rs.queue, score, rider_id(k) as i64, &air, &mut a);
+                        (a.played && rs.queue.count >= 0).then(|| rs.queue.a3c[rs.queue.count as usize])
+                    };
+                    if let Some(vol0) = vol0 {
+                        let (_, play) = rs.banks.play_from_queue(&mut rs.queue, &channel_slots);
+                        if let Some(mut play) = play {
+                            // `SndSys_PlayPending` starts a placed sound silent and hands it to the bank monitor
+                            // (`BankMonitor_AddInstance` 0x20bd68, no fall-off or cull set: 30 m, never culled), whose
+                            // `BankInstance_UpdatePositional` 0x20b700 sets its volume by the distance, scaled by
+                            // channel slot 4.
+                            // STANDIN: the volume set once at the start, for the monitor's update every frame
+                            let d = {
+                                let (v, p) = (env.view, at);
+                                ((v[0] - p[0]).powi(2) + (v[1] - p[1]).powi(2) + (v[2] - p[2]).powi(2)).sqrt() / 100.0
+                            };
+                            let heard = tricky_game::bankmon::instance_distance_volume(vol0, tricky_game::ps2f::F(d), tricky_game::ps2f::F(30.0)).min(0x7f);
+                            play.volume = tricky_game::sndlib::cvt_w((tricky_game::ps2f::F(heard as f32) * tricky_game::ps2f::F(channel_slots[4])).ee()).clamp(0, 0x7f) as u8;
+                            if log {
+                                println!("air: rider {k} landed score {score:.2} fall {fall:.0}: program {} volume {vol0} heard {} at {d:.1} m", play.program, play.volume);
+                            }
+                            if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, &mut commands) {
+                                rs.bank.insert(play.voice_handle, e);
+                                alive.insert(e);
+                            }
+                        }
+                    }
+                }
                 RiderSpeech::Celebrate(amount) => tricky_game::speech::voices::on_graded_line(&mut env, amount, &who),
                 RiderSpeech::Disappointed => tricky_game::speech::voices::on_rider_line(&mut env, &who),
                 RiderSpeech::Stumble { fast } => tricky_game::speech::voices::on_stumble(&mut env, &who, fast as i64),

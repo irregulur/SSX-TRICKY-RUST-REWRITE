@@ -261,6 +261,9 @@ pub enum RiderSpeech {
     TenSecondsLeft,
     /// `Speech_OnAirTime` 0x233448: an uber trick landed while Tricky (from `AirMotion_Update` at 0x109170)
     AirTime,
+    /// `Sfx_UpdateAir` 0x217d50 from `AirMotion_Update` 0x108378 at a landing: the landing's `score` (the crowd's
+    /// level), +0x798 `fall` (the speed into the snow, cm/s) and `sound`, `Sfx_SurfaceSoundType` 0x20f908 of the rider
+    AirLanded { score: f32, fall: f32, sound: u32 },
     /// `Sfx_OnAirEnter` 0x2174f8's speech: `Speech_OnAirEnter` 0x233950(rider, kind) with the flight's predicted time
     /// `air` (+0x57f4) over 5, then `Speech_OnAirNearby` 0x235170(rider, kind); `up` the velocity's third word (cm/s)
     AirEnter { kind: u32, air: f32, up: f32 },
