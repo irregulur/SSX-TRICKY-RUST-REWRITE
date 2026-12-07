@@ -2637,3 +2637,10 @@ Test: `take_off_jumps_only_out_of_the_jump_state` (`rider/ground_tick.rs`): the 
 - Wired `GroundEnv::rail_try_capture` (`ground_tick.rs`) to call `Rider::try_rail_capture(&course, self.rails)` and return early from `Rider::ground_tick` when a rail is caught (`self.rail.is_some()`), clearing `self.gm` so ground state does not overwrite the rail capture.
 - Updated `Capture` (`ground_tick.rs`) to carry `point: V4` (`RailHit::point`) and `Rider::try_rail_capture` (`air_tick.rs`) to look up the matching rail at `to_port(cap.point, 0.01)` (within 1.5 m), pass `AnimHost`'s real `clip_type(0)` and `test_flag(4, 0)` when loaded, guard `rail_cooldown <= 0.0`, and clear `self.grounded = false`.
 - Verified by `rider::ground_tick::tests::disc_rail_capture_catches_in_air_and_on_ground` (with `TRICKY_DISC` on Garibaldi), `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`.
+
+
+## G1a5b3b / G1a5b3 / G1a5b: remove legacy `Rider::air_rotation` & `Rider::air_grabs` fallback (irregulur/neon, 2026-12-06)
+
+- Removed the remaining hand-written `Rider::air_rotation`, `Rider::air_grabs`, `Rider::uber_clip`, `Axis::let_go`, and `Axis::step` fallback from `control_tick::SPIN` (`game/src/rider.rs`; also removes two `STANDIN`s in `air_grabs`). `control_tick::SPIN` now unconditionally ensures `spin_st` via `spin_enter_game()` (`Takeoff_SetSpinRates` `0x126e30` + `SpinControl_Enter` `0x100598`) and steps `spin_tick` (`SpinState_Update` `0x100908` + `SpinState_UpdateTrickClips` `0x1272e8`).
+- Updated `tests/rider_score.rs` (`a_spin_and_a_grab_landed_score`) and `TRICKY_TRICKTEST` (`game/src/race.rs`) to enter `control_tick::SPIN` with `takeoff_wind` instead of seeding `spin_ax`/`flip_ax` directly.
+- Verified with `tricky-game` tests (`control_tick` 8/8, `rider_score` 4/4, `spin_air` 2/2), `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`; closed umbrellas `G1a5b3b`, `G1a5b3`, and `G1a5b`.

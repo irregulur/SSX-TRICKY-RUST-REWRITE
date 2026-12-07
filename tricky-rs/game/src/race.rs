@@ -914,9 +914,8 @@ pub fn self_test(world: &mut CollisionWorld, rails: &Rails, line: &[Vec3], cours
             let mut r = Rider::new(start + Vec3::Y * 22.0, start_yaw);
             r.vel = heading(start_yaw) * 4.0;
             // as if it had left the snow with a full wind-up for the trick being tested
-            let k = 11.517 * r.stats.spin_scale();
-            if flip_s > 0.0 { r.flip_ax = Axis::start(-k * 2.0 / 3.0); }
-            if spin_s > 0.0 { r.spin_ax = Axis::start(k); }
+            r.takeoff_wind = (if spin_s > 0.0 { 1.0 } else { 0.0 }, if flip_s > 0.0 { -1.0 } else { 0.0 });
+            r.set_control(crate::rider::control_tick::SPIN);
             let (mut t, dt) = (0.0f32, 1.0 / 120.0);
             while t < 8.0 && !(r.grounded && t > 0.5) {
                 let air = (r.air_time - 0.15).max(0.0);
@@ -934,8 +933,8 @@ pub fn self_test(world: &mut CollisionWorld, rails: &Rails, line: &[Vec3], cours
         // a Late trick: spin, let it settle, then press again in the same jump
         {
             let mut r = Rider::new(start + Vec3::Y * 60.0, start_yaw);
-            let k = 11.517 * r.stats.spin_scale();
-            r.spin_ax = Axis::start(k);
+            r.takeoff_wind = (1.0, 0.0);
+            r.set_control(crate::rider::control_tick::SPIN);
             let (mut t, dt, mut seen, mut second) = (0.0f32, 1.0 / 120.0, Vec::<String>::new(), None::<f32>);
             while t < 9.0 && !(r.grounded && t > 0.5) {
                 let air = r.air_time;

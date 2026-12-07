@@ -38,7 +38,8 @@ fn a_spin_and_a_grab_landed_score() {
     // a chain begins as for a jump (`Score_StartTrickChain` from snow)
     let (share, _) = r.sc.start_trick_chain(0, 0, 0, 0, true);
     assert_eq!(share, 0.0);
-    r.spin_ax = tricky_game::rider::Axis::start(11.517 * r.stats.spin_scale());
+    r.takeoff_wind = (1.0, 0.0);
+    r.set_control(tricky_game::rider::control_tick::SPIN);
     for k in 0..150 {
         let input = Input { steer: if k < 40 { 1.0 } else { 0.0 }, grab: if (30..90).contains(&k) { 1 } else { 0 }, ..Input::default() };
         r.step(&world, &rails, input, 1.0 / 60.0);

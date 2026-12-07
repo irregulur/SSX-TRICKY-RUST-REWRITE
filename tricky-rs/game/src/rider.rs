@@ -5,7 +5,7 @@
 
 use crate::collide::CollisionWorld;
 use crate::rails::Rails;
-use crate::trickdata::{RiderData, COMBOS, RIDERS};
+use crate::trickdata::{RiderData, RIDERS};
 use crate::score::{Score, ScoreCall};
 use glam::Vec3;
 use crate::surface::SURFACE_TABLE;
@@ -90,35 +90,11 @@ pub const SURF_EXTRA: [[f32; 2]; 20] = {
     t
 };
 
-/// One axis of rotation in the air (`SpinState_Update`): rate, the band it is held in, and the
-/// largest error the auto-complete may still use.
+/// One axis of rotation in the air (mirrored from `SpinObj` for the AI driver's trick planner).
 #[derive(Clone, Copy, Default)]
 pub struct Axis { pub w: f32, pub hi: f32, pub lo: f32, pub floor: f32, pub emax: f32 }
 impl Axis {
     pub fn start(w0: f32) -> Self { Self { w: 0.0, hi: w0, lo: 0.3 * w0, floor: w0.abs().min(1.396), emax: std::f32::consts::TAU } }
-    /// The stick is let go for the first time: the rotation may slow to nothing but never reverse.
-    pub fn let_go(&mut self) {
-        if self.hi < 0.0 { self.hi = 0.0 } else { self.lo = 0.0 }
-        self.floor = 0.0;
-        self.emax = std::f32::consts::TAU;
-    }
-    pub fn step(&mut self, dir: f32, complete: bool, gain: f32, shrink: f32, dt: f32, err: impl Fn(f32) -> f32) -> f32 {
-        let side = (self.hi + self.lo).signum();
-        if !complete {
-            let t = dir * (self.hi + self.lo).abs();
-            self.w += (t - self.w).clamp(-75.0 * dt, 75.0 * dt);
-        } else {
-            let e = err(side);
-            self.emax = self.emax.min(e.abs());
-            self.w = gain * e.clamp(-self.emax, self.emax);
-        }
-        self.hi *= shrink;
-        self.lo *= shrink;
-        if side > 0.0 { self.hi = self.hi.max(self.floor); self.lo = self.lo.max(self.floor); }
-        else if side < 0.0 { self.hi = self.hi.min(-self.floor); self.lo = self.lo.min(-self.floor); }
-        self.w = self.w.clamp(self.lo.min(self.hi), self.lo.max(self.hi));
-        self.w * dt
-    }
 }
 
 /// A rider's attributes as fractions (0 to 1), as the game's formulas use them.
@@ -2026,152 +2002,19 @@ impl Rider {
                 }
             }
             control_tick::SPIN => {
-                if self.spin_st.is_some() {
-                    self.spin_tick(&ctl_input, dt);
-                    if let Some(flag) = self.reset_req.take() {
-                        self.request_reset(flag);
-                        return;
-                    }
-                } else {
-                    if ctl_input.reset {
-                        self.request_reset(None);
-                        return;
-                    }
-                    self.air_rotation(&ctl_input, dt);
-                    self.air_grabs(&ctl_input, dt);
-                    if self.spin != 0.0 || self.flip != 0.0 { self.att = None; }
-                    let m = if self.data.goofy { -1.0 } else { 1.0 };
-                    self.sc.update_spin((-(self.spin - self.spin_base) * m * 57.295776) as i32);
-                    self.sc.update_flip(((self.flip - self.flip_base) * 57.295776) as i32);
+                if self.spin_st.is_none() {
+                    self.spin_enter_game();
+                }
+                self.spin_tick(&ctl_input, dt);
+                if let Some(flag) = self.reset_req.take() {
+                    self.request_reset(flag);
+                    return;
                 }
             }
             _ => {}
         }
     }
 
-    /// Spin and flip in the air, as `SpinState_Update` 0x100908 does it. Holding the stick drives the
-    /// rotation inside a band that narrows through the jump; letting go finishes it: forwards to
-    /// the next half turn (spin) or full turn (flip), back only when within 40 degrees.
-    pub fn air_rotation(&mut self, input: &Input, dt: f32) {
-        use std::f32::consts::{PI, TAU};
-        let dir_s = if input.steer > 0.5 { 1.0 } else if input.steer < -0.5 { -1.0 } else { 0.0 };
-        let dir_f = if input.flip > 0.5 { 1.0 } else if input.flip < -0.5 { -1.0 } else { 0.0 };
-        let k = self.stats.spin_scale();
-        let shrink = (0.99301 + 0.00201 * self.stats.tricks).powf(dt * 60.0);
-        if !self.air_mode2 && dir_s == 0.0 && dir_f == 0.0 && self.air_time > dt * 1.5 {
-            // first moment with the stick let go: from now on the rotation completes itself
-            self.air_mode2 = true;
-            for ax in [&mut self.spin_ax, &mut self.flip_ax] { ax.let_go(); }
-        }
-        if self.air_mode2 && self.grab == 0 && self.uber == 0.0 && (dir_s != 0.0 || dir_f != 0.0) && self.spin_ax.w.abs() < 0.7 && self.flip_ax.w.abs() < 0.7 {
-            // SpinState_StartFromStick: a fresh press once everything has settled starts a new
-            // (unwound) rotation; what was done so far is banked and the rest is a "Late" trick
-            let w0 = 5.2531 * k;
-            self.spin_ax = Axis::start(dir_s * w0);
-            self.flip_ax = Axis::start(dir_f * w0);
-            self.air_mode2 = false;
-            self.bank_late();
-        }
-        let gain = 2.509 * k;
-        let mode2 = self.air_mode2;
-        let spin_err = |a: f32, w_dir: f32| {
-            let e = (a + PI).rem_euclid(TAU) - PI;
-            if e.abs() < 40f32.to_radians() { -e }
-            else if e.abs() > 140f32.to_radians() { PI * e.signum() - e }
-            else { let next = if w_dir >= 0.0 { (a / PI).ceil() * PI } else { (a / PI).floor() * PI }; next - a }
-        };
-        let flip_err = |a: f32, w_dir: f32| {
-            let e = (a + PI).rem_euclid(TAU) - PI;
-            if e.abs() < 40f32.to_radians() { -e }
-            else { let next = if w_dir >= 0.0 { (a / TAU).ceil() * TAU } else { (a / TAU).floor() * TAU }; next - a }
-        };
-        let spin = self.spin;
-        let flip = self.flip;
-        let ds = self.spin_ax.step(dir_s, mode2, gain, shrink, dt, |w| spin_err(spin, w));
-        let df = self.flip_ax.step(dir_f, mode2, gain, shrink, dt, |w| flip_err(flip, w));
-        self.spin += ds;
-        self.yaw -= ds;
-        self.flip += df;
-        self.flip_dir = if self.flip_ax.w.abs() > 0.05 { self.flip_ax.w.signum() } else { 0.0 };
-    }
-
-    /// Grabs, tweaks and uber tricks while in the air. The scoring is the game's (`SpinState_UpdateTrickClips`
-    /// 0x1272e8): `Score_StartGrab` as a grab reaches its hold, the hold scored by `Score_Tick`, and
-    /// `Scoring_OnTrickEvent` as it is let go (an uber's with its length in seconds).
-    pub fn air_grabs(&mut self, input: &Input, dt: f32) {
-        if self.air_time < 0.15 { return; }
-        if self.uber > 0.0 {
-            // an uber trick plays right through; it pays at marker 1 (`SpinState_UpdateTrickClips` 0x1272e8) and
-            // clears its landing/rail gate strictly past marker 4 (`AnimClip_Advance` 0x15a030)
-            let cm = self.active_uber_markers();
-            let frames = (cm.frames as f32).max(1.0);
-            self.uber += dt * 30.0;
-            self.grab = 0;
-            if !self.uber_scored && cm.is_past(1, self.uber) {
-                self.uber_scored = true;
-                self.ubers_done += 1;
-                let clip = self.uber_clip();
-                self.sc.end_grab(frames / 30.0, clip);
-                self.grab_scored = false;
-            }
-            if self.uber >= frames - 1.0 {
-                self.uber = 0.0;
-                self.uber_scored = false;
-            }
-        } else if let Some(i) = COMBOS.iter().position(|c| *c == input.grab & 15) {
-            let rate = 30.0 * (0.78212035 + 0.8057834 * self.stats.tricks);
-            if self.grab != i as u8 + 1 {
-                self.release_grab();
-                self.grab = i as u8 + 1;
-                self.grab_hold = 0.0;
-                self.grab_out = None;
-            }
-            let row = &self.data.rows[i];
-            let cm = self.grab_row_markers(i, false);
-            let m1 = cm.marker(1).unwrap_or(10.0);
-            let m2 = cm.marker(2).unwrap_or(17.0);
-            // the grab clip reaches in and holds at its second marker (grab clips play at
-            // 0.782 + 0.806 x tricks of normal speed, Grab_Update); the grab counts from marker 1
-            self.grab_hold = (self.grab_hold + rate * dt).min(m2);
-            if self.grab_hold >= m1 {
-                if !self.grab_scored {
-                    self.grab_scored = true;
-                    self.grab_tw = false;
-                    self.grab_done[i] = true;
-                    self.sc.start_grab(grab_clip(row.grab));
-                }
-                // the signature uber (bxUT_SIG...) starts from the grab the trick book gives it
-                let sig = crate::trickdata::signature_grab(self.data.name) == Some(row.grab);
-                // each board type has its own set (bxUT_, frUT_, exUT_ + style + grab): match on the grab
-                let uber = self.ubers.iter().position(|u| (!row.uber_clip.is_empty() && uber_grab(&u.0) == uber_grab(row.uber_clip) && !u.0.contains("UT_SIG")) || (sig && u.0.contains("UT_SIG")));
-                if input.tweak && self.uber_ready() && self.uber == 0.0 && uber.is_some() {
-                    self.uber = 0.01;
-                    self.uber_scored = false;
-                    self.uber_id = uber.unwrap();
-                    // STANDIN: the uber clip replaces the grab, so its hold starts over at the uber's rate
-                    let clip = self.uber_clip();
-                    self.sc.start_grab(clip);
-                } else if input.tweak && !self.grab_tw {
-                    // STANDIN: a tweak keeps the grab going at the tweak clip's rate and takes its name
-                    self.grab_tw = true;
-                    self.grab_tweaked[i] = true;
-                    if let Some(r) = crate::score::grab_rate(grab_clip(row.tweak)) { self.sc.grab_rate = r; }
-                }
-            }
-        } else {
-            // let go: the clip plays out from where it was; landing before it is past its
-            // fourth marker is a crash
-            if self.grab != 0 { self.grab_out = Some((self.grab, self.grab_hold)); }
-            self.release_grab();
-            self.grab = 0;
-            self.grab_hold = 0.0;
-            if let Some((g, f)) = self.grab_out {
-                let rate = 30.0 * (0.78212035 + 0.8057834 * self.stats.tricks);
-                let n = self.grab_row_markers((g as usize - 1).min(14), self.grab_tw).frames as f32;
-                self.grab_out = if f + rate * dt >= n - 1.0 { None } else { Some((g, f + rate * dt)) };
-            }
-        }
-    }
     /// The held grab let go (`Scoring_OnTrickEvent`(0, its clip)): into the jump's grab list.
     pub fn release_grab(&mut self) {
         if !self.grab_scored { return; }
@@ -2180,13 +2023,6 @@ impl Rider {
         let row = &self.data.rows[(self.grab as usize - 1).min(14)];
         let clip = grab_clip(if self.grab_tw { row.tweak } else { row.grab });
         self.sc.end_grab(0.0, clip);
-    }
-    /// The uber being done as the game's clip id (through its name in the trick-name table).
-    fn uber_clip(&self) -> u32 {
-        let clip = self.ubers.get(self.uber_id).map(|u| u.0.clone()).unwrap_or_default();
-        let sig = crate::trickdata::signature_grab(self.data.name);
-        let row = self.data.rows.iter().find(|r| (!r.uber_clip.is_empty() && !clip.contains("UT_SIG") && uber_grab(r.uber_clip) == uber_grab(&clip)) || (clip.contains("UT_SIG") && Some(r.grab) == sig));
-        row.map_or(0, |r| grab_clip(crate::trickdata::uber_name(self.data.name, r.grab).unwrap_or(r.uber)))
     }
     /// The clip-type gate of `Rail_TryCapture` 0x125cb8 (row E8n): no capture while the layer-0 clip is of type 0xe, 0xf or
     /// 0x10 (descriptor table 0x325fa8: clip ids 0x278..=0x291, 0x292..=0x2ab and 0x2ac..=0x2db, the grab, tweak and uber
