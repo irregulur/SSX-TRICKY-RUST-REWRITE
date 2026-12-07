@@ -44,7 +44,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | E11 | (umbrella: E11m, E11n, E11o) Camera: named cameras `cBxCamera_EvalNamedCam` 0x174888 (ported), director scripts `cBxCamera_RunDirectorScript`, replay and finish cameras, camera collision. Every `camera` function is checked (E11a–E11k); camera collision and director scripts run in the app (E11c1, E11c2, E11d, E11d1, E11l); what is left is the app running the game's scenes, the riders' scripts and the replay's cameras | any | | | [repo] Chase cam ported in `rider.rs`; free camera is ours (keep, tag) |
 | E11m | The director's scenes as the game plays them: `CamScript_StartScene` 0x176850 with `FindRiders` 0x176720, `RaceScene_UpdateCastClips` 0x177020, `IsRiderAnimDone` 0x16db88, `CamScript_ResetActorAnims` 0x176f38 driving the app's riders, replacing `intro::SceneState` / `scene_clips` / `post_scene` and the scene stand-in E11l leaves | any | E11l | | Of E11 |
 | E11n | The riders' camera scripts: `Gate2BaseControl_Enter` 0x105d80 ("RaceStarted") and `SitAndWaitControl_Update` 0x105bc0 ("RaceStarted2") proven empty (`CamScript_Start` 0x175de0 with 0 returns at once); `cBxCamera::vf1` 0x177078's region scan on `ExactCam` (`camera_host::scan_regions`, `Cml::raw_regions`, `CamRegion_CheckTrigger` 0x171e28) | P1 | irregulur/lynx | 2026-12-06 | b809029 |
-| E11p | The camera regions' holds +0x170 (the rider's +0x114 zero) and +0x172 (0x11f488: the rider's +0x1ec, +0x1e8 = 4 and its layer-0 clip phase) in `camera_host::scan_regions` (STANDIN: never hold; no file on the disc sets them, so it changes nothing until a mod does) | any | E11n | irregulur/lynx (2026-12-06) | Gap of E11n |
+| E11p | The camera regions' holds in `camera_host::scan_regions`: +0x170 with no laps left (+0x114, `ExactCam::set_laps`), +0x172 while `Boarder_State4PastHalf` 0x11f488 is false (`control::x1ec_or_half`) | P1 | irregulur/lynx | 2026-12-06 | 6312b8f |
 | E11o | The replay's cameras in the app: `Camera_SetReplayMode`, the camera tracks (`ReplayCamTrack_Generate`, `Replay_UpdateCamTrack`) and "replay cam" / presets on `ExactCam` | any | E11l | | Of E11. Needs a replay in the app |
 
 ## P2 Gameplay systems
@@ -2301,3 +2301,4 @@ matches the original.
 - 2026-12-06 irregulur/lynx: E11n done (b809029); added E11p.
 - 2026-12-06 irregulur/neon: E9p done (42d8bff: live `.ssf` pickups, speed/spin boosts, teleporters, and `cBoostNode` pads wired on disc courses).
 - 2026-12-06 irregulur/neon: marked umbrella row E1b2g7d done (all sub-rows E1b2g7d1–E1b2g7d6 already done); split and claimed E9q (live `.ssf` op 2 `TriggerOp_SpawnEffect` particle bursts, op 23 `Cam_Shake`, and `PickupTime` clock bonus).
+- 2026-12-06 irregulur/lynx: E11p done (6312b8f).
