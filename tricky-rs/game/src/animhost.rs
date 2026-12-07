@@ -1493,6 +1493,11 @@ impl RiderAnim {
     pub fn update_lean_anim(&self, x: f32, y: f32, stance: u32, rand_game: &mut dyn FnMut() -> u32) {
         self.lock().update_lean_anim(self.slot, x, y, stance, rand_game);
     }
+    /// `rider+0x1e0`: shove heading set by `Boarder_UpdateLeanAnim` 0x127918 for `Boarder_RiderCollisions` 0x123fc8.
+    pub fn shove_heading(&self) -> f32 {
+        let h = self.lock();
+        f32::from_bits(h.mem.r32(AnimHost::rider_addr(self.slot) + 0x1e0))
+    }
     pub fn turn_all_layers(&self, angle: f32) {
         self.lock().turn_all_layers(self.slot, angle);
     }

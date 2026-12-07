@@ -292,26 +292,37 @@ pub fn bump(a: &mut Rider, b: &mut Rider) {
 }
 
 /// A shove (clip 0x15, `Boarder_RiderCollisions` 0x123fc8, exact through `hit::shove`): if `to` is in reach of
-/// `from`'s shove (150 cm along its up, 180 cm across, 55° of the side it shoves to, `from.shove_side`), the hit it
-/// takes, as a change of velocity (m/s). STANDIN: the rider's frame (rider+0x4aa0..0x4ad0) as our heading, right,
-/// world up and position; the shove's heading (rider+0x1e0) 0 to the right, π to the left; never knockdown practice.
+/// `from`'s shove (150 cm along its up, 180 cm across, 55° of its shove heading `rider+0x1e0`), the hit it takes,
+/// as a change of velocity (m/s). Uses `from.board_frame()` (`rider+0x4aa0..+0x4ac0`), `pivot_frame_pos()`
+/// (`rider+0x4ad0`), and `AnimHost::shove_heading()` (`rider+0x1e0`, falling back to `from.shove_side` ±π/2 when
+/// `AnimHost` is absent).
 pub fn shove_push(from: &Rider, to: &Rider) -> Option<Vec3> {
-    let g = |v: Vec3, k: f32, w: f32| [v.x * k, v.z * k, v.y * k, w];
-    let side = Vec3::new(from.yaw.cos(), 0.0, -from.yaw.sin());
+    let f = from.board_frame();
+    let heading = from.anim.as_ref().map_or_else(
+        || if from.shove_side >= 0.0 { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::FRAC_PI_2 },
+        |a| a.shove_heading(),
+    );
+    let p4 = |p: [f32; 3]| [p[0], p[1], p[2], 1.0];
     let me = crate::hit::ShoveRider {
-        pos: g(from.pos, 100.0, 1.0),
-        vel: g(from.vel, 100.0, 0.0),
-        fwd: g(crate::rider::heading(from.yaw), 1.0, 0.0),
-        side: g(side, 1.0, 0.0),
-        up: [0.0, 0.0, 1.0, 0.0],
-        at: g(from.pos, 100.0, 1.0),
-        heading: if from.shove_side >= 0.0 { 0.0 } else { std::f32::consts::PI },
+        pos: crate::rider::ground_tick::to_game(from.pos, 100.0, 1.0),
+        vel: crate::rider::ground_tick::to_game(from.vel, 100.0, 0.0),
+        fwd: f[0],
+        side: f[1],
+        up: f[2],
+        at: p4(from.pivot_frame_pos()),
+        heading,
         speed_stat: from.speed_stat(),
         stability: from.stats.bytes[crate::stats::STABILITY],
     };
-    let other = crate::hit::ShoveRider { pos: g(to.pos, 100.0, 1.0), vel: g(to.vel, 100.0, 0.0), at: g(to.pos, 100.0, 1.0), speed_stat: to.speed_stat(), ..me };
+    let other = crate::hit::ShoveRider {
+        pos: crate::rider::ground_tick::to_game(to.pos, 100.0, 1.0),
+        vel: crate::rider::ground_tick::to_game(to.vel, 100.0, 0.0),
+        at: p4(to.pivot_frame_pos()),
+        speed_stat: to.speed_stat(),
+        ..me
+    };
     let (speed, n) = crate::hit::shove(&me, &other, false)?;
-    Some(Vec3::new(n[0], n[2], n[1]) * (speed / 100.0))
+    Some(crate::rider::ground_tick::port_dir(n) * (speed / 100.0))
 }
 
 /// Tokyo Megaplex's lap tube (level effects cLapBoostNode, cZBoostNode, cTubeEndBoostNode): at the
@@ -421,5 +432,29 @@ mod draw_tests {
         assert_eq!(got[1].up, u(second[9]));
         // nine draws a piece and none more
         assert_eq!(streams().fx(), d());
+    }
+
+    #[test]
+    fn shove_push_hits_rider_in_right_and_left_shove_cones() {
+        let mut me = Rider::new(Vec3::ZERO, 0.0);
+        me.grounded = true;
+        me.motion = 2;
+        // Rider facing -Z (yaw = 0): +X is right, -X is left, -Z is forward
+        let right_opp = Rider::new(Vec3::new(1.2, 0.0, 0.0), 0.0);
+        let left_opp = Rider::new(Vec3::new(-1.2, 0.0, 0.0), 0.0);
+        let far_opp = Rider::new(Vec3::new(3.0, 0.0, 0.0), 0.0);
+
+        // Shove right (+1.0) hits opponent to the right and misses left/far
+        me.shove_side = 1.0;
+        let push_r = shove_push(&me, &right_opp).expect("right shove should hit opponent at +X");
+        assert!(push_r.x > 0.0, "push should push opponent further right: {push_r:?}");
+        assert!(shove_push(&me, &left_opp).is_none(), "right shove should miss opponent at -X");
+        assert!(shove_push(&me, &far_opp).is_none(), "shove should miss opponent past 1.8 m");
+
+        // Shove left (-1.0) hits opponent to the left and misses right
+        me.shove_side = -1.0;
+        let push_l = shove_push(&me, &left_opp).expect("left shove should hit opponent at -X");
+        assert!(push_l.x < 0.0, "push should push opponent further left: {push_l:?}");
+        assert!(shove_push(&me, &right_opp).is_none(), "left shove should miss opponent at +X");
     }
 }

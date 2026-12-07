@@ -2620,3 +2620,12 @@ Test: `take_off_jumps_only_out_of_the_jump_state` (`rider/ground_tick.rs`): the 
   - Wired `SpinCall::Lean` (`Boarder_UpdateLeanAnim` `0x127918`) onto `AnimRider::update_lean_anim` and `SpinCall::LandingAlign` (`SpinControl_CalcLandingAlign` `0x11db00`) onto `spin::landing_align`.
 - **Sub-tick board-frame interpolation** (`src/main.rs`): `DrawLerp` now marks and interpolates `board_frame_raw`'s rotation (`slerp`) and hip-pivot offset (`lerp`) between 60 Hz ticks so flips and spins do not stutter on >60 Hz displays.
 - Verified by `rider::control_tick::tests::{spin_enter_defers_until_takeoff_uses_fresh_windup_and_clears_steer_lean, spin_tick_persists_late_windup_and_caps_flip_at_120_degrees}` (14/14 `rider` lib tests) and `cargo check --bin tricky-rs`.
+
+
+## G1c: right-stick shove & knockdown hit window (`Boarder_RiderCollisions` 0x123fc8, irregulur/neon, 2026-12-06)
+
+- **Proven**: `PadHost` (`padhost.rs`) -> `controls::get_controls` (`ShoveSide` axis 5 / `ShoveFwd` axis 6) -> `CruiseControl_Update` / `BumpControl_Update` / `LandNormalControl_Update` / `SpinState_Update` already drove `Boarder_UpdateLeanAnim` `0x127918` (`AnimHost::update_lean_anim`), writing `rider+0x1e0` (`shove_heading`) and playing layer-1 shove clips `0x205..0x208` (type `0x15`). However, `src/main.rs` previously only tested `props::shove_push` on a single-frame `KeyF` or L3/R3 click (ignoring layer-1 clip `0x15` completely), and `props::shove_push` had a flipped Z coordinate and wrong fallback heading (`0`/`π` instead of `-π/2`/`+π/2`).
+- Exposed `RiderAnim::shove_heading()` (`rider+0x1e0`, `animhost.rs`).
+- Updated `props::shove_push` (`props.rs`) to use `from.board_frame()` (`rider+0x4aa0..+0x4ac0`), `pivot_frame_pos()` (`rider+0x4ad0`), `ground_tick::to_game` / `port_dir`, and `AnimHost::shove_heading()` (fallback `∓π/2` matching `hit::shove`'s `-atan2(d_right, d_fwd)`).
+- Wired `Boarder_RiderCollisions` `0x123fc8`'s active shove hit window (`a.clip_type(1) == 0x15 && a.test_flag(1, 1) && !a.test_flag(2, 1)`, 3-tick per-opponent cooldown) in `ride()`'s 60 Hz tick loop (`src/main.rs`), calling `props::shove_push`, `take_hit`, `Rider::knocked_someone()` (`Boarder_ScoreKnockdown` `0x11e9a0`), grudge, and speech; kept the fallback (including right-stick flicks) when `AnimHost` is absent.
+- Verified by `props::draw_tests::shove_push_hits_rider_in_right_and_left_shove_cones`, `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`.

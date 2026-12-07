@@ -2013,11 +2013,11 @@ fn ride(
     world: Res<World>, rails: Res<RailsRes>, mut rider: ResMut<RiderRes>, mut race: ResMut<RaceRes>,
     mut opponents: ResMut<Opponents>, lib: Res<CharLib>, mut props: ResMut<Props>,
     (mut game, list, mut career, mut roster): (ResMut<ui::Game>, Res<LevelList>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>),
-    mut ride_local: Local<(f32, Option<rider::AiDriver>, bool, Vec<Vec<[f32; 2]>>)>, mut wa: Option<ResMut<worldanim::WorldAnim>>,
+    mut ride_local: Local<(f32, Option<rider::AiDriver>, bool, Vec<Vec<[f32; 2]>>, Vec<u8>)>, mut wa: Option<ResMut<worldanim::WorldAnim>>,
     (mut pad_host, mut tutorial): (ResMut<padhost::PadHost>, ResMut<tutorial::TutorialHost>), mut rumble_out: EventWriter<bevy::input::gamepad::GamepadRumbleRequest>,
 ) {
-    // the AI skill clock, autoplay driver, TRICKY_RESTARTAT latch and the riders' pair records (rider+0x40 + 0x20 × k)
-    let (skill_clock, auto, restarted, pair_recs) = &mut *ride_local;
+    // the AI skill clock, autoplay driver, TRICKY_RESTARTAT latch, pair records (rider+0x40 + 0x20 × k), and player shove cooldowns
+    let (skill_clock, auto, restarted, pair_recs, shove_cd) = &mut *ride_local;
     let first_pad: Option<(Entity, &Gamepad)> = pads.iter().next();
     let RiderRes(r, lerp) = &mut *rider;
     let key = |a: KeyCode, b: KeyCode| keys.pressed(a) || keys.pressed(b);
@@ -2155,15 +2155,21 @@ fn ride(
     // the reset button (select, backspace) goes to the rider's controls in the pad word on the next tick
     // (`Boarder_RequestReset` 0x118f10 with +0x304 = 0: `Boarder_PlaceAt` charges the meter 0.12)
     let mut reset_once = unstick;
-    // F: shove whoever is alongside. Knocking a rival down is worth boost, as in the original.
-    let shove = keys.just_pressed(KeyCode::KeyF) || pads.iter().any(|(_, p)| p.just_pressed(GamepadButton::RightThumb) || p.just_pressed(GamepadButton::LeftThumb));
-    if shove && playing && r.crashed <= 0.0 && race.0.state == RaceState::Running {
+    // Fallback shove when disc `AnimHost` is absent (folder level): F, right-stick flick, or L3/R3 click.
+    // With `AnimHost` loaded, right-stick (`ShoveSide`/`ShoveFwd`) and F drive `Boarder_UpdateLeanAnim` 0x127918
+    // (layer-1 clip type 0x15) and `Boarder_RiderCollisions` 0x123fc8 evaluates hits in the 60 Hz tick loop below.
+    let stick_shove = pads.iter().any(|(_, p)| {
+        let rx = p.get(GamepadAxis::RightStickX).unwrap_or(0.0);
+        let ry = p.get(GamepadAxis::RightStickY).unwrap_or(0.0);
+        rx.abs() > 0.5 || ry.abs() > 0.5
+    });
+    let shove = r.anim.is_none() && (keys.just_pressed(KeyCode::KeyF) || stick_shove || pads.iter().any(|(_, p)| p.just_pressed(GamepadButton::RightThumb) || p.just_pressed(GamepadButton::LeftThumb)));
+    if shove && playing && r.crashed <= 0.0 && race.0.state == RaceState::Running && r.shove <= 0.0 {
         let mut hit = false;
         r.shove = 0.7;
         let right = Vec3::new(r.yaw.cos(), 0.0, -r.yaw.sin());
         let nearest = opponents.0.iter().map(|o| o.rider.pos - r.pos).min_by(|a, b| a.length().total_cmp(&b.length()));
         r.shove_side = nearest.map_or(1.0, |d| if d.dot(right) >= 0.0 { 1.0 } else { -1.0 });
-        // the shove reaches a rider within 1.5 m up or down, 1.8 m across and 55 degrees of the side shoved to
         for o in opponents.0.iter_mut() {
             if o.rider.crashed > 0.0 { continue; }
             if let Some(push) = props::shove_push(r, &o.rider) {
@@ -2172,7 +2178,6 @@ fn ride(
                 let down = o.rider.take_hit(push, false);
                 o.rider.speech.push(tricky_game::rider::RiderSpeech::Shoved);
                 if down { hit = true; }
-                // the rider remembers it (Rider_OnKnockedDownBy): 30 for a knockdown, 15 for a stumble
                 let now = race.0.time;
                 if let Some(g) = o.grudge.as_mut() {
                     let grudge = if down { g.hit(30.0, now) } else if !was && o.rider.stumbling() { g.hit(15.0, now) } else { false };
@@ -2181,8 +2186,7 @@ fn ride(
             }
         }
         if hit {
-            // a knockdown fills the meter, as in the original (`HUD_DrawPlayerSprites` 0x1a2c40: 0xe93)
-            r.add_meter(1.0);
+            r.knocked_someone();
             r.last_trick = game.text.knockdown();
             r.trick_timer = 2.5;
         }
@@ -2715,8 +2719,39 @@ fn ride(
                         if down || (!was && r.stumbling()) { if let Some(g) = o.grudge.as_mut() { g.got_even(down); } }
                     }
                 }
-                // running into each other: a rider the player knocks about remembers (30 down, 9 off balance)
+                // `Boarder_RiderCollisions` 0x123fc8 shove hit window (row G1c): while the player's layer-1 clip is
+                // a shove (type 0x15, started by `Boarder_UpdateLeanAnim` 0x127918 from right-stick `ShoveSide` /
+                // `ShoveFwd` or F) between markers 1 and 2 (`test_flag(1, 1) && !test_flag(2, 1)`), test `hit::shove`
+                // against each opponent with the 3-tick per-pair cooldown.
+                if shove_cd.len() < opponents.0.len() {
+                    shove_cd.resize(opponents.0.len(), 0);
+                }
+                shove_cd[i] = shove_cd[i].saturating_sub(1);
+                let player_shoving = playing
+                    && race.0.state == RaceState::Running
+                    && r.crashed <= 0.0
+                    && r.anim.as_ref().is_some_and(|a| a.clip_type(1) == 0x15 && a.test_flag(1, 1) && !a.test_flag(2, 1));
                 let o = &mut opponents.0[i];
+                if player_shoving && o.rider.crashed <= 0.0 && shove_cd[i] == 0 {
+                    if let Some(push) = props::shove_push(r, &o.rider) {
+                        let was = o.rider.stumbling();
+                        o.rider.hit_by = r.slot;
+                        shove_cd[i] = 4;
+                        let down = o.rider.take_hit(push, false);
+                        o.rider.speech.push(tricky_game::rider::RiderSpeech::Shoved);
+                        let now = race.0.time;
+                        if let Some(g) = o.grudge.as_mut() {
+                            let grudge = if down { g.hit(30.0, now) } else if !was && o.rider.stumbling() { g.hit(15.0, now) } else { false };
+                            if grudge { o.rider.speech.push(tricky_game::rider::RiderSpeech::Grudge { at: 0 }); }
+                        }
+                        if down {
+                            r.knocked_someone();
+                            r.last_trick = game.text.knockdown();
+                            r.trick_timer = 2.5;
+                        }
+                    }
+                }
+                // running into each other: a rider the player knocks about remembers (30 down, 9 off balance)
                 let (od, os, pd) = (o.rider.crashed > 0.0, o.rider.stumbling(), r.crashed > 0.0);
                 props::bump(r, &mut o.rider);
                 if let Some(g) = o.grudge.as_mut() {
