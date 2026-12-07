@@ -79,6 +79,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1b | Replace the sound's stand-ins with the ported originals: `SndMgr_GetSlot` 0x211f38 and `Audio_GetRiderListener` 0x20fc60 called in `src/boardsound.rs` (today 0 and 1), `SND_SetMasterVolume` 0x2d2f90 and the music's volume 0x2256a0 made from `src/ui.rs`'s volumes, `Audio_PauseAll` for `src/boardsound.rs`'s own menu/pause silence, the audio system's tick (+0x80) for `src/racespeech.rs`'s race clock, and what writes the race's +0xb0 for `src/racespeech.rs`'s camera position | any | F8 | irregulur/lynx (2026-12-07) | Split of X1. Ported already: X3h (`SndMgr_GetSlot`), G10a (`Audio_GetRiderListener`), G10z5 (`SND_SetMasterVolume`); `Audio_PauseAll`, the +0x80 tick and the +0xb0 writer still to find and port |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
@@ -2357,3 +2358,4 @@ matches the original.
 - 2026-12-07 irregulur/lynx: X6h8 done (a336df9); added X6h9.
 - 2026-12-07 irregulur/lynx: claimed X6h9.
 - 2026-12-07 irregulur/lynx: X6h9 done (b4d8283); added X6h10.
+- 2026-12-07 irregulur/lynx: added X1b (split of X1: the sound's stand-ins); claimed X1b.
