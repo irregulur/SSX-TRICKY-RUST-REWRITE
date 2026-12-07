@@ -37,7 +37,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | E7 | World: terrain tessellation as the game does it, world cells (`World_CellActivate_RunPersistant` 0x25fed0), instance queries `World_QueryInstances` 0x25b878, ray casts `World_RayCast` 0x25aff8 / `World_RayCastInstance` 0x25bf48 | unowned | E3a | | [repo] Split: E7a, E7b, E7c. `collide.rs` (triangle grid of the drawn mesh) is a stand-in for these |
 | E9 | Script machine: `TriggerScript_Run`, `TriggerScript_ExecOp` 0x13bfd0 with every op, controllers (`TriggerScript_Op0_SpawnController` 0x13c600), persistent cell scripts, run at runtime instead of read statically | unowned | E3c | | [repo] `logic.rs` reads SSFLogic.json statically today |
 | E11 | (umbrella: E11m, E11n, E11o) Camera: named cameras `cBxCamera_EvalNamedCam` 0x174888 (ported), director scripts `cBxCamera_RunDirectorScript`, replay and finish cameras, camera collision. Every `camera` function is checked (E11a–E11k); camera collision, director scripts, regions, and director scenes run in the app (E11c1, E11c2, E11d, E11d1, E11l, E11m, E11n, E11p); what is left is the replay's cameras (`E11o`) | any | | | [repo] Chase cam ported in `rider.rs`; free camera is ours (keep, tag) |
-| E11o | The replay's cameras in the app: `Camera_SetReplayMode`, the camera tracks (`ReplayCamTrack_Generate`, `Replay_UpdateCamTrack`) and "replay cam" / presets on `ExactCam` | any | E11l | | Of E11. Needs a replay in the app |
+| E11o | The replay's cameras in the app: `Camera_SetReplayMode`, the camera tracks (`ReplayCamTrack_Generate`, `Replay_UpdateCamTrack`) and "replay cam" / presets on `ExactCam` | any | E11l | irregulur/neon (2026-12-06) | Of E11. Needs a replay in the app |
 
 ## P2 Gameplay systems
 
@@ -2329,3 +2329,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: claimed G1a5b3b (remove remaining `Rider::air_rotation` / `Rider::air_grabs` fallback in `control_tick::SPIN`, update `rider_score` & `TRICKY_TRICKTEST` to use `spin_tick`, and close `G1a5b3b`/`G1a5b3`/`G1a5b`).
 - 2026-12-06 irregulur/neon: G1a5b3b, G1a5b3, G1a5b done (9589867: removed legacy `Rider::air_rotation`/`Rider::air_grabs` fallback in `control_tick::SPIN` and updated `rider_score` & `TRICKY_TRICKTEST` to run `spin_tick`).
 - 2026-12-06 irregulur/neon: closed umbrellas E1b2 and E1b (all sub-rows E1b1 and E1b2a–E1b2r2 already done; zero xorshift stand-ins remain).
+- 2026-12-06 irregulur/neon: claimed E11o (replay cameras on `ExactCam`: `Camera_SetReplayMode`, presets 1..=8, `"replay cam"` chase params/adjust, and `ReplayCamTracks` wired into `main.rs`).
