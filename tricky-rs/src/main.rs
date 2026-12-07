@@ -3706,6 +3706,7 @@ fn chase_camera(
     for o in &opponents.0 {
         all_riders.push(&o.rider);
     }
+    chase.0.set_laps((0..all_riders.len()).map(|k| race.0.laps_left(k)).collect());
     let (mut pos, mut look) = chase.0.update_riders(&world.0, &all_riders, 0, tick.dt());
     if let Some(cml) = race.0.cml.clone() {
         if chase.0.script_active() || *fallback_director {

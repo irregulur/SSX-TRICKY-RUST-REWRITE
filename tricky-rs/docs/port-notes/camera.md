@@ -386,7 +386,10 @@ call-outs through `FeEnv`, floats as bits):
   +0x172. Nearly all are on only for the replay's camera (+0x168); on in play (+0x164) are just two: Tokyo's
   `TR_Finish1` (script `T_Fini1`, near the finish) and Untracked's `LarryCam01`. So in a race the scan almost never
   fires; the replay's regions wait for a replay in the app (row E11o).
-- STANDIN: the holds +0x170 (the rider's +0x114) and +0x172 (0x11f488) never hold (no file sets them); +0x16c reads
-  the rider's +0x418 sign (`Rider::sc.rider_418`).
+- The holds (row E11p): +0x16c reads the rider's +0x418 sign (`Rider::sc.rider_418`); +0x170 holds with no laps left
+  (+0x114, `Race::laps_left` given to `ExactCam::set_laps` each frame from `src/main.rs`); +0x172 holds while
+  `Boarder_State4PastHalf` 0x11f488 is false (`camera_host::state4_past_half` → `control::x1ec_or_half`: the trick
+  held at its marker, `TrickClips::hold_ticks` +0x1ec above 0, or an uber, `TrickClips::stage` +0x1e8 = 4, past half
+  its layer-0 clip, `AnimCtl_GetLayerPhase` 0x15fe70). No file on the disc sets +0x170 or +0x172.
 - Checked: `camera_host`'s unit test `region_scan_starts_scripts_on_its_triggers` (entering, leaving, inside, off,
   held). The scan's order and tests against the original are `camera_ctl::frame`'s (row E11h, function runner).

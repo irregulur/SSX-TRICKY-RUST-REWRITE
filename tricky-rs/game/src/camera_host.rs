@@ -311,6 +311,8 @@ pub struct ExactCam {
     initialized: bool,
     /// Focus rider's `respawns` count as of the last tick (a change triggers `Camera_Cut`).
     seen_respawns: u32,
+    /// Each rider's laps left (+0x114), in the order `update_riders` takes them, for the regions' +0x170 hold
+    laps: Vec<u32>,
 }
 
 impl Default for ExactCam {
@@ -360,6 +362,7 @@ impl Default for ExactCam {
             acc: 0.0,
             initialized: false,
             seen_respawns: 0,
+            laps: Vec::new(),
         }
     }
 }
@@ -379,6 +382,12 @@ impl ExactCam {
         }
         self.regions = cml.raw_regions().into_iter().map(|f| f.into_iter().map(Region::parse).collect()).collect();
         self.cml = Some(cml);
+    }
+
+    /// Each rider's laps left (+0x114: 4 at Tokyo Megaplex's start, one fewer at each lap line, 0 on the other
+    /// courses), in the order [`Self::update_riders`] takes the riders (row E11p)
+    pub fn set_laps(&mut self, laps: Vec<u32>) {
+        self.laps = laps;
     }
 
     /// Set the course's start stage (`Mdl_StageArea_Start`, area 1) and finish (`Mdl_StageArea_Finish`, area 2)
@@ -579,7 +588,10 @@ impl ExactCam {
         // 2b. At a cut (+0xea8 1, +0xeb0 clear) the region scan (row E11n)
         if self.obj[0xea8 / 4] == 1 && self.obj[0xeb0 / 4] == 0 {
             let now: [[f32; 3]; 26] = std::array::from_fn(|i| self.trackers[i].marker);
-            let started = scan_regions(&self.regions, &slots, &now, &self.prev_markers, self.stage_area, self.finish_area, &self.obj);
+            let laps: [u32; 26] = std::array::from_fn(|i| {
+                slots[i].and_then(|r| riders.iter().position(|x| std::ptr::eq(*x, r))).and_then(|k| self.laps.get(k).copied()).unwrap_or(0)
+            });
+            let started = scan_regions(&self.regions, &slots, &laps, &now, &self.prev_markers, self.stage_area, self.finish_area, &self.obj);
             for name in started {
                 self.start_script(&name);
             }
@@ -811,6 +823,14 @@ impl RegionEnv for HostRegionEnv<'_> {
     }
 }
 
+/// `Boarder_State4PastHalf` 0x11f488 (`control::x1ec_or_half`): the trick held at its marker (+0x1ec above 0), or an
+/// uber (+0x1e8 = 4) past half its clip (`AnimCtl_GetLayerPhase` 0x15fe70 on layer 0 ≥ 0.5)
+fn state4_past_half(r: &Rider) -> bool {
+    let tc = &r.trick_ctl;
+    // the layer's phase from the rider's animation (0 with none attached, as the control tick's `layer_phase`)
+    crate::control::x1ec_or_half(tc.hold_ticks as i32, tc.stage as i32, &mut || r.anim.as_ref().map_or(0.0, |a| a.layer_phase(0)))
+}
+
 /// The C string at byte `at` of the camera object
 fn obj_name(obj: &[u32], at: usize) -> Vec<u8> {
     (at..).map(|k| (obj[k / 4] >> (8 * (k % 4))) as u8).take_while(|c| *c != 0).take(64).collect()
@@ -822,7 +842,7 @@ fn obj_name(obj: &[u32], at: usize) -> Vec<u8> {
 /// +0x120, leaving +0x12f, inside +0x13e unless a script runs (`CamScript_IsRunning` 0x175e50) or the camera's
 /// script (+0x34) is already that one (+0x50). Returns the scripts to start, in order.
 pub fn scan_regions(
-    files: &[Vec<Region>], slots: &[Option<&Rider>; 26], now: &[[f32; 3]; 26], prev: &[[f32; 3]; 26],
+    files: &[Vec<Region>], slots: &[Option<&Rider>; 26], laps: &[u32; 26], now: &[[f32; 3]; 26], prev: &[[f32; 3]; 26],
     stage_area: Option<(Vec3, Quat)>, finish_area: Option<(Vec3, Quat)>, obj: &[u32],
 ) -> Vec<String> {
     let mut out = Vec::new();
@@ -837,9 +857,12 @@ pub fn scan_regions(
                 if reg.x16c {
                     held = r.sc.rider_418 < 0;
                 }
-                // STANDIN: +0x170 (the rider's +0x114) and +0x172 (0x11f488) never hold; no course's camera file
-                // sets either (checked on every .CML of the disc)
-                let _ = (reg.x170, reg.x172);
+                if reg.x170 && laps[reg.p.w154 as usize] == 0 {
+                    held = true;
+                }
+                if reg.x172 && !state4_past_half(r) {
+                    held = true;
+                }
             }
             if held {
                 continue;
@@ -1788,8 +1811,9 @@ impl UpdateEnv for HostScriptEnv<'_> {
 mod tests {
     use super::*;
 
-    /// A region body as the camera files hold it: a cube of reach 100 at (1000, 2000, 300) on rider slot 0
-    fn region_body(on: bool, triggers: [u32; 3], x16c: bool) -> Vec<u8> {
+    /// A region body as the camera files hold it: a cube of reach 100 at (1000, 2000, 300) on rider slot 0, with
+    /// the holds +0x16c, +0x170, +0x172
+    fn region_body(on: bool, triggers: [u32; 3], holds: [bool; 3]) -> Vec<u8> {
         let mut b = vec![0u8; 0x194];
         let mut put = |o: usize, v: u32| b[o..o + 4].copy_from_slice(&v.to_le_bytes());
         put(0x3c, 1000f32.to_bits());
@@ -1800,15 +1824,17 @@ mod tests {
         put(0x158, triggers[1]);
         put(0x160, triggers[2]);
         put(0x164, on as u32);
-        put(0x16c, x16c as u32);
+        put(0x16c, holds[0] as u32);
+        put(0x170, holds[1] as u32 | (holds[2] as u32) << 16);
         for (o, n) in [(0x120, &b"In"[..]), (0x12f, b"Out"), (0x13e, b"Stay")] {
             b[o..o + n.len()].copy_from_slice(n);
         }
         b
     }
 
-    /// `cBxCamera::vf1` 0x177078's region scan (row E11n): an entering, leaving and inside trigger on the focus
-    /// slot's marker, the region off, and +0x16c holding back a rider not over the line
+    /// `cBxCamera::vf1` 0x177078's region scan (rows E11n, E11p): an entering, leaving and inside trigger on the
+    /// focus slot's marker, the region off, and the holds: +0x16c a rider not over the line, +0x170 no laps left,
+    /// +0x172 `Boarder_State4PastHalf` 0x11f488 false
     #[test]
     fn region_scan_starts_scripts_on_its_triggers() {
         let at = [1000.0, 2000.0, 300.0];
@@ -1816,21 +1842,35 @@ mod tests {
         let pts = |p: [f32; 3]| -> [[f32; 3]; 26] { std::array::from_fn(|i| if i == 0 { p } else { away }) };
         let none: [Option<&Rider>; 26] = [None; 26];
         let obj = vec![0u32; 0xec0 / 4];
-        let scan = |reg: Region, slots: &[Option<&Rider>; 26], now, prev| {
-            scan_regions(&[vec![reg]], slots, &pts(now), &pts(prev), None, None, &obj)
+        let scan = |reg: Region, slots: &[Option<&Rider>; 26], lap: u32, now, prev| {
+            let laps = [lap; 26];
+            scan_regions(&[vec![reg]], slots, &laps, &pts(now), &pts(prev), None, None, &obj)
         };
         let reg = |on, t, h| Region::parse(&region_body(on, t, h));
-        assert_eq!(scan(reg(true, [1, 0, 0], false), &none, at, away), vec!["In".to_string()]);
-        assert!(scan(reg(true, [1, 0, 0], false), &none, at, at).is_empty());
-        assert_eq!(scan(reg(true, [0, 1, 0], false), &none, away, at), vec!["Out".to_string()]);
-        assert_eq!(scan(reg(true, [0, 0, 1], false), &none, at, at), vec!["Stay".to_string()]);
-        assert!(scan(reg(false, [1, 1, 1], false), &none, at, away).is_empty());
+        let no = [false; 3];
+        let in_ = vec!["In".to_string()];
+        assert_eq!(scan(reg(true, [1, 0, 0], no), &none, 0, at, away), in_);
+        assert!(scan(reg(true, [1, 0, 0], no), &none, 0, at, at).is_empty());
+        assert_eq!(scan(reg(true, [0, 1, 0], no), &none, 0, away, at), vec!["Out".to_string()]);
+        assert_eq!(scan(reg(true, [0, 0, 1], no), &none, 0, at, at), vec!["Stay".to_string()]);
+        assert!(scan(reg(false, [1, 1, 1], no), &none, 0, at, away).is_empty());
+        // a missing rider is never held
+        assert_eq!(scan(reg(true, [1, 0, 0], [true; 3]), &none, 0, at, away), in_);
         let mut r = Rider::new(Vec3::ZERO, 0.0);
         r.sc.rider_418 = -1;
         let mut held: [Option<&Rider>; 26] = [None; 26];
         held[0] = Some(&r);
-        assert!(scan(reg(true, [1, 0, 0], true), &held, at, away).is_empty());
-        assert_eq!(scan(reg(true, [1, 0, 0], false), &held, at, away), vec!["In".to_string()]);
+        assert!(scan(reg(true, [1, 0, 0], [true, false, false]), &held, 0, at, away).is_empty());
+        assert_eq!(scan(reg(true, [1, 0, 0], no), &held, 0, at, away), in_);
+        // +0x170: held with no laps left
+        assert!(scan(reg(true, [1, 0, 0], [false, true, false]), &held, 0, at, away).is_empty());
+        assert_eq!(scan(reg(true, [1, 0, 0], [false, true, false]), &held, 2, at, away), in_);
+        // +0x172: held until the trick is held at its marker (+0x1ec above 0)
+        assert!(scan(reg(true, [1, 0, 0], [false, false, true]), &held, 0, at, away).is_empty());
+        let mut r2 = r.clone();
+        r2.trick_ctl.hold_ticks = 1;
+        held[0] = Some(&r2);
+        assert_eq!(scan(reg(true, [1, 0, 0], [false, false, true]), &held, 0, at, away), in_);
     }
 
     #[test]
