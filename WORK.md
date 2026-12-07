@@ -79,7 +79,6 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
-| X1a | Wire player & AI selected outfits (`game.flow.choices.outfit[0]`, `RosterRow::outfit_index`) into `CharLib`, `Opponent`, `RiderVisual`, `sync_visuals`, and `spawn_visual` (`src/main.rs`), loading all 6 disc outfits (`{r}{1..=6}_{suit,boot}.ssh`) and removing the hardcoded outfit-1 `STANDIN` | any | G9u1 | irregulur/neon (2026-12-06) | Split of X1 / G9u3 |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
@@ -100,6 +99,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| X1a | Wire player & AI selected outfits (`game.flow.choices.outfit[0]`, `RosterRow::outfit_index`) into `CharLib`, `Opponent`, `RiderVisual`, `sync_visuals`, and `spawn_visual` (`src/main.rs`), loading all 6 disc outfits (`{r}{1..=6}_{suit,boot}.ssh`) via `ssh::rider_texture_path` and removing the hardcoded outfit-1 `STANDIN` (verified `cargo check --bin tricky-rs`, `function_index.py names`, `check_no_game_files.py`) | P4 | irregulur/neon | 2026-12-06 | 6ee666bc |
 | G11 | (umbrella: G11a–G11g) All pre-race/post-race scenes and `.SSS`/`.MPC` video systems ported, checked, and wired into the app | P2 | irregulur/neon | 2026-12-06 | d94a5f5c |
 | G11a | (umbrella: G11a1–G11a4) All `.SSS` and `.MPC` movie formats & players ported, checked, and wired into the app | P2 | irregulur/neon | 2026-12-06 | d94a5f5c |
 | G11a2 | (umbrella: G11a2a, G11a2b) `.MPC` movie demuxing, pure-Rust MPEG-2 decoding, EA-XA audio decoding, and in-app playback complete | P2 | irregulur/neon | 2026-12-06 | d94a5f5c |
@@ -2342,3 +2342,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: claimed G11a2b (decode `.MPC` MPEG-2 video via pure-Rust MIT `oxideav-mpeg12video` + BT.601 YCbCr->RGBA and wire in-app `cVideoModule` / `cPS2VideoPlayer` movie playback with audio & skip).
 - 2026-12-06 irregulur/neon: G11a2b, G11a2, G11a, G11 done (d94a5f5c: pure-Rust MIT `oxideav-mpeg12video` `.MPC` decoder + `src/movie.rs` `MoviePlayer` wired into `main.rs`, verified `EABIG.MPC` 77/77 frames + 48 kHz audio).
 - 2026-12-06 irregulur/neon: added and claimed X1a (wire selected player & AI outfits `1..=6` from disc `.ssh` into `CharLib`/`Opponent`/`RiderVisual`/`spawn_visual`, removing the outfit-1 `STANDIN` in `src/main.rs`).
+- 2026-12-06 irregulur/neon: X1a done (player & AI selected outfits `1..=6` loaded from disc `.ssh` and wired through `CharLib`/`Opponent`/`RiderVisual`/`sync_visuals`/`spawn_visual`, removing outfit-1 `STANDIN` in `src/main.rs`).
