@@ -81,6 +81,7 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3t | Split of X3: all 8 remaining `ported` `hud` functions (`0x14eee8`, `0x19c858`, `0x19cca8`, `0x19cf70`, `0x19d0c0`, `0x1a91c8`, `0x1f1580`, `0x1fccc8`) and all 3 remaining `ported` `lib-eamem` functions (`0x2ced00`, `0x2ceec0`, `0x2cf648`) checked bit-for-bit against `SLUS_203.26` | any | F4 | irregulur/neon (2026-12-06) | Split of X3; brings `hud` (82/82) and `lib-eamem` (37 checked + 48 host) to 100% checked/host |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2343,3 +2344,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: G11a2b, G11a2, G11a, G11 done (d94a5f5c: pure-Rust MIT `oxideav-mpeg12video` `.MPC` decoder + `src/movie.rs` `MoviePlayer` wired into `main.rs`, verified `EABIG.MPC` 77/77 frames + 48 kHz audio).
 - 2026-12-06 irregulur/neon: added and claimed X1a (wire selected player & AI outfits `1..=6` from disc `.ssh` into `CharLib`/`Opponent`/`RiderVisual`/`spawn_visual`, removing the outfit-1 `STANDIN` in `src/main.rs`).
 - 2026-12-06 irregulur/neon: X1a done (player & AI selected outfits `1..=6` loaded from disc `.ssh` and wired through `CharLib`/`Opponent`/`RiderVisual`/`sync_visuals`/`spawn_visual`, removing outfit-1 `STANDIN` in `src/main.rs`).
+- 2026-12-06 irregulur/neon: split and claimed X3t (all 8 remaining `ported` `hud` functions + all 3 remaining `ported` `lib-eamem` functions checked bit-for-bit against `SLUS_203.26`).
