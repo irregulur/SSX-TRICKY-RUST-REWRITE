@@ -87,7 +87,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h6 | `worldsound.rs`'s placed one-shots: the fade over 25 when culled (`SndVoice_Stop` 0x20b0b8's `SndHandle_Fade`), an instance kept until `BankMonitor_FindFreeInstance` 0x20bce8 frees it (a culled or ended one-shot starts again when the listener comes back), the layer's random pan (+0x12, `SndVoice_PlayLayer` 0x2d59d8) and each layer's own pan; and `racespeech.rs`'s landing sound (X6j) placed each tick (fall-off, Doppler, pan) instead of once | any | X6h5 | | Gap of X6h5 |
+| X6h6 | `worldsound.rs`'s placed one-shots: the fade over 25 when culled (`SndVoice_Stop` 0x20b0b8's `SndHandle_Fade`), an instance kept until `BankMonitor_FindFreeInstance` 0x20bce8 frees it (a culled or ended one-shot starts again when the listener comes back), the layer's random pan (+0x12, `SndVoice_PlayLayer` 0x2d59d8) and each layer's own pan; and `racespeech.rs`'s landing sound (X6j) placed each tick (fall-off, Doppler, pan) instead of once | any | X6h5 | irregulur/lynx (2026-12-06) | Gap of X6h5 |
 
 ## P5 Later
 
@@ -2333,3 +2333,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: claimed E11o (replay cameras on `ExactCam`: `Camera_SetReplayMode`, presets 1..=8, `"replay cam"` chase params/adjust, and `ReplayCamTracks` wired into `main.rs`).
 - 2026-12-06 irregulur/neon: E11o and umbrella E11 done (c5736a7: `Camera_SetReplayMode`, presets `1..=8`, `"replay cam"` chase params/adjust, `ReplayCamTracks` on `ExactCam`, and `ReplayCamRes` in `main.rs`).
 - 2026-12-06 irregulur/lynx: X6h5 done (f5b1fac); added X6h6.
+- 2026-12-06 irregulur/lynx: claimed X6h6.
