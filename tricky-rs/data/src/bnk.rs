@@ -24,6 +24,8 @@ pub struct Layer {
     pub root: u8,
     pub bend_range: u8,
     pub pan: u8,
+    /// tag 0x0d: the random pan range, MIDI pan steps either way (`SND_ParsePTLayer` out +0x12)
+    pub pan_rand: u8,
     pub vol: u8,
     pub detune: i32,
     /// tag 0x11: the random pitch range, cents either way
@@ -236,6 +238,7 @@ fn parse_program(data: &[u8], mut off: usize) -> Option<Program> {
             root: *pt.get(&0x07).unwrap_or(&60) as u8,
             bend_range: *pt.get(&0x0a).unwrap_or(&0) as u8,
             pan: *pt.get(&0x0c).unwrap_or(&64) as u8,
+            pan_rand: *pt.get(&0x0d).unwrap_or(&0) as u8,
             vol: *pt.get(&0x0e).unwrap_or(&127) as u8,
             detune: detune_raw,
             pitch_rand: *pt.get(&0x11).unwrap_or(&0) as u32 as i32,

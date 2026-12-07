@@ -29,8 +29,11 @@ pub struct WorldSounds {
     files: HashMap<String, Handle<AudioSource>>,
     /// per file: (root note, volume 0..127, detune cents, pitch randomness cents)
     meta: HashMap<String, (f32, f32, f32, f32)>,
-    /// per file from the disc's banks: its program's pan byte (64 the middle; row X6h5)
-    pans: HashMap<String, u8>,
+    /// per file from the disc's banks: its layer's pan byte (64 the middle) and random pan range (rows X6h5, X6h6)
+    pans: HashMap<String, (u8, u8)>,
+    /// per premixed program (`_mix.wav`): each layer apart, as `premix` makes it, with its pan and random pan (row
+    /// X6h6: a program's layers each play at their own pan)
+    parts: HashMap<String, Vec<crate::panned::Layer>>,
     /// flat spectator chant list fallback when `speech_groups` is absent
     speech: Vec<String>,
     /// `Audio_LoadChantBanks` 0x22dce0 groups: generic chants (`GENERAL%d`) and per-character chants (`<NAME>%d`)
@@ -61,16 +64,9 @@ pub struct WorldSounds {
 #[derive(Component)]
 pub struct WorldLoop;
 
-/// A script's op-8 sound while it plays (row X6f).
+/// A script's op-8 sound's voice while it plays (row X6f).
 #[derive(Component)]
 pub struct ScriptShot;
-
-/// A one-shot heard from a place: its level before the fall-off, the place, the fall-off distance (metres), its own
-/// speed and its distance last tick (−1 at first), for `BankInstance_UpdatePositional` 0x20b700's fall-off and
-/// Doppler each tick (rows X6h3, X6h4); its cull distance (+0x8c, 0 none), whether it plays (+8), the sound to start
-/// again and its pan (row X6h5).
-#[derive(Component)]
-pub struct Placed { base: f32, pos: Vec3, far: f32, speed: f32, last: f32, cull: f32, playing: bool, src: Handle<crate::panned::PannedSound>, pan: crate::panned::Pan }
 
 fn g2b(v: Vec3) -> Vec3 { Vec3::new(v.x, v.z, -v.y) * 0.01 }
 
@@ -115,6 +111,15 @@ impl WorldSounds {
         let h = assets.add(AudioSource { bytes: bytes.into() });
         self.files.insert(name.to_string(), h.clone());
         Some(h)
+    }
+    /// What a play of `name` sounds: its layers apart with their pans (a premixed program's), or the one sample at its
+    /// layer's pan (64 without one: the export's files).
+    fn layers_of(&mut self, assets: &mut Assets<AudioSource>, name: &str) -> Option<Vec<crate::panned::Layer>> {
+        if let Some(p) = self.parts.get(name) { return Some(p.clone()); }
+        let h = self.get(assets, name)?;
+        let bytes = assets.get(&h)?.bytes.clone();
+        let (pan, pan_rand) = self.pans.get(name).copied().unwrap_or((64, 0));
+        Some(vec![crate::panned::Layer { bytes, pan, pan_rand }])
     }
     /// Pitch and level of a bank sample from its program settings (`SndVoice_PlayLayer` 0x2d59d8 +
     /// `Snd_RandRange` 0x2dff90 -> `Snd_Rand` 0x2d6928 + `Snd_CentsToPitchMult` 0x2d51f8).
@@ -281,6 +286,32 @@ pub struct ProgWavs { pub file: String, pub loop_file: Option<String>, pub mix_f
 /// cut after their loop end; each resampled (linear) to the first's rate by its root note and detune, scaled by
 /// its volume, and summed.
 pub fn premix(layers: &[tricky_data::bnk::Layer]) -> Vec<u8> {
+    let tracks = premix_tracks(layers);
+    let nch = tracks.iter().map(Vec::len).max().unwrap_or(1);
+    let n = tracks.iter().map(|t| t[0].len()).max().unwrap_or(0);
+    let mut out = vec![vec![0.0f64; n]; nch];
+    for t in &tracks {
+        for (c, oc) in out.iter_mut().enumerate() {
+            for (i, v) in t[c.min(t.len() - 1)].iter().enumerate() { oc[i] += v; }
+        }
+    }
+    let pcm: Vec<i16> = (0..n).flat_map(|i| out.iter().map(move |c| (c[i] as i64).clamp(-32768, 32767) as i16)).collect();
+    tricky_data::bnk::encode_wav(&pcm, layers[0].rate, nch as u8)
+}
+
+/// `premix`'s layers each apart (resampled to the first layer's rate, at their levels), to play at their own pans.
+pub fn premix_parts(layers: &[tricky_data::bnk::Layer]) -> Vec<Vec<u8>> {
+    premix_tracks(layers)
+        .into_iter()
+        .map(|t| {
+            let n = t[0].len();
+            let pcm: Vec<i16> = (0..n).flat_map(|i| t.iter().map(move |c| (c[i] as i64).clamp(-32768, 32767) as i16)).collect();
+            tricky_data::bnk::encode_wav(&pcm, layers[0].rate, t.len() as u8)
+        })
+        .collect()
+}
+
+fn premix_tracks(layers: &[tricky_data::bnk::Layer]) -> Vec<Vec<Vec<f64>>> {
     let rate_out = layers[0].rate as f64;
     let mut tracks: Vec<Vec<Vec<f64>>> = Vec::new();
     for (k, l) in layers.iter().enumerate() {
@@ -299,16 +330,7 @@ pub fn premix(layers: &[tricky_data::bnk::Layer]) -> Vec<u8> {
             }).collect()
         }).collect());
     }
-    let nch = tracks.iter().map(Vec::len).max().unwrap_or(1);
-    let n = tracks.iter().map(|t| t[0].len()).max().unwrap_or(0);
-    let mut out = vec![vec![0.0f64; n]; nch];
-    for t in &tracks {
-        for (c, oc) in out.iter_mut().enumerate() {
-            for (i, v) in t[c.min(t.len() - 1)].iter().enumerate() { oc[i] += v; }
-        }
-    }
-    let pcm: Vec<i16> = (0..n).flat_map(|i| out.iter().map(move |c| (c[i] as i64).clamp(-32768, 32767) as i16)).collect();
-    tricky_data::bnk::encode_wav(&pcm, layers[0].rate, nch as u8)
+    tracks
 }
 
 impl WorldSounds {
@@ -323,19 +345,19 @@ impl WorldSounds {
             let mut w = ProgWavs { file: format!("{stem}/{stem}_{p}.wav"), ..default() };
             self.bytes.insert(w.file.clone(), l.wav());
             self.meta.insert(w.file.clone(), tune);
-            // STANDIN: the first layer's pan alone, for `SndVoice_PlayLayer`'s random pan (layer +0x12) and each
-            // layer's own (a premixed program plays at the middle)
-            self.pans.insert(w.file.clone(), l.pan);
+            self.pans.insert(w.file.clone(), (l.pan, l.pan_rand));
             if let Some(b) = l.loop_wav() {
                 let name = format!("{stem}/{stem}_{p}_loop.wav");
                 self.bytes.insert(name.clone(), b);
                 self.meta.insert(name.clone(), tune);
-                self.pans.insert(name.clone(), l.pan);
+                self.pans.insert(name.clone(), (l.pan, l.pan_rand));
                 w.loop_file = Some(name);
             }
             if prog.layers.len() > 1 {
                 let name = format!("{stem}/{stem}_{p}_mix.wav");
                 self.bytes.insert(name.clone(), premix(&prog.layers));
+                let parts = premix_parts(&prog.layers).into_iter().zip(&prog.layers);
+                self.parts.insert(name.clone(), parts.map(|(b, l)| crate::panned::Layer { bytes: b.into(), pan: l.pan, pan_rand: l.pan_rand }).collect());
                 // a premixed set of layers already carries its levels and pitches
                 self.meta.insert(name.clone(), (60.0, 127.0, 0.0, l.pitch_rand as f32));
                 w.mix_file = Some(name);
@@ -463,13 +485,13 @@ pub fn world_sound(
     time: Res<Time>, level: Res<LevelRes>, world: Res<World>, game: Res<ui::Game>, mode: Res<Mode>, sounds: Res<crate::sound::Sounds>,
     race: Res<RaceRes>, mut ws: ResMut<WorldSounds>, mut rider: ResMut<RiderRes>, mut props: ResMut<Props>, (mut parts, mut wa, shots_q): (ResMut<crate::particles::Particles>, ResMut<crate::worldanim::WorldAnim>, Query<(), With<ScriptShot>>),
     mut assets: ResMut<Assets<AudioSource>>, mut commands: Commands, cam: Query<&GlobalTransform, With<Camera3d>>,
-    (mut sinks, mut placed): (Query<&mut AudioSink, With<WorldLoop>>, Query<(Entity, &mut Placed, Option<&mut AudioSink>), Without<WorldLoop>>),
-    (mut panned, exact_cam, career): (ResMut<Assets<crate::panned::PannedSound>>, Res<crate::CamRes>, Res<ui::CareerRes>),
+    (mut sinks, placed): (Query<&mut AudioSink, With<WorldLoop>>, Query<(Entity, &crate::panned::Placed)>),
+    (mut panned, exact_cam, career, mut monitor): (ResMut<Assets<crate::panned::PannedSound>>, Res<crate::CamRes>, Res<ui::CareerRes>, ResMut<crate::panned::Monitor>),
 ) {
     if !ws.on { return; }
     if ws.level.as_deref() != Some(level.0.dir.as_path()) {
         for (_, (e, _, _)) in ws.active.drain() { commands.entity(e).try_despawn(); }
-        for (e, _, _) in placed.iter() { commands.entity(e).try_despawn(); }
+        crate::panned::clear(&mut commands, &mut monitor, &placed);
         ws.level = Some(level.0.dir.clone());
         let dir = level.0.dir.clone();
         ws.load_level(&dir);
@@ -485,12 +507,7 @@ pub fn world_sound(
     // and no angle when there is no view
     let view = crate::boardsound::listener_view(*mode == Mode::Ride && exact_cam.1, &exact_cam.0, Some(cam));
     let pan_on = career.0.sound_mode() != 0;
-    let locate = |p: Vec3| -> (f32, i16) {
-        match tricky_game::sfxcalc::listener_locate(view, crate::boardsound::game_vec(p * 100.0), pan_on) {
-            Some(l) => (tricky_game::ps2f::F(l.d2).sqrt().ee(), l.pan.map_or(0, |a| a.0)),
-            None => (p.distance(ear), 0),
-        }
-    };
+    let locate = |p: Vec3| crate::panned::locate(view, pan_on, ear, p);
 
     // one-shots: knocks against walls and props, and the scripts' sounds
     for v in ws.cool.values_mut() { *v -= dt; }
@@ -526,8 +543,8 @@ pub fn world_sound(
     // 0x7a), as a front-end sound, from no place and at the program's own level, outside the queue (row X6h).
     // Its volume falls by `SndVoice_DistanceVolume` 0x20aab8 to 31 m: `BankMonitor_AddInstance` 0x20bd68 copies the
     // pending fall-off (31) to the instance's +0x88 and cull (31) to +0x8c, which `BankInstance_UpdatePositional`
-    // 0x20b700 uses (row X6h2). STANDIN: the volume is set once, when it starts, for `BankInstance_UpdatePositional`'s
-    // every tick from the listener (pan, Doppler, cull and restart; row X6h3).
+    // 0x20b700 uses each frame from the listener (`panned::update_placed`: fall-off, Doppler, pan, cull and restart;
+    // rows X6h2–X6h6).
     let mut script_shots: Vec<(Option<usize>, String, f32, Option<Vec3>)> = Vec::new();
     for (o, prog) in std::mem::take(&mut wa.sounds) {
         if ws.script_playing.get(&o).is_some_and(|e| shots_q.contains(*e)) { continue; }
@@ -539,69 +556,35 @@ pub fn world_sound(
         script_shots.push((Some(o), w, 0.9, Some(p)));
     }
     if fx > 0.0 {
-        // (each plays through its own `panned` source, at its program's pan until its first update)
+        // each a bank instance of the monitor (`panned`), its layers at their own pans; the pan's random draw comes
+        // before the pitch's (`SndVoice_PlayLayer` 0x2d59d8)
+        use crate::panned::{At, PlacedSpec};
         for (o, w, base, at) in script_shots {
             let vol = base * at.map_or(1.0, |p| falloff_over(locate(p).0, 31.0));
             if vol <= 0.01 { continue; }
-            let (speed, lvl) = ws.tune(&w);
-            let midi_pan = ws.pans.get(&w).copied().unwrap_or(64);
-            let Some((src, pan)) = ws.get(&mut assets, &w).and_then(|h| crate::panned::play(&assets, &h, midi_pan, &mut panned)) else { continue };
-            let mut e = commands.spawn((AudioPlayer(src.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() }, ScriptShot));
-            if let Some(pos) = at { e.insert(Placed { base: base * lvl, pos, far: 31.0, speed, last: -1.0, cull: 31.0, playing: true, src, pan }); }
-            let e = e.id();
-            if let Some(o) = o { ws.script_playing.insert(o, e); }
+            let Some(layers) = ws.layers_of(&mut assets, &w) else { continue };
+            let voice = match at {
+                Some(pos) => {
+                    let spec = PlacedSpec { vol0: 0x7f, scale: None, gain: base, at: At::Place(pos), far: 31.0, cull: 31.0, speed: 1.0, layers };
+                    crate::panned::spawn(&mut commands, &mut monitor, &mut panned, spec, || ws.tune(&w)).map(|(_, v)| v)
+                }
+                None => {
+                    let (src, _) = crate::panned::play_layers(&layers, &mut panned);
+                    let (speed, lvl) = ws.tune(&w);
+                    Some(commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() })).id())
+                }
+            };
+            let Some(voice) = voice else { continue };
+            commands.entity(voice).insert(ScriptShot);
+            if let Some(o) = o { ws.script_playing.insert(o, voice); }
         }
         for (w, base, pos, far) in shots {
             let vol = base * falloff_over(locate(pos).0, far);
             if vol <= 0.01 { continue; }
-            let (speed, lvl) = ws.tune(&w);
-            let midi_pan = ws.pans.get(&w).copied().unwrap_or(64);
-            let Some((src, pan)) = ws.get(&mut assets, &w).and_then(|h| crate::panned::play(&assets, &h, midi_pan, &mut panned)) else { continue };
-            commands.spawn((AudioPlayer(src.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl * 0.9), speed, ..default() }, Placed { base: base * lvl * 0.9, pos, far, speed, last: -1.0, cull: 0.0, playing: true, src, pan }));
+            let Some(layers) = ws.layers_of(&mut assets, &w) else { continue };
+            let spec = PlacedSpec { vol0: 0x7f, scale: None, gain: base * 0.9, at: At::Place(pos), far, cull: 0.0, speed: 1.0, layers };
+            crate::panned::spawn(&mut commands, &mut monitor, &mut panned, spec, || ws.tune(&w));
         }
-    }
-
-    // the one-shots placed: `BankInstance_UpdatePositional` 0x20b700 on each instance, from where the listener is
-    // now. `BankInstance_CullByDistance` 0x20b688 first: one with a cull distance (the script sounds' 31; the knocks
-    // have none) is stopped (`SndVoice_Stop` 0x20b0b8) once past it and started again from its beginning
-    // (`BankInstance_Start` 0x20b158) once back within it. One that plays gets its Doppler pitch
-    // (`SndVoice_DopplerPitch` 0x20ab48 of the distance closed, 1 the first tick; row X6h4), its pan
-    // (`BankInstance_SetPan` 0x20ac50, row X6h5) and its fall-off (row X6h3); the distance is kept either way.
-    // STANDIN: stopped at once, for the driver's fade over 25 (`SndVoice_Stop`'s `SndHandle_Fade`), and a culled
-    // sound is kept until the level ends, for the instance freed when `BankMonitor_FindFreeInstance` 0x20bce8 next
-    // passes it; one that ended is gone at once (Bevy despawns it), where the game's instance could start again.
-    let log = std::env::var("TRICKY_WORLDSOUNDLOG").is_ok();
-    for (e, mut pl, sink) in placed.iter_mut() {
-        let (d, angle) = locate(pl.pos);
-        let plays = if pl.cull == 0.0 {
-            true
-        } else if pl.playing {
-            if pl.cull < d {
-                pl.playing = false;
-                if log { println!("world sound: culled at {d:.1} m"); }
-                commands.entity(e).remove::<(AudioPlayer<crate::panned::PannedSound>, AudioSink)>();
-            }
-            pl.playing
-        } else {
-            if d < pl.cull {
-                pl.playing = true;
-                if log { println!("world sound: started again at {d:.1} m"); }
-                let settings = PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(pl.base * falloff_over(d, pl.far)), speed: pl.speed, ..default() };
-                commands.entity(e).insert((AudioPlayer(pl.src.clone()), settings));
-            }
-            pl.playing
-        };
-        if plays {
-            use tricky_game::ps2f::F;
-            let pitch = if pl.last == -1.0 { F(1.0) } else { tricky_game::bankmon::doppler_pitch(F(pl.last - d), F(dt)) };
-            if pl.pan.set(angle) && log { println!("world sound: placed at {d:.1} m, angle {angle:#06x}, levels {:.2?}", pl.pan.levels()); }
-            if let Some(mut sink) = sink {
-                sink.set_volume(Volume::Linear(pl.base * falloff_over(d, pl.far)));
-                let p = tricky_game::sndlib::cvt_w((pitch * F(4096.0)).ee()).clamp(0, 0x3fff) as f32 / 4096.0;
-                sink.set_speed((pl.speed * p).clamp(0.25, 4.0));
-            }
-        }
-        pl.last = d;
     }
 
     // the emitters around the listener

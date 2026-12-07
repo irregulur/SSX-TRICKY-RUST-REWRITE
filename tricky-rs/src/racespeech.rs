@@ -228,6 +228,43 @@ fn spawn_bank_play(
     Some(commands.spawn((AudioPlayer(src), settings, PlacingSound)).id())
 }
 
+/// `spawn_bank_play` for a sound the bank monitor places on rider `k` (`panned::spawn`): the program's first layer
+/// at its pan, its volume `vol0` (+0x64) set by the distance each frame and scaled by `scale` (+0x60, channel slot
+/// 4). The voice's entity.
+#[allow(clippy::too_many_arguments)]
+fn place_bank_play(
+    play: &BankPlay,
+    banks: &BankHost,
+    cache: &mut HashMap<(u32, u32), (Handle<AudioSource>, tricky_data::bnk::Layer)>,
+    vol: f32,
+    vol0: u32,
+    scale: f32,
+    k: usize,
+    audio: &mut Assets<AudioSource>,
+    (commands, monitor, panned): (&mut Commands, &mut crate::panned::Monitor, &mut Assets<crate::panned::PannedSound>),
+) -> Option<Entity> {
+    let key = (play.bank_handle, play.program);
+    let (src, layer) = if let Some(entry) = cache.get(&key) {
+        entry.clone()
+    } else {
+        let bank = banks.bank(play.bank_handle)?;
+        let prog = bank.programs.get(&(play.program as usize))?;
+        let layer = prog.layers.first()?.clone();
+        let src = audio.add(AudioSource { bytes: layer.wav().into() });
+        cache.insert(key, (src.clone(), layer.clone()));
+        (src, layer)
+    };
+    let bytes = audio.get(&src)?.bytes.clone();
+    // STANDIN: the first layer alone, and played once (a looping layer is not looped)
+    let layers = vec![crate::panned::Layer { bytes, pan: layer.pan, pan_rand: layer.pan_rand }];
+    let gain = vol * (play.velocity as f32 / 127.0) * (layer.vol as f32 / 127.0);
+    let speed = crowdhost::pitch_speed(layer.root, play.note, layer.detune, layer.bend_range, play.bend, play.pitch);
+    let spec = crate::panned::PlacedSpec { vol0, scale: Some(scale), gain, at: crate::panned::At::Rider(k), far: 0.0, cull: 0.0, speed, layers };
+    let (_, voice) = crate::panned::spawn(commands, monitor, panned, spec, || (speed, 1.0))?;
+    commands.entity(voice).insert(PlacingSound);
+    Some(voice)
+}
+
 /// What `Sfx_OnPlacingChange` asks of the audio system, with the announcer's passing line behind it.
 struct Placing<'a, 'b> {
     bank: Bank<'a>,
@@ -610,6 +647,7 @@ pub fn race_speech(
     mut rider: ResMut<crate::RiderRes>, mut opponents: ResMut<crate::Opponents>,
     cam: Query<&GlobalTransform, With<Camera3d>>, music: Res<crate::pathmusic::PathMusic>,
     (list, mut levels, career): (Res<crate::LevelList>, ResMut<ui::AudioLevels>, Res<ui::CareerRes>),
+    (mut monitor, mut panned): (ResMut<crate::panned::Monitor>, ResMut<Assets<crate::panned::PannedSound>>),
 ) {
     // what the riders asked of the audio object this frame, taken whatever happens (rider `k` of the race: the player, then the others)
     let mut asks = vec![(0, std::mem::take(&mut rider.0.speech))];
@@ -865,22 +903,20 @@ pub fn race_speech(
                     };
                     if let Some(vol0) = vol0 {
                         let (_, play) = rs.banks.play_from_queue(&mut rs.queue, &channel_slots);
-                        if let Some(mut play) = play {
+                        if let Some(play) = play {
                             // `SndSys_PlayPending` starts a placed sound silent and hands it to the bank monitor
                             // (`BankMonitor_AddInstance` 0x20bd68, no fall-off or cull set: 30 m, never culled), whose
                             // `BankInstance_UpdatePositional` 0x20b700 sets its volume by the distance, scaled by
-                            // channel slot 4.
-                            // STANDIN: the volume set once at the start, for the monitor's update every frame
-                            let d = {
-                                let (v, p) = (env.view, at);
-                                ((v[0] - p[0]).powi(2) + (v[1] - p[1]).powi(2) + (v[2] - p[2]).powi(2)).sqrt() / 100.0
-                            };
-                            let heard = tricky_game::bankmon::instance_distance_volume(vol0, tricky_game::ps2f::F(d), tricky_game::ps2f::F(30.0)).min(0x7f);
-                            play.volume = tricky_game::sndlib::cvt_w((tricky_game::ps2f::F(heard as f32) * tricky_game::ps2f::F(channel_slots[4])).ee()).clamp(0, 0x7f) as u8;
+                            // channel slot 4, its Doppler pitch and its pan each frame (`panned::update_placed`,
+                            // row X6h6), the rider's emitter (+0x140) where the rider is now.
                             if log {
-                                println!("air: rider {k} landed score {score:.2} fall {fall:.0}: program {} volume {vol0} heard {} at {d:.1} m", play.program, play.volume);
+                                let d = {
+                                    let (v, p) = (env.view, at);
+                                    ((v[0] - p[0]).powi(2) + (v[1] - p[1]).powi(2) + (v[2] - p[2]).powi(2)).sqrt() / 100.0
+                                };
+                                println!("air: rider {k} landed score {score:.2} fall {fall:.0}: program {} volume {vol0} at {d:.1} m", play.program);
                             }
-                            if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, &mut commands) {
+                            if let Some(e) = place_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, vol0, channel_slots[4], k, &mut audio, (&mut commands, &mut monitor, &mut panned)) {
                                 rs.bank.insert(play.voice_handle, e);
                                 alive.insert(e);
                             }

@@ -97,9 +97,32 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   `boardsound::listener_view` (the camera's place only without a view), pan each tick, and the script sounds (cull
   31; knocks have none) stop past 31 m and start again within it; `boardsound.rs`'s loops pan the same way (their
   cull already silenced them). `TRICKY_WORLDSOUNDLOG=1` prints the pans sent and the culls; in a 60 s Elysium
-  autoplay 109 pans and 3 culls. STANDIN: a culled sound stops at once (no fade), is kept until the level ends (the
-  game frees it when `BankMonitor_FindFreeInstance` 0x20bce8 next passes it), and one that ended is gone at once;
-  the program's random pan (layer +0x12) is not read and a premixed many-layer program plays at the middle.
+  autoplay 109 pans and 3 culls. (The stand-ins left here went with row X6h6, below.)
+- **The bank monitor's instances, the fade at a cull and each layer's pan (row X6h6).** Proven: `SndVoice_Stop`
+  0x20b0b8 runs once per stop (+0x54) and asks `SndHandle_Fade` 0x2d3048 (handle, 25, −1): each voice's volume
+  (+0x38, 16.16) steps by (−1·0x10000 − now) / 25 per `SND_Tick` 0x2d0698 (100 Hz) and the voice stops once it is
+  below 0 (25 ticks from 100 or 127, fewer from low volumes). While +0x54 is set `BankInstance_UpdatePositional`
+  sends no volume, and clears +8, +4 and +0x54 once `SndVoice_IsDone`. An instance stays the monitor's after its
+  voice ends: `BankMonitor_FindFreeInstance` 0x20bce8 (n = 1) takes the first instance free or, through
+  `BankInstance_IsFree` 0x20aa20, done and marked to be freed (+0x98, the queue's +0x7c: 1 for every queued sound,
+  0 for the riders' loops). So a one-shot that ended still counts as playing (+8): carried past its cull it is
+  "stopped" and started again from its beginning when the listener comes back, until a later sound takes its
+  instance. `SndVoice_SetVolume` 0x20ae28 holds the volume to 0..127 and skips one within four of the last sent.
+  `SND_ParsePTLayer` reads the layer's pan (tag 0x0c, out +0x11) and random pan (tag 0x0d, out +0x12);
+  `SndVoice_PlayLayer` 0x2d59d8 moves the pan by `Snd_RandRange` of the range (held to 0..127) before it draws the
+  random pitch, then `Snd_MidiPanToPan`; each layer is its own voice at its own pan. Disc scan: no program on the
+  disc has a random pan; 41 have several layers, three of them with layers at different pans (zArcade 110 at 0 and
+  127, merqurycity1 25 at 32/96 and 122 at 0/127). Port: `src/panned.rs`'s `Monitor` (64 instances, `Use::Loop` for
+  `boardsound.rs`'s loops, `Use::Placed` for the rest), `spawn` (an instance entity `Placed` and its voice entity
+  `Voice`), `update_placed` (`BankInstance_UpdatePositional`: cull, stop with fade, restart, Doppler, pan,
+  fall-off, the "within four" rule) and `fade_voices` (the 25-tick fade at 100 Hz); a program's layers are parts of
+  one `PannedSound`, each with its own levels (`worldsound::premix_parts`, `tricky_data::bnk::Layer::pan_rand`).
+  The landing sound (row X6j) is a placed instance on its rider now, updated every frame. `TRICKY_WORLDSOUNDLOG=1`
+  prints the culls with the volume the fade starts from (60 s autoplay: Garibaldi 1, Elysium 4, all from 0..3:
+  the fall-off is all but silent at 31 m). Inferred: a voice started again takes its first volume whatever the old
+  one was last sent. STANDIN: only the app's placed sounds and loops hold instances (the game's menu, HUD and crowd
+  sounds take theirs too); a restarted sound keeps the pitch drawn at its first start; the landing sound plays its
+  program's first layer, once.
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)
@@ -2847,8 +2870,9 @@ reads it; `racespeech.rs` runs `update_air` with `AirSfx` (the crowd boxes of `C
 `BankHost::play_from_queue` on the disc's BOARD bank, slot 1). A placed sound starts silent in `SndSys_PlayPending`
 0x20c948 and the bank monitor sets its volume (`BankMonitor_AddInstance` 0x20bd68 with no fall-off set, so 30 m and
 never culled; `BankInstance_UpdatePositional` 0x20b700): the app sets it once at the start from the camera's
-distance (`bankmon::instance_distance_volume`, then channel slot 4). STANDIN: once at the start, for the monitor's
-update every frame; the camera for the listener (as the speech's `find_near`). `boardsound.rs`'s own landing sound
+distance (`bankmon::instance_distance_volume`, then channel slot 4). Since row X6h6 the monitor's update runs on it
+every frame (`panned::update_placed`, with the rider's place). STANDIN: the camera for the listener in
+`find_near` (as the speech's). `boardsound.rs`'s own landing sound
 now only plays without the disc (STANDIN). Heard with `TRICKY_SPEECHLOG=1` (lines `air: rider k landed ...`): the
 player's landings play program 1 (snow) at curve 0's volume, the others' program 5 when near.
 

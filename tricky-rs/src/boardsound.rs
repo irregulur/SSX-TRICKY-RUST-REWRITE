@@ -144,6 +144,7 @@ pub fn listener_view(
 }
 
 /// `BankMonitor_FindFreeInstance` 0x20bce8 (n = 1): lowest free slot index in `0..bankmon::COUNT`.
+#[cfg(test)]
 fn find_free_slot<T>(slots: &[Option<T>]) -> Option<usize> {
     slots.iter().position(Option::is_none)
 }
@@ -240,7 +241,7 @@ impl RiderLoops {
     #[allow(clippy::too_many_arguments)]
     fn take_played(
         &mut self, played: Vec<(u32, (f32, f32))>, owner: usize, d: F, pan: (i16, i16), bs: &BoardSounds, commands: &mut Commands,
-        (sources, panned): (&Assets<AudioSource>, &mut Assets<crate::panned::PannedSound>),
+        (sources, panned, monitor): (&Assets<AudioSource>, &mut Assets<crate::panned::PannedSound>, &mut crate::panned::Monitor),
     ) {
         self.ensure_slots();
         let q = self.q.as_mut().expect("the queue");
@@ -251,10 +252,12 @@ impl RiderLoops {
             let (far, cull) = (F(f32::from_bits(q.a6c[i])), F(f32::from_bits(q.a70[i])));
             q.count -= 1;
             let (id, update) = (q.id[i], q.a44[i][1]);
-            let Some(slot) = find_free_slot(&self.slots) else { continue };
             let name = format!("board_{id}");
             let midi_pan = bs.pans.get(&name).copied().unwrap_or(64);
-            if let Some((src, panner)) = bs.get_loop(&name).and_then(|h| crate::panned::play(sources, &h, midi_pan, panned)) {
+            let Some(h0) = bs.get_loop(&name) else { continue };
+            // the monitor's instance, shared with the placed one-shots (`panned::Monitor`, row X6h6)
+            let Some(slot) = monitor.add(crate::panned::Use::Loop, commands) else { continue };
+            if let Some((src, panner)) = crate::panned::play(sources, &h0, midi_pan, panned) {
                 let e = commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, RiderLoop)).id();
                 if std::env::var("TRICKY_BOARDLOG").is_ok() {
                     println!("board loop {name}: slot {slot} handle {h}, update {update:#x}");
@@ -263,10 +266,11 @@ impl RiderLoops {
             }
         }
     }
-    fn stop(&mut self, commands: &mut Commands) {
-        for slot in &mut self.slots {
+    fn stop(&mut self, commands: &mut Commands, monitor: &mut crate::panned::Monitor) {
+        for (k, slot) in self.slots.iter_mut().enumerate() {
             if let Some(v) = slot.take() {
                 commands.entity(v.e).try_despawn();
+                monitor.release(k);
             }
         }
         self.q = None;
@@ -317,11 +321,11 @@ impl RiderLoops {
     fn frame(
         &mut self, ride: Option<usize>, riders: &[&Rider], view: Option<[[f32; 4]; 4]>, pan_on: bool, dt: f32, bs: &BoardSounds, fx: f32, scale: f32,
         pm: &mut crate::pathmusic::PathMusic, commands: &mut Commands, sinks: &mut Query<&mut AudioSink, With<RiderLoop>>,
-        (sources, panned): (&Assets<AudioSource>, &mut Assets<crate::panned::PannedSound>),
+        (sources, panned, monitor): (&Assets<AudioSource>, &mut Assets<crate::panned::PannedSound>, &mut crate::panned::Monitor),
     ) {
         // a new ride, or a field of another size (a new heat), starts them again
         if ride != self.ride || (self.q.is_some() && riders.len() != self.riders.len()) {
-            self.stop(commands);
+            self.stop(commands, monitor);
             self.ride = ride;
         }
         if self.ride.is_none() {
@@ -375,7 +379,7 @@ impl RiderLoops {
                 sndqueue::start_rider_loops(q, &mut self.riders[k], &mut env);
                 let played = env.played;
                 let (d, pan) = located[k];
-                self.take_played(played, k, d, pan, bs, commands, (sources, panned));
+                self.take_played(played, k, d, pan, bs, commands, (sources, panned, monitor));
             }
             for slot in self.slots.iter_mut().flatten() {
                 let (d, pan) = located[slot.owner];
@@ -405,16 +409,17 @@ impl RiderLoops {
                         }
                     }
                 }
-                for slot in &mut self.slots {
+                for (k, slot) in self.slots.iter_mut().enumerate() {
                     if let Some(v) = slot {
                         if reset.contains(&v.inst.addr) {
                             commands.entity(v.e).try_despawn();
                             *slot = None;
+                            monitor.release(k);
                         }
                     }
                 }
                 let (d, pan) = located[owner];
-                self.take_played(played, owner, d, pan, bs, commands, (sources, panned));
+                self.take_played(played, owner, d, pan, bs, commands, (sources, panned, monitor));
                 if let Some(v) = self.slots[k].as_mut() {
                     let (vd, vpan) = located[v.owner];
                     Self::update_positional(v, vd, vpan, dt, bs, fx, scale, self.riders[v.owner].motion, sinks);
@@ -549,7 +554,7 @@ pub fn board_sound(
     list: Res<crate::LevelList>, mut rl: ResMut<RiderLoops>, mut pm: ResMut<crate::pathmusic::PathMusic>,
     mut commands: Commands, mut loops: Query<(Entity, &BoardLoop, &mut AudioSink), Without<RiderLoop>>, mut sinks: Query<&mut AudioSink, With<RiderLoop>>, mut last: Local<Last>,
     (cam, exact_cam, opponents, levels, tick, career): (Query<&GlobalTransform, With<Camera3d>>, Res<crate::CamRes>, Res<crate::Opponents>, Res<ui::AudioLevels>, Res<crate::GameTick>, Res<ui::CareerRes>),
-    (sources, mut panned): (Res<Assets<AudioSource>>, ResMut<Assets<crate::panned::PannedSound>>),
+    (sources, mut panned, mut monitor): (Res<Assets<AudioSource>>, ResMut<Assets<crate::panned::PannedSound>>, ResMut<crate::panned::Monitor>),
 ) {
     if !bs.on { return; }
     let r: &Rider = &rider.0;
@@ -571,7 +576,7 @@ pub fn board_sound(
     if tick.n > 0 {
         let pan_on = career.0.sound_mode() != 0;
         let view = listener_view(*mode == Mode::Ride && exact_cam.1, &exact_cam.0, cam.single().ok());
-        rl.frame(ride, &riders, view, pan_on, tick.dt(), &bs, fx, levels.slot(4), &mut pm, &mut commands, &mut sinks, (&sources, &mut panned));
+        rl.frame(ride, &riders, view, pan_on, tick.dt(), &bs, fx, levels.slot(4), &mut pm, &mut commands, &mut sinks, (&sources, &mut panned, &mut monitor));
     }
     // the game values, in cm/s
     let fwd = r.forward();

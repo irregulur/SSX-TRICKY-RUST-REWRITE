@@ -1,13 +1,23 @@
-//! A placed sound's stereo pan (row X6h5). Bevy's `AudioSink` has no pan, so a placed sound plays through
-//! [`PannedSound`], our source that scales its two output channels by levels the game's logic sets while it plays:
-//! `BankInstance_SetPan` 0x20ac50 (sent only when the angle moved more than 0x1ff), `SndHandle_SetPan` 0x2d3480 (the
-//! program's own pan + the angle) and the sound library's levels for that angle
-//! (`tricky_game::libsnd_alloc::stereo_pan_levels`, `SndVoice_UpdatePan` 0x2dd560).
+//! The bank monitor's sounds (rows X6h5, X6h6): placed sounds, their stereo pan, their cull and their fade.
+//!
+//! Pan: Bevy's `AudioSink` has no pan, so a placed sound plays through [`PannedSound`], our source that scales its
+//! two output channels by levels the game's logic sets while it plays: `BankInstance_SetPan` 0x20ac50 (sent only
+//! when the angle moved more than 0x1ff), `SndHandle_SetPan` 0x2d3480 (each layer's own pan + the angle) and the
+//! sound library's levels for that angle (`tricky_game::libsnd_alloc::stereo_pan_levels`, `SndVoice_UpdatePan`
+//! 0x2dd560). A program of several layers plays them as parts of one source, each at its own pan.
+//!
+//! Monitor: the 64 instances of `cBankMonitor` ([`Monitor`]): a sound started from the queue takes the first one
+//! `BankMonitor_FindFreeInstance` 0x20bce8 finds free, or done and marked to be freed when done
+//! (`BankInstance_IsFree` 0x20aa20); the riders' loops (`boardsound.rs`) take theirs from it too. A placed one-shot
+//! ([`Placed`], an instance entity) keeps its instance after its voice ends, until a later start frees it, and
+//! [`update_placed`] runs `BankInstance_UpdatePositional` 0x20b700 on it each frame: the cull (stopped past it with
+//! the driver's fade, started again from its beginning within it), the Doppler pitch, the pan and the fall-off.
 
-use bevy::audio::{AddAudioSource, Decodable, Source};
+use bevy::audio::{AddAudioSource, Decodable, PlaybackMode, Source, Volume};
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use tricky_game::ps2f::F;
 
 /// The two levels the source plays at now (f32 bits), left and right.
 #[derive(Default)]
@@ -23,83 +33,385 @@ impl Levels {
     }
 }
 
-/// One play of a sample (a wav's bytes), with its own levels.
+/// One play of a program: each layer's sample (a wav's bytes) with its own levels.
 #[derive(Asset, TypePath, Clone)]
-pub struct PannedSound { bytes: Arc<[u8]>, levels: Arc<Levels> }
+pub struct PannedSound { parts: Vec<(Arc<[u8]>, Arc<Levels>)> }
 
-/// The pan side of a bank instance: the angle last sent (+0xac, 0xffff after `BankInstance_Reset` 0x20a9d8), the
-/// program's pan (the voice's +0x4a, `Snd_MidiPanToPan` 0x2d6910 of the layer's pan byte in
-/// `SndVoice_PlayLayer` 0x2d59d8) and the levels its source plays at.
-pub struct Pan { sent: u32, base: u16, levels: Arc<Levels> }
+/// A layer to play: its wav, its pan byte (tag 0x0c, 64 the middle) and its random pan range (tag 0x0d).
+#[derive(Clone)]
+pub struct Layer { pub bytes: Arc<[u8]>, pub pan: u8, pub pan_rand: u8 }
+
+/// The pan side of a bank instance: the angle last sent (+0xac, 0xffff after `BankInstance_Reset` 0x20a9d8) and
+/// each voice's program pan (+0x4a) with the levels its part plays at.
+pub struct Pan { sent: u32, bases: Vec<(u16, Arc<Levels>)> }
 
 impl Pan {
     /// `BankInstance_SetPan` 0x20ac50 (the angle, 0x10000 to a turn): nothing unless it moved more than 0x1ff from
-    /// the one last sent; else `SndHandle_SetPan` 0x2d3480 sets the voice's angle to the program's pan + it and
-    /// `SndVoice_UpdatePan` 0x2dd560 its levels.
-    /// Whether it was sent.
+    /// the one last sent; else `SndHandle_SetPan` 0x2d3480 sets each of the handle's voices' angle to its program
+    /// pan + it and `SndVoice_UpdatePan` 0x2dd560 its levels. Whether it was sent.
     pub fn set(&mut self, angle: i16) -> bool {
         let pan = angle as u16 as u32;
         if pan.wrapping_sub(self.sent).wrapping_add(0x1ff) < 0x3ff { return false; }
         self.sent = pan;
-        self.levels_at(self.base.wrapping_add(pan as u16));
+        for (base, levels) in &self.bases {
+            levels_at(levels, base.wrapping_add(pan as u16));
+        }
         true
     }
-    /// The levels it plays at now, left and right.
-    pub fn levels(&self) -> (f32, f32) { self.levels.get() }
-    fn levels_at(&self, angle: u16) {
-        // channel 0 is the speaker at 0x4000, on the listener's right (`ListenerLocate`'s +x is the camera's
-        // right, its angle atan2(x, z)); channel 1 the left: the MIDI pan 0 (hard left) is 0xc000 in
-        // `Snd_MidiPanToPan`'s table, and `SndVoice_UpdateVolume` 0x2dc8e8 writes a hardware voice's levels
-        // channel 1 then channel 0 (+0x16, +0x17), the SPU2's left then right (inferred).
-        let [right, left] = tricky_game::libsnd_alloc::stereo_pan_levels(angle as u32);
-        self.levels.set(left as f32 / 32768.0, right as f32 / 32768.0);
-    }
+    /// The levels the first voice plays at now, left and right.
+    pub fn levels(&self) -> (f32, f32) { self.bases.first().map_or((0.0, 0.0), |b| b.1.get()) }
 }
 
-/// A new play of `src` (its bytes, from `sources`) with the program pan byte `midi_pan` (64 the middle): the asset
-/// to play and its pan, the voice's levels at the program's pan until the first [`Pan::set`].
+fn levels_at(levels: &Levels, angle: u16) {
+    // channel 0 is the speaker at 0x4000, on the listener's right (`ListenerLocate`'s +x is the camera's
+    // right, its angle atan2(x, z)); channel 1 the left: the MIDI pan 0 (hard left) is 0xc000 in
+    // `Snd_MidiPanToPan`'s table, and `SndVoice_UpdateVolume` 0x2dc8e8 writes a hardware voice's levels
+    // channel 1 then channel 0 (+0x16, +0x17), the SPU2's left then right (inferred).
+    let [right, left] = tricky_game::libsnd_alloc::stereo_pan_levels(angle as u32);
+    levels.set(left as f32 / 32768.0, right as f32 / 32768.0);
+}
+
+/// `SndVoice_PlayLayer` 0x2d59d8's pan: the layer's pan byte, moved by `Snd_RandRange` 0x2dff90 of its random range
+/// (held to 0..127) when it has one, through `Snd_MidiPanToPan` 0x2d6910. Drawn before the layer's random pitch.
+pub fn layer_pan(pan: u8, pan_rand: u8) -> u16 {
+    let mut midi = pan as i8 as i32;
+    if pan_rand != 0 {
+        midi = midi.wrapping_add(tricky_game::sndlib::snd_rand_range(pan_rand as i8 as i32)).clamp(0, 0x7f);
+    }
+    tricky_game::sndmidi::midi_pan_to_pan(midi as u8)
+}
+
+/// A new play of `layers` (each layer's voice at its program pan until the first [`Pan::set`]).
+pub fn play_layers(layers: &[Layer], panned: &mut Assets<PannedSound>) -> (Handle<PannedSound>, Pan) {
+    let mut parts = Vec::new();
+    let mut bases = Vec::new();
+    for l in layers {
+        let levels = Arc::new(Levels::default());
+        let base = layer_pan(l.pan, l.pan_rand);
+        levels_at(&levels, base);
+        parts.push((l.bytes.clone(), levels.clone()));
+        bases.push((base, levels));
+    }
+    (panned.add(PannedSound { parts }), Pan { sent: 0xffff, bases })
+}
+
+/// A new play of `src` (its bytes, from `sources`), one layer with the pan byte `midi_pan` (64 the middle).
 pub fn play(sources: &Assets<AudioSource>, src: &Handle<AudioSource>, midi_pan: u8, panned: &mut Assets<PannedSound>) -> Option<(Handle<PannedSound>, Pan)> {
     let bytes = sources.get(src)?.bytes.clone();
-    let levels = Arc::new(Levels::default());
-    let pan = Pan { sent: 0xffff, base: tricky_game::sndmidi::midi_pan_to_pan(midi_pan), levels: levels.clone() };
-    pan.levels_at(pan.base);
-    Some((panned.add(PannedSound { bytes, levels }), pan))
+    Some(play_layers(&[Layer { bytes, pan: midi_pan, pan_rand: 0 }], panned))
 }
 
-/// The sample decoded, each frame's first two channels (a one-channel sample twice) scaled by the levels.
-pub struct PannedDecoder { inner: rodio::Decoder<std::io::Cursor<Arc<[u8]>>>, ch: u16, levels: Arc<Levels>, right: Option<i16> }
+/// The samples decoded and mixed, each part's first two channels (a one-channel sample twice) scaled by its levels.
+pub struct PannedDecoder { parts: Vec<(rodio::Decoder<std::io::Cursor<Arc<[u8]>>>, u16, Arc<Levels>, bool)>, rate: u32, right: Option<i16> }
 
 impl Iterator for PannedDecoder {
     type Item = i16;
     fn next(&mut self) -> Option<i16> {
         if let Some(r) = self.right.take() { return Some(r); }
-        let (gl, gr) = self.levels.get();
-        let l = self.inner.next()?;
-        let r = if self.ch == 1 { l } else { self.inner.next().unwrap_or(0) };
-        for _ in 2..self.ch { self.inner.next(); }
-        self.right = Some((r as f32 * gr) as i16);
-        Some((l as f32 * gl) as i16)
+        let (mut l, mut r, mut any) = (0.0f32, 0.0f32, false);
+        for (inner, ch, levels, live) in &mut self.parts {
+            if !*live { continue; }
+            let Some(a) = inner.next() else { *live = false; continue };
+            let b = if *ch == 1 { a } else { inner.next().unwrap_or(0) };
+            for _ in 2..*ch { inner.next(); }
+            let (gl, gr) = levels.get();
+            l += a as f32 * gl;
+            r += b as f32 * gr;
+            any = true;
+        }
+        if !any { return None; }
+        self.right = Some(r.clamp(-32768.0, 32767.0) as i16);
+        Some(l.clamp(-32768.0, 32767.0) as i16)
     }
 }
 
 impl Source for PannedDecoder {
     fn current_frame_len(&self) -> Option<usize> { None }
     fn channels(&self) -> u16 { 2 }
-    fn sample_rate(&self) -> u32 { self.inner.sample_rate() }
-    fn total_duration(&self) -> Option<std::time::Duration> { self.inner.total_duration() }
+    fn sample_rate(&self) -> u32 { self.rate }
+    fn total_duration(&self) -> Option<std::time::Duration> { None }
 }
 
 impl Decodable for PannedSound {
     type DecoderItem = i16;
     type Decoder = PannedDecoder;
     fn decoder(&self) -> PannedDecoder {
-        let inner = rodio::Decoder::new(std::io::Cursor::new(self.bytes.clone())).expect("a wav the app made");
-        let ch = inner.channels().max(1);
-        PannedDecoder { inner, ch, levels: self.levels.clone(), right: None }
+        let parts: Vec<_> = self
+            .parts
+            .iter()
+            .map(|(bytes, levels)| {
+                let inner = rodio::Decoder::new(std::io::Cursor::new(bytes.clone())).expect("a wav the app made");
+                let ch = inner.channels().max(1);
+                (inner, ch, levels.clone(), true)
+            })
+            .collect();
+        // (the parts of a program are made at its first layer's rate: `worldsound::premix_parts`)
+        let rate = parts.first().map_or(22050, |p| p.0.sample_rate());
+        PannedDecoder { parts, rate, right: None }
     }
 }
 
-pub fn plugin(app: &mut App) { app.add_audio_source::<PannedSound>(); }
+/// What holds one of the monitor's 64 instances.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Use {
+    /// a rider's loop (`boardsound.rs`): never freed when done (+0x98 clear, the queue's +0x7c 0)
+    Loop,
+    /// a placed one-shot's instance entity, and whether its voice is done (`SndVoice_IsDone` 0x20a8e0); freed when
+    /// done (+0x98 set: the queue's +0x7c, 1 for every entry `queue_begin` makes)
+    Placed(Entity, bool),
+}
+
+/// `cBankMonitor`'s 64 instances (+0x8e0, `bankmon::COUNT`).
+/// STANDIN: only the sounds the app places take them (the riders' loops, the world's one-shots, the landing sound);
+/// the game's other starts through `SndSys_PlayPending` 0x20c948 (menu and HUD sounds, the crowd) take theirs too.
+#[derive(Resource)]
+pub struct Monitor { slots: Vec<Option<Use>> }
+
+impl Default for Monitor {
+    fn default() -> Self { Monitor { slots: vec![None; tricky_game::bankmon::COUNT as usize] } }
+}
+
+impl Monitor {
+    /// `BankMonitor_AddInstance` 0x20bd68's `BankMonitor_FindFreeInstance` 0x20bce8 (n = 1): the first instance
+    /// free, or done and marked to be freed (`BankInstance_IsFree` 0x20aa20 resets it: its entity despawned), taken
+    /// by `u`; `None` when all 64 are held (the game stops the sound at once).
+    pub fn add(&mut self, u: Use, commands: &mut Commands) -> Option<usize> {
+        for (k, s) in self.slots.iter_mut().enumerate() {
+            match *s {
+                None => {}
+                Some(Use::Placed(e, true)) => {
+                    commands.entity(e).try_despawn();
+                }
+                Some(_) => continue,
+            }
+            *s = Some(u);
+            return Some(k);
+        }
+        None
+    }
+    /// `BankInstance_Reset` 0x20a9d8 on instance `k` by its owner (a loop's reset, a new ride, a new level).
+    pub fn release(&mut self, k: usize) {
+        if let Some(s) = self.slots.get_mut(k) { *s = None; }
+    }
+    fn set_done(&mut self, k: usize, e: Entity, done: bool) {
+        if let Some(s) = self.slots.get_mut(k) {
+            if matches!(*s, Some(Use::Placed(o, _)) if o == e) { *s = Some(Use::Placed(e, done)); }
+        }
+    }
+}
+
+/// Where a placed sound is: a fixed place (the instance's copy, +0x38 set) or a rider's emitter (+0x140, moving).
+#[derive(Clone, Copy)]
+pub enum At { Place(Vec3), Rider(usize) }
+
+/// What a placed one-shot starts with: `BankMonitor_AddInstance`'s volume (+0x64, 0..127) and volume scale (+0x60,
+/// channel slot 4's float, or none), the app's own level on top (`gain`: the program's level, our mix), its place,
+/// fall-off (+0x88, 0 = 30 m) and cull (+0x8c, 0 = none) distances, its speed (pitch, set by `spawn`'s tune) and
+/// its layers.
+pub struct PlacedSpec { pub vol0: u32, pub scale: Option<f32>, pub gain: f32, pub at: At, pub far: f32, pub cull: f32, pub speed: f32, pub layers: Vec<Layer> }
+
+/// A placed one-shot's bank instance (+8 playing, +0x54 stopping, +0x5c the last distance), its voice and the volume
+/// last sent to it (the voice's +0xa8, −1 none yet).
+#[derive(Component)]
+pub struct Placed { spec: PlacedSpec, slot: usize, playing: bool, stopping: bool, last: Option<f32>, pan: Pan, voice: Option<Entity>, sent: i32 }
+
+/// A placed sound's voice (what plays), and its fade once stopped.
+#[derive(Component)]
+pub struct Voice { fade: Option<Fade> }
+
+/// `SndHandle_Fade` 0x2d3048 (the handle, 25, −1) as `SND_Tick` 0x2d0698 runs it at 100 Hz: the voice's volume
+/// (+0x38, 16.16) stepped by (−1·0x10000 − volume) / 25 each tick, the voice stopped once it is below 0.
+struct Fade { acc: f32, raw: i32, step: i32, gain: f32 }
+
+impl Fade {
+    /// From the volume `v` (0..127) toward −1 over 25 ticks (`SndHandle_Fade`'s step: (target − now) / ticks).
+    fn from(v: i32, gain: f32) -> Fade {
+        let cur = v.max(0) << 16;
+        Fade { acc: 0.0, raw: cur, step: ((-1i32) << 16).wrapping_sub(cur) / 25, gain }
+    }
+    /// One driver tick (`SND_Tick` 0x2d0698): the step added, held at the target; whether the voice is stopped
+    /// (its volume below 0).
+    fn tick(&mut self) -> bool {
+        let tgt = -1i32 << 16;
+        self.raw = self.raw.wrapping_add(self.step);
+        let still = if self.step < 0 { tgt < self.raw } else { self.raw < tgt };
+        if !still {
+            self.raw = tgt;
+            self.step = 0;
+        }
+        self.raw < 0
+    }
+}
+
+fn spawn_voice(commands: &mut Commands, src: Handle<PannedSound>, speed: f32) -> Entity {
+    // `SndSys_PlayPending` starts a placed sound silent; its first update sets the volume
+    let settings = PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.0), speed, ..default() };
+    commands.spawn((AudioPlayer(src), settings, Voice { fade: None })).id()
+}
+
+/// `SndSys_PlayPending` 0x20c948 → `BankMonitor_AddInstance` 0x20bd68 for a placed one-shot: its instance (taken
+/// from `monitor`) and its voice, or `None` when the monitor is full.
+/// `tune` draws the play's pitch and level (speed, level on top of `gain`), after the layers' pans as
+/// `SndVoice_PlayLayer` 0x2d59d8 draws them.
+pub fn spawn(commands: &mut Commands, monitor: &mut Monitor, panned: &mut Assets<PannedSound>, mut spec: PlacedSpec, tune: impl FnOnce() -> (f32, f32)) -> Option<(Entity, Entity)> {
+    let inst = commands.spawn_empty().id();
+    let Some(slot) = monitor.add(Use::Placed(inst, false), commands) else {
+        commands.entity(inst).despawn();
+        return None;
+    };
+    let (src, pan) = play_layers(&spec.layers, panned);
+    let (speed, lvl) = tune();
+    spec.speed = speed;
+    spec.gain *= lvl;
+    let voice = spawn_voice(commands, src, spec.speed);
+    commands.entity(inst).insert(Placed { spec, slot, playing: true, stopping: false, last: None, pan, voice: Some(voice), sent: -1 });
+    Some((inst, voice))
+}
+
+/// Every placed instance gone (a new level), their voices too.
+pub fn clear(commands: &mut Commands, monitor: &mut Monitor, placed: &Query<(Entity, &Placed)>) {
+    for (e, p) in placed.iter() {
+        if let Some(v) = p.voice { commands.entity(v).try_despawn(); }
+        commands.entity(e).try_despawn();
+        monitor.release(p.slot);
+    }
+}
+
+/// The listener (`cBXAudio::ListenerLocate` 0x20e730 on `boardsound::listener_view`): a place's distance (metres) and
+/// angle about the up axis (0 with the career's sound mode mono); without a view, the distance from `ear`.
+pub fn locate(view: Option<[[f32; 4]; 4]>, pan_on: bool, ear: Vec3, p: Vec3) -> (f32, i16) {
+    match tricky_game::sfxcalc::listener_locate(view, crate::boardsound::game_vec(p * 100.0), pan_on) {
+        Some(l) => (F(l.d2).sqrt().ee(), l.pan.map_or(0, |a| a.0)),
+        None => (p.distance(ear), 0),
+    }
+}
+
+/// `BankInstance_UpdatePositional` 0x20b700 on every placed instance, once a drawn frame that ran ticks (as the
+/// riders' loops, `cController::vf7` 0x21e9d0). `BankInstance_CullByDistance` 0x20b688 first: with a cull distance,
+/// a playing one past it is stopped (`SndVoice_Stop` 0x20b0b8: +8 cleared, +0x54 set, the voice faded over 25)
+/// and one not playing is started again from its beginning within it (`BankInstance_Start` 0x20b158: a new voice;
+/// the pan last sent is kept). One that plays gets its Doppler pitch (`SndVoice_DopplerPitch` 0x20ab48 of the
+/// distance closed; the first update finds none closed, as `BankMonitor_AddInstance` measured it), its pan and its
+/// fall-off (`SndVoice_DistanceVolume` 0x20aab8 of +0x64, scaled by +0x60, held to 0..127); the distance is kept
+/// either way. While stopping no volume is sent; once its voice is done +8 and +0x54 are cleared.
+#[allow(clippy::too_many_arguments)]
+pub fn update_placed(
+    mut commands: Commands, mut monitor: ResMut<Monitor>, mut panned: ResMut<Assets<PannedSound>>,
+    mut placed: Query<(Entity, &mut Placed)>, mut voices: Query<(&mut Voice, Option<&mut AudioSink>)>,
+    (mode, exact_cam, career, tick): (Res<crate::Mode>, Res<crate::CamRes>, Res<crate::ui::CareerRes>, Res<crate::GameTick>),
+    (rider, opponents): (Res<crate::RiderRes>, Res<crate::Opponents>), cam: Query<&GlobalTransform, With<Camera3d>>,
+) {
+    if tick.n == 0 { return; }
+    let Ok(cam) = cam.single() else { return };
+    let view = crate::boardsound::listener_view(*mode == crate::Mode::Ride && exact_cam.1, &exact_cam.0, Some(cam));
+    let pan_on = career.0.sound_mode() != 0;
+    let dt = tick.dt();
+    let log = std::env::var("TRICKY_WORLDSOUNDLOG").is_ok();
+    for (e, mut pl) in placed.iter_mut() {
+        let pos = match pl.spec.at {
+            At::Place(p) => p,
+            At::Rider(0) => rider.0.pos,
+            At::Rider(k) => opponents.0.get(k - 1).map_or(rider.0.pos, |o| o.rider.pos),
+        };
+        let (d, angle) = locate(view, pan_on, cam.translation(), pos);
+        let before = pl.voice;
+        let cull = pl.spec.cull;
+        // `BankInstance_CullByDistance`
+        let plays = if cull == 0.0 {
+            true
+        } else if pl.playing {
+            if cull < d {
+                // `SndVoice_Stop`, once (+0x54): the voice faded from the volume last sent
+                if !pl.stopping {
+                    pl.stopping = true;
+                    if let Some(Ok((mut v, _))) = pl.voice.map(|v| voices.get_mut(v)) {
+                        v.fade = Some(Fade::from(pl.sent, pl.spec.gain));
+                    }
+                    if log { println!("world sound: culled at {d:.1} m, fading from {}", pl.sent); }
+                }
+                pl.playing = false;
+                false
+            } else {
+                true
+            }
+        } else if d < cull {
+            // `BankInstance_Start`: a new voice from the beginning, at the layers' own pan (+0xac kept)
+            pl.playing = true;
+            let (src, pan) = play_layers(&pl.spec.layers, &mut panned);
+            pl.pan = Pan { sent: pl.pan.sent, ..pan };
+            pl.voice = Some(spawn_voice(&mut commands, src, pl.spec.speed));
+            // inferred: the new voice takes the next volume whatever the old one was last sent
+            pl.sent = -1;
+            if log { println!("world sound: started again at {d:.1} m"); }
+            true
+        } else {
+            false
+        };
+        let mut vol = 0;
+        let mut speed = None;
+        if plays {
+            let pitch = match pl.last { Some(last) => tricky_game::bankmon::doppler_pitch(F(last - d), F(dt)), None => F(1.0) };
+            if pl.pan.set(angle) && log { println!("world sound: placed at {d:.1} m, angle {angle:#06x}, levels {:.2?}", pl.pan.levels()); }
+            let p = tricky_game::sndlib::cvt_w((pitch * F(4096.0)).ee()).clamp(0, 0x3fff) as f32 / 4096.0;
+            speed = Some((pl.spec.speed * p).clamp(0.25, 4.0));
+            let far = if pl.spec.far == 0.0 { 30.0 } else { pl.spec.far };
+            vol = tricky_game::bankmon::instance_distance_volume(pl.spec.vol0, F(d), F(far)).min(0x7f) as i32;
+        }
+        pl.last = Some(d);
+        // the voice is done once Bevy has despawned it (ended, or faded out); one started this frame is not
+        let done = pl.voice.is_none_or(|v| pl.voice == before && !voices.contains(v));
+        if let (Some(sp), Some(Ok((_, Some(sink))))) = (speed, pl.voice.map(|v| voices.get_mut(v))) {
+            sink.set_speed(sp);
+        }
+        if pl.stopping {
+            if done {
+                pl.playing = false;
+                pl.voice = None;
+                pl.stopping = false;
+            }
+        } else {
+            if let Some(scale) = pl.spec.scale {
+                vol = tricky_game::sndlib::cvt_w((F(vol as f32) * F(scale)).ee());
+            }
+            // `SndVoice_SetVolume` 0x20ae28: held to 0..127, and not sent within four of the last one sent
+            let v = vol.clamp(0, 0x7f);
+            if pl.sent < 0 || (v.wrapping_sub(pl.sent).wrapping_add(4) as u32) >= 9 {
+                pl.sent = v;
+                if let Some(Ok((_, Some(mut sink)))) = pl.voice.map(|v| voices.get_mut(v)) {
+                    sink.set_volume(Volume::Linear(pl.spec.gain * v as f32 / 127.0));
+                }
+            }
+        }
+        let done = pl.voice.is_none_or(|v| pl.voice == before && !voices.contains(v));
+        monitor.set_done(pl.slot, e, done);
+    }
+}
+
+/// The fades of the stopped voices, at the driver's 100 Hz on the real clock (the sound library runs on its own
+/// thread, paused or not); a voice is despawned once its volume is below 0.
+pub fn fade_voices(time: Res<Time<Real>>, mut commands: Commands, mut voices: Query<(Entity, &mut Voice, Option<&mut AudioSink>)>) {
+    let dt = time.delta_secs();
+    for (e, mut v, sink) in voices.iter_mut() {
+        let Some(f) = v.fade.as_mut() else { continue };
+        f.acc += dt * 100.0;
+        let mut stopped = false;
+        while f.acc >= 1.0 && !stopped {
+            f.acc -= 1.0;
+            stopped = f.tick();
+        }
+        if stopped {
+            commands.entity(e).try_despawn();
+        } else if let Some(mut sink) = sink {
+            sink.set_volume(Volume::Linear(f.gain * (f.raw >> 16) as f32 / 127.0));
+        }
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_audio_source::<PannedSound>()
+        .init_resource::<Monitor>()
+        .add_systems(Update, (update_placed, fade_voices).chain().after(crate::worldsound::world_sound));
+}
 
 #[cfg(test)]
 mod tests {
@@ -108,7 +420,7 @@ mod tests {
     #[test]
     fn pan_is_sent_only_past_0x1ff() {
         let levels = Arc::new(Levels::default());
-        let mut p = Pan { sent: 0xffff, base: 0, levels: levels.clone() };
+        let mut p = Pan { sent: 0xffff, bases: vec![(0, levels.clone())] };
         assert!(p.set(0x4000));
         assert_eq!(levels.get(), (0.0, (0x7f * 0x102) as f32 / 32768.0));
         // within 0x1ff of the last one sent: kept
@@ -117,4 +429,37 @@ mod tests {
         assert!(p.set(-0x4000));
         assert_eq!(levels.get(), ((0x7f * 0x102) as f32 / 32768.0, 0.0));
     }
+
+    #[test]
+    fn the_monitor_frees_the_first_done_one_shot_only() {
+        let mut world = World::new();
+        let (a, b) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        let mut m = Monitor::default();
+        assert_eq!(m.add(Use::Loop, &mut commands), Some(0));
+        assert_eq!(m.add(Use::Placed(a, false), &mut commands), Some(1));
+        assert_eq!(m.add(Use::Placed(b, false), &mut commands), Some(2));
+        m.set_done(1, a, true);
+        m.set_done(2, b, true);
+        // the first done one is taken (and its entity despawned); the later one stays
+        assert_eq!(m.add(Use::Loop, &mut commands), Some(1));
+        assert_eq!(m.slots[2], Some(Use::Placed(b, true)));
+        m.release(0);
+        assert_eq!(m.add(Use::Loop, &mut commands), Some(0));
+        queue.apply(&mut world);
+        assert!(world.get_entity(a).is_err());
+        assert!(world.get_entity(b).is_ok());
+    }
+
+    #[test]
+    fn the_fade_stops_the_voice_once_below_0() {
+        // from 127 the step is (−0x10000 − 127·0x10000) / 25: below 0 on the 25th tick; from 1, on the 13th
+        for (v, n) in [(127, 25), (100, 25), (1, 13), (0, 1)] {
+            let mut f = Fade::from(v, 1.0);
+            let ticks = (1..=30).find(|_| f.tick()).unwrap();
+            assert_eq!(ticks, n, "from {v}");
+        }
+    }
+
 }
