@@ -987,7 +987,7 @@ address,size,name,system,status
 0x14ed88,36,Lesson_GetString,tutorial,checked
 0x14edb0,284,StaticInit_Lesson,tutorial,checked
 0x14eed0,24,Sprite_DrawRectScaled,hud,checked
-0x14eee8,20,Font_SetColorV,hud,ported
+0x14eee8,20,Font_SetColorV,hud,checked
 0x14ef70,92,cLessonMan::__tf,runtime,host
 0x14efd0,80,cLessonExitHandler::__tf,runtime,host
 0x14f020,80,cLessonEndHandler::__tf,runtime,host
@@ -2366,13 +2366,13 @@ address,size,name,system,status
 0x19c788,48,Font_Init,hud,checked
 0x19c7b8,80,Font_Construct,hud,checked
 0x19c808,76,Font_Delete,hud,checked
-0x19c858,116,Font_ParseSfn,hud,ported
+0x19c858,116,Font_ParseSfn,hud,checked
 0x19c8d0,60,Font_Free,hud,checked
 0x19c910,764,Font_ParseGlyphs,hud,checked
 0x19cc10,148,Font_FindGlyph,hud,checked
-0x19cca8,712,Font_BuildTexture,hud,ported
-0x19cf70,332,Font_DrawStringRaw,hud,ported
-0x19d0c0,332,Font_DrawStringA,hud,ported
+0x19cca8,712,Font_BuildTexture,hud,checked
+0x19cf70,332,Font_DrawStringRaw,hud,checked
+0x19d0c0,332,Font_DrawStringA,hud,checked
 0x19d210,100,Font_DrawCenteredAscii,hud,checked
 0x19d278,144,Font_DrawCentered,hud,checked
 0x19d308,100,Font_DrawRightAscii,hud,checked
@@ -2464,7 +2464,7 @@ address,size,name,system,status
 0x1a8e10,276,Backdrop_UpdateChildSlide,frontend,checked
 0x1a8f28,116,Backdrop_UpdateEdgeSlide,frontend,checked
 0x1a8fa0,552,Rivals_DrawAttitudeLabel,race,ported
-0x1a91c8,1880,HUD_DrawScoreDelta,hud,ported
+0x1a91c8,1880,HUD_DrawScoreDelta,hud,checked
 0x1a9928,656,HUD_DrawLabelBox,hud,checked
 0x1a9bb8,968,Backdrop_DrawFrame,frontend,checked
 0x1a9f80,268,HUD_DrawBar,hud,checked
@@ -3265,7 +3265,7 @@ address,size,name,system,status
 0x1f12d0,372,ScreenAnim_Update,game,checked
 0x1f1448,60,ScreenAnim_GetValue,game,checked
 0x1f1488,84,ScreenAnim_Eval,game,checked
-0x1f1580,11964,SpriteSet_InitFrontEndRects,hud,ported
+0x1f1580,11964,SpriteSet_InitFrontEndRects,hud,checked
 0x1f4440,15076,SpriteSet_InitHudGameRects,hud,checked
 0x1f7f28,3436,LoadScreen_InitSpriteTable,game,checked
 0x1f8c98,1000,HUD_LoadIconShapes,hud,checked
@@ -3306,7 +3306,7 @@ address,size,name,system,status
 0x1fc178,440,Sprite_DrawAnchored,hud,checked
 0x1fc330,1012,Sprite_DrawAnchoredGradient,hud,checked
 0x1fc728,1436,Sprite_DrawTiled,hud,checked
-0x1fccc8,7716,Sprite_DrawTiledGradient,hud,ported
+0x1fccc8,7716,Sprite_DrawTiledGradient,hud,checked
 0x1feaf0,412,HUD_DrawSpriteAnchored,hud,checked
 0x1fecc8,32,FE3DTransition_Construct,frontend,checked
 0x1fece8,792,FE3DTransition_Update,frontend,checked
@@ -6434,10 +6434,10 @@ address,size,name,system,status
 0x2cebb8,48,Sys_InitPollTasks,lib-eamem,host
 0x2cebe8,176,Sys_AddPollTask,lib-eamem,host
 0x2cec98,100,Sys_RemovePollTask,lib-eamem,host
-0x2ced00,284,Sys_RunPollTasks,lib-eamem,ported
+0x2ced00,284,Sys_RunPollTasks,lib-eamem,checked
 0x2cee20,96,Sys_PollFor,lib-eamem,host
 0x2cee88,52,Thread_FreeExitedStack,lib-eamem,host
-0x2ceec0,56,Sys_InitMainThread,lib-eamem,ported
+0x2ceec0,56,Sys_InitMainThread,lib-eamem,checked
 0x2cef30,216,Thread_Create,lib-eamem,host
 0x2cf008,92,Thread_Kill,lib-eamem,host
 0x2cf068,140,Thread_WakeSleepers,lib-eamem,host
@@ -6460,7 +6460,7 @@ address,size,name,system,status
 0x2cf550,68,RecMutex_Unlock,lib-eamem,host
 0x2cf598,108,Timer_AddCallback,lib-eamem,host
 0x2cf608,60,Timer_RemoveCallback,lib-eamem,host
-0x2cf648,332,Timer_Init,lib-eamem,ported
+0x2cf648,332,Timer_Init,lib-eamem,checked
 0x2cf798,68,Timer_Shutdown,lib-eamem,host
 0x2cf7e0,264,Fpu_SaveRegs,lib-eamem,host
 0x2cf8e8,264,Fpu_RestoreRegs,lib-snd,checked

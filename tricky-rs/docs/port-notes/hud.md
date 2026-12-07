@@ -1224,3 +1224,7 @@ Proven (`SLUS_203.26` disassembly + runner):
   kind 7 (or 8, a repeat) shows; the app writes `Score_FormatTrickName` 0x1551c0's text of the score's trick id
   there each frame, as `Score_AnnounceTrick` 0x157088 does when it pushes the message. Drawn 0.4 × the width wide,
   at the layout's +0x280, in pale yellow (1, 0.867, 0).
+
+## X3t runner check (proven, SLUS_203.26)
+
+All 8 remaining `hud` functions (`Font_SetColorV` `0x14eee8`, `Font_ParseSfn` `0x19c858`, `Font_BuildTexture` `0x19cca8`, `Font_DrawStringRaw` `0x19cf70`, `Font_DrawStringA` `0x19d0c0`, `HUD_DrawScoreDelta` `0x1a91c8`, `SpriteSet_InitFrontEndRects` `0x1f1580`, `Sprite_DrawTiledGradient` `0x1fccc8`) are ported 1:1 in `tricky-rs/game/src/hud_eamem_x3t_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/hud_eamem_x3t_tail.rs` (`hud` 100% `checked`: 82/82). Notable original quirks preserved 1:1: `Font_BuildTexture` clears `pix` a second time (0x400 bytes) instead of `pal`; `Sprite_DrawTiledGradient` snaps the last whole row/column's bottom/right gradient edge to `c01`/`c11` / `row_top_r`/`row_bot_r` even when `tiles_x`/`tiles_y` has a fractional remainder.

@@ -458,3 +458,7 @@ Proven (`SLUS_203.26` disassembly + runner):
 ## X3s runner check (proven, SLUS_203.26)
 
 All 12 remaining `game` functions (`Game_ResetWorld` `0x115dc0`, `Game_LayoutViewports` `0x180350`, `App_VSyncIntcHandler` `0x182170`, `Game_DrawFrame` `0x1c72e8`, `EffectsLoader_LoadTextures` `0x1caef8`, `ScreenAnim_Delete` `0x1f1128`, `LoadScreen_AddStatBar` `0x1f11c0`, `LoadScreen_InitSpriteTable` `0x1f7f28`, `App_SendVu0InitChain` `0x2575b8`, `Game_SendVu0InitChain` `0x257630`, `Game_InitVenueTable` `0x257dc0`, `Game_EmptyHook` `0x259028`) are ported 1:1 in `tricky-rs/game/src/game_x3s_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/game_x3s_tail.rs` (`game` 100% `checked`).
+
+## X3t runner check (`lib-eamem`, proven, SLUS_203.26)
+
+All 3 remaining `lib-eamem` functions (`Sys_RunPollTasks` `0x2ced00`, `Sys_InitMainThread` `0x2ceec0`, `Timer_Init` `0x2cf648`) are ported 1:1 in `tricky-rs/game/src/hud_eamem_x3t_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/hud_eamem_x3t_tail.rs` (`lib-eamem` 100% `checked`/`host`: 37 checked, 48 host).

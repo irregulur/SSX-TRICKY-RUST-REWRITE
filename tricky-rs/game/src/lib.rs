@@ -309,3 +309,4 @@ pub mod ai_x3p_check;
 pub mod common_x3q_check;
 pub mod small_sys_x3r_check;
 pub mod game_x3s_check;
+pub mod hud_eamem_x3t_check;
