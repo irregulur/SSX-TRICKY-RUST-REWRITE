@@ -623,6 +623,24 @@ Checked in the runner on 3,000 random shapes of the converted types and others, 
 (two by the data crate's unit tests of the chunk walk). The survivor turns 0x62's mode 5 into 3, which the block
 decoder treats alike.
 
+## The `.MPC` films: container demux & audio (row G11a2a; `data/src/video.rs`)
+
+- **Proven**: `cPS2VideoPlayer::vf1_2ba560` `0x2ba560` (`rendertail.rs`) opens `.MPC` movies (falling back to
+  `data/video/eabig.mpc`) with `STRM_SET_PLAYLIST_ENTRY(..., 0x4353 = "SC", 2)` to split EA audio chunks
+  (`SCHl`/`SCCl`/`SCDl`/`SCEl`) onto the sound stream and video chunks (`MPCh`) onto `VideoPlayer_FeedMpeg` `0x2ba300`
+  (`videoman.rs`). `VideoPlayer_FeedMpeg` feeds `pkt + 8 .. pkt + pkt_sz` directly to `sceMpeg` (raw MPEG-2 elementary
+  stream, one picture per `MPCh` chunk) and appends `0x00 0x00 0x01 0xb7` (sequence end) at EOF.
+- Added `Mpeg2SeqHeader`, `MpcAudio`, `MpcFilm`, `parse_mpeg2_seq_header`, and `demux_mpc` to `tricky-rs/data/src/video.rs`,
+  assembling the MPEG-2 elementary stream + sequence header metadata (`width`, `height`, `aspect_ratio_code`,
+  `frame_rate_code` / `fps`, `picture_count`) and decoding the interleaved `SCHl`/`SCDl` EA-XA audio via
+  `pfsong::decode_stream`.
+- **Verified on `TRICKY_DISC`** (`video::tests::demux_disc_mpc_films`, 5/5 passing):
+  - `EABIG.MPC`: `512×448 @ 29.97 fps`, `77` `MPCh` chunks / `77` pics, `48000 Hz` 2ch `168,000` samples
+  - `AUDIO.MPC`: `512×448 @ 29.97 fps`, `6426` `MPCh` chunks / `6426` pics, `48000 Hz` 2ch `10,274,293` samples
+  - `SSXINTRO.MPC`: `512×448 @ 29.97 fps`, `2085` `MPCh` chunks / `2085` pics, `48000 Hz` 6ch `3,332,780` samples
+  - `MUSIC.MPC`: `512×448 @ 29.97 fps`, `6731` `MPCh` chunks / `6731` pics, `48000 Hz` 2ch `10,699,628` samples
+- MPEG-2 video frame decoding & in-app playback for `cVideoModule` remain in `G11a2b`.
+
 
 ### The stream manager (row G11a3; `tricky_game::videoman`, checked: `tests/videoman.rs`)
 

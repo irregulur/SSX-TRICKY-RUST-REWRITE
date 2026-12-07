@@ -91,6 +91,113 @@ pub fn rgba(pixels: &[u8]) -> Vec<u8> {
     out
 }
 
+/// MPEG-2 sequence header metadata (`00 00 01 B3`, ISO/IEC 13818-2) read from an `.MPC` `MPCh` stream (row G11a2a).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mpeg2SeqHeader {
+    pub width: u16,
+    pub height: u16,
+    pub aspect_ratio_code: u8,
+    pub frame_rate_code: u8,
+}
+
+impl Mpeg2SeqHeader {
+    /// Nominal frame rate in Hz from MPEG-2 `frame_rate_code` (ISO/IEC 13818-2 Table 6-4).
+    pub fn fps(&self) -> f32 {
+        match self.frame_rate_code {
+            1 => 24000.0 / 1001.0,
+            2 => 24.0,
+            3 => 25.0,
+            4 => 30000.0 / 1001.0,
+            5 => 30.0,
+            6 => 50.0,
+            7 => 60000.0 / 1001.0,
+            8 => 60.0,
+            _ => 0.0,
+        }
+    }
+}
+
+/// Decoded interleaved EA `SCHl`/`SCCl`/`SCDl`/`SCEl` audio track from an `.MPC` film (row G11a2a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MpcAudio {
+    pub rate: u32,
+    pub channels: usize,
+    /// Interleaved 16-bit signed PCM samples.
+    pub pcm: Vec<i16>,
+    /// Optional `SCCl` chunk frame/block count if present.
+    pub scc_count: Option<u32>,
+}
+
+/// Demuxed `.MPC` movie (`cPS2VideoPlayer` `0x2ba560` / `VideoPlayer_FeedMpeg` `0x2ba300`, row G11a2a):
+/// raw MPEG-2 elementary video stream from `MPCh` chunks (terminated by sequence end `00 00 01 B7`),
+/// parsed sequence header, picture count, and decoded EA `SCHl`/`SCDl` audio.
+#[derive(Clone, Debug)]
+pub struct MpcFilm {
+    pub seq: Option<Mpeg2SeqHeader>,
+    pub mpeg: Vec<u8>,
+    pub mpch_chunks: usize,
+    pub picture_count: usize,
+    pub audio: Option<MpcAudio>,
+}
+
+/// Find and parse the first MPEG-2 sequence header (`00 00 01 B3`) in an elementary stream.
+pub fn parse_mpeg2_seq_header(es: &[u8]) -> Option<Mpeg2SeqHeader> {
+    for i in 0..es.len().saturating_sub(7) {
+        if es[i] == 0x00 && es[i + 1] == 0x00 && es[i + 2] == 0x01 && es[i + 3] == 0xb3 {
+            let width = ((es[i + 4] as u16) << 4) | ((es[i + 5] as u16) >> 4);
+            let height = (((es[i + 5] as u16) & 0x0f) << 8) | (es[i + 6] as u16);
+            let aspect_ratio_code = es[i + 7] >> 4;
+            let frame_rate_code = es[i + 7] & 0x0f;
+            return Some(Mpeg2SeqHeader { width, height, aspect_ratio_code, frame_rate_code });
+        }
+    }
+    None
+}
+
+/// Demux an `.MPC` movie file (`cPS2VideoPlayer::vf1_2ba560` `0x2ba560` / `VideoPlayer_FeedMpeg` `0x2ba300`):
+/// concatenates every `MPCh` payload into an MPEG-2 elementary stream (appending the `00 00 01 B7` sequence end code
+/// as `VideoPlayer_FeedMpeg` does at EOF), parses its sequence header and picture count, and decodes the interleaved
+/// `SCHl`/`SCCl`/`SCDl`/`SCEl` audio stream via `pfsong::decode_stream`.
+pub fn demux_mpc(film: &[u8]) -> MpcFilm {
+    let mut mpeg = Vec::new();
+    let mut mpch_chunks = 0usize;
+    let mut schl_off: Option<usize> = None;
+    let mut scc_count: Option<u32> = None;
+    let mut pos = 0usize;
+    while pos + 8 <= film.len() {
+        let tag = &film[pos..pos + 4];
+        let size = u32::from_le_bytes([film[pos + 4], film[pos + 5], film[pos + 6], film[pos + 7]]) as usize;
+        if size < 8 || pos + size > film.len() {
+            break;
+        }
+        let body = &film[pos + 8..pos + size];
+        match tag {
+            b"MPCh" => {
+                mpeg.extend_from_slice(body);
+                mpch_chunks += 1;
+            }
+            b"SCHl" if schl_off.is_none() => {
+                schl_off = Some(pos);
+            }
+            b"SCCl" if body.len() >= 4 => {
+                scc_count = Some(u32::from_le_bytes([body[0], body[1], body[2], body[3]]));
+            }
+            _ => {}
+        }
+        pos += size;
+    }
+    if mpch_chunks > 0 && !mpeg.ends_with(&[0x00, 0x00, 0x01, 0xb7]) {
+        // `VideoPlayer_FeedMpeg` 0x2ba300 feeds `0xb701_0000` (MPEG-2 sequence end code) at stream end.
+        mpeg.extend_from_slice(&[0x00, 0x00, 0x01, 0xb7]);
+    }
+    let seq = parse_mpeg2_seq_header(&mpeg);
+    let picture_count = mpeg.windows(4).filter(|w| *w == [0x00, 0x00, 0x01, 0x00]).count();
+    let audio = schl_off
+        .and_then(|off| crate::pfsong::decode_stream(film, off))
+        .map(|(rate, channels, pcm)| MpcAudio { rate, channels, pcm, scc_count });
+    MpcFilm { seq, mpeg, mpch_chunks, picture_count, audio }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,5 +245,68 @@ mod tests {
     fn other_types_stay() {
         let s = vec![2u8; 0x20];
         assert_eq!(unpack(&s), s);
+    }
+
+    #[test]
+    fn demux_mpc_synthetic_video_and_seq_header() {
+        // Minimal MPEG-2 sequence header for 512x448, aspect 2 (4:3), frame_rate_code 4 (29.97 fps) + 1 picture
+        let mut es = vec![
+            0x00, 0x00, 0x01, 0xb3, // sequence_header_code
+            0x20, 0x01, 0xc0, // 512 (0x200) x 448 (0x1c0)
+            0x24, // aspect 2, fps code 4 (29.97)
+            0x00, 0x00, 0x01, 0x00, // picture_start_code
+        ];
+        let mut film = Vec::new();
+        film.extend_from_slice(b"MPCh");
+        film.extend_from_slice(&((es.len() + 8) as u32).to_le_bytes());
+        film.append(&mut es);
+        let mpc = demux_mpc(&film);
+        assert_eq!(mpc.mpch_chunks, 1);
+        assert_eq!(mpc.picture_count, 1);
+        let seq = mpc.seq.expect("sequence header");
+        assert_eq!((seq.width, seq.height), (512, 448));
+        assert_eq!(seq.frame_rate_code, 4);
+        assert!((seq.fps() - 29.97).abs() < 0.01);
+        assert!(mpc.mpeg.ends_with(&[0x00, 0x00, 0x01, 0xb7]));
+        assert!(mpc.audio.is_none());
+    }
+
+    #[test]
+    fn demux_disc_mpc_films() {
+        let Ok(disc_path) = std::env::var("TRICKY_DISC") else { return };
+        let mut disc = crate::disc::Disc::open(&disc_path).expect("open disc");
+        let files: Vec<_> = disc
+            .files()
+            .iter()
+            .filter(|f| f.path.to_ascii_uppercase().ends_with(".MPC"))
+            .cloned()
+            .collect();
+        assert!(!files.is_empty(), "expected .MPC files on disc");
+        // Verify EABIG.MPC (fallback boot logo) plus first 3 other .MPC files to keep test fast
+        let mut checked = 0usize;
+        for f in files.iter().filter(|f| f.path.to_ascii_uppercase().contains("EABIG.MPC")).chain(files.iter().take(3)) {
+            let bytes = disc.read(f).expect("read mpc");
+            let mpc = demux_mpc(&bytes);
+            assert!(mpc.mpch_chunks > 0, "{}: no MPCh chunks", f.path);
+            let seq = mpc.seq.unwrap_or_else(|| panic!("{}: missing MPEG-2 sequence header", f.path));
+            assert!(seq.width > 0 && seq.height > 0, "{}: bad size {:?}", f.path, seq);
+            assert!(mpc.picture_count > 0, "{}: no pictures", f.path);
+            let aud = mpc.audio.as_ref().unwrap_or_else(|| panic!("{}: missing decoded SCHl audio", f.path));
+            assert!(aud.rate > 0 && aud.channels > 0 && !aud.pcm.is_empty(), "{}: empty audio", f.path);
+            eprintln!(
+                "mpc {}: {}x{} @ {:.2} fps, {} MPCh chunks, {} pics, audio {} Hz {}ch {} samples",
+                f.path,
+                seq.width,
+                seq.height,
+                seq.fps(),
+                mpc.mpch_chunks,
+                mpc.picture_count,
+                aud.rate,
+                aud.channels,
+                aud.pcm.len() / aud.channels
+            );
+            checked += 1;
+        }
+        assert!(checked >= 2);
     }
 }
