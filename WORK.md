@@ -38,6 +38,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | E6 | Loading and memory: what the game loads when (load screens, course switch), only as far as it changes behaviour | unowned | E1 | | [est] |
 | E7 | World: terrain tessellation as the game does it, world cells (`World_CellActivate_RunPersistant` 0x25fed0), instance queries `World_QueryInstances` 0x25b878, ray casts `World_RayCast` 0x25aff8 / `World_RayCastInstance` 0x25bf48 | unowned | E3a | | [repo] Split: E7a, E7b, E7c. `collide.rs` (triangle grid of the drawn mesh) is a stand-in for these |
 | E9 | Script machine: `TriggerScript_Run`, `TriggerScript_ExecOp` 0x13bfd0 with every op, controllers (`TriggerScript_Op0_SpawnController` 0x13c600), persistent cell scripts, run at runtime instead of read statically | unowned | E3c | | [repo] `logic.rs` reads SSFLogic.json statically today |
+| E9t | Hide mode-switched `Kind::Touch` props (e.g. Show-Off snowflakes in Race mode) when `world.0.off` / `world.0.mode_off` marks them dead in `src/main.rs` | any | E9r | irregulur/neon (2026-12-06) | Split of E9 (fixes Show-Off snowflakes staying visible & frozen in Race mode) |
 | E11 | (umbrella: E11m, E11n, E11o) Camera: named cameras `cBxCamera_EvalNamedCam` 0x174888 (ported), director scripts `cBxCamera_RunDirectorScript`, replay and finish cameras, camera collision. Every `camera` function is checked (E11a–E11k); camera collision, director scripts, regions, and director scenes run in the app (E11c1, E11c2, E11d, E11d1, E11l, E11m, E11n, E11p); what is left is the replay's cameras (`E11o`) | any | | | [repo] Chase cam ported in `rider.rs`; free camera is ours (keep, tag) |
 | E11o | The replay's cameras in the app: `Camera_SetReplayMode`, the camera tracks (`ReplayCamTrack_Generate`, `Replay_UpdateCamTrack`) and "replay cam" / presets on `ExactCam` | any | E11l | | Of E11. Needs a replay in the app |
 
@@ -2323,3 +2324,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: split and claimed G1d (investigate and fix disc-course rail capture in `AirMotion_Update` & `GroundMotion_Update`).
 - 2026-12-06 irregulur/neon: G1d done (366d0a0: ground & air disc-course rail capture wired via `Rail_TryCapture` `0x125cb8` with `Capture::point` lookup and real `AnimHost` clip/flag checks).
 - 2026-12-06 irregulur/lynx: X6j done.
+- 2026-12-06 irregulur/neon: split and claimed E9t (hide mode-switched `Kind::Touch` props when `world.0.off` / `world.0.mode_off` marks them dead).
