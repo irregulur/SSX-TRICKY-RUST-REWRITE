@@ -120,9 +120,30 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   The landing sound (row X6j) is a placed instance on its rider now, updated every frame. `TRICKY_WORLDSOUNDLOG=1`
   prints the culls with the volume the fade starts from (60 s autoplay: Garibaldi 1, Elysium 4, all from 0..3:
   the fall-off is all but silent at 31 m). Inferred: a voice started again takes its first volume whatever the old
-  one was last sent. STANDIN: only the app's placed sounds and loops hold instances (the game's menu, HUD and crowd
-  sounds take theirs too); a restarted sound keeps the pitch drawn at its first start; the landing sound plays its
-  program's first layer, once.
+  one was last sent. (The stand-ins left here went with row X6h7, below.)
+- **The monitor's other users, the pitch drawn again, every layer of the landing sound (row X6h7).** Proven:
+  `BankMonitor_AddInstance` 0x20bd68 is called from `SndSys_PlayPending` 0x20c948, `MidiSys_PlayPending` 0x222358
+  and `cBXAudio` vf14 0x20e430; `SndSys_PlayPending` from every queued sound (menu sounds 0x2138f0..0x214650, the
+  rider sounds `Sfx_*`, `Sfx_OnPlacingChange` 0x219a48, `WorldEmitter_Update` 0x22bf60, `CrowdBox_*`, the meter
+  cues, ...). `WorldEmitter_Update` builds its queue entry inline with +0x7c = 1 (0x22c3f0), so an emitter's
+  instance is freed once done like any queued sound's, and `WorldEmitter_Stop` 0x22c5a0 → `SndSys_StopBankSound`
+  0x20c2a0 (`BankMonitor_Find` 0x20c200, then `j BankInstance_Reset` 0x20a9d8) frees it at once.
+  `BankInstance_Reset` is also reached from `Sfx_PlayWipeoutSlide`, the glide and carve loops and
+  `Crowd_StopCheer`. `BankInstance_Start` 0x20b158 plays the instance's program anew through `SND_PlayBankSound`
+  0x2d1718 from the queue's default record, so `SndVoice_PlayLayer` 0x2d59d8 draws every layer's pan and pitch
+  again, layer after layer (pan, then pitch). Board bank program 1 (the player's snow landing) has two layers with
+  random pitches of 200 and 300 cents. Port: `panned::Use::Shot` (a sound heard from no place: its voice, done once
+  gone, `watch_shots`), `Monitor::add_shot` (none free: the sound is stopped, as `AddInstance`'s `SndHandle_Stop`)
+  and `release_shot` (`SndSys_StopBankSound`), used by `sound.rs`'s zbxsfx menu and HUD sounds, the placing and
+  other `spawn_bank_play` sounds and their stops (`racespeech.rs`), and the world's emitters and Merqury's 0x7a
+  (`worldsound.rs`); `panned::Pitch` (cents and random range, or with the play's pitch scale) drawn at each start
+  and restart; each part of a `PannedSound` has its own pitch, resampled in the decoder; `racespeech::PlacedProg`
+  plays all of a program's layers, looped when one loops. In 60 s autoplays (`TRICKY_WORLDSOUNDLOG=1`, which prints
+  the instances held every 300 frames and `bank monitor: full`) Garibaldi holds 8–11, Elysium 8–17, Merqury 8–12,
+  never full. Not yet seen: a placed sound started again after a cull (the camera never came back within 31 m).
+  STANDIN: the crowd (`MidiSys_PlayPending`, `CrowdBox_StartSound` 0x21fc98), the board's other one-shots
+  (`boardsound.rs`, the boost) and the wind (`Audio_PlayBigAirWind` 0x20f630) hold no instances yet (row X6h8); a
+  looping program of several layers loops whole, not from its loop points.
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

@@ -127,7 +127,7 @@ pub fn sound(
     time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, rider: Res<RiderRes>, race: Res<RaceRes>, game: Res<ui::Game>, props: Res<Props>, mode: Res<Mode>,
     mut sounds: ResMut<Sounds>, mut sinks: Query<(&Loop, &mut AudioSink)>, mut commands: Commands, mut prev: Local<Prev>,
     (board, world, course, pf): (Res<crate::boardsound::BoardSounds>, Res<crate::worldsound::WorldSounds>, Res<crate::coursemusic::CourseMusic>, Res<crate::pathmusic::PathMusic>),
-    mut hud: ResMut<crate::gamehud::GameHud>,
+    (mut hud, mut monitor): (ResMut<crate::gamehud::GameHud>, ResMut<crate::panned::Monitor>),
 ) {
     // with the game's own board sounds the stand-ins for them stay quiet
     let original = board.on;
@@ -173,7 +173,9 @@ pub fn sound(
         // (from the disc or audio/bnk), at the program's own level and pitch
         let game = game_sfx(name).map(|id| format!("sfx_{id}")).and_then(|n| board.get(&n).map(|h| (h, board.level(&n), board.pitch(&n, 64.0))));
         if let Some((h, level, pitch)) = game {
-            commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(level), speed: pitch, ..default() }));
+            // through the queue: `SndSys_PlayPending` 0x20c948 takes it an instance of the bank monitor (row X6h7)
+            let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(level), speed: pitch, ..default() })).id();
+            monitor.add_shot(e, &mut commands);
         } else if let Some(h) = sounds.shots.get(name) {
             commands.spawn((AudioPlayer::new(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), speed, ..default() }));
         }

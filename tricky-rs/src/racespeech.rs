@@ -80,6 +80,8 @@ pub struct RaceSpeech {
     banks: BankHost,
     /// decoded WAV `AudioSource` handles cached per `(bank_handle, program)` from `BankHost`'s `BNKl` banks
     bank_wavs: HashMap<(u32, u32), (Handle<AudioSource>, tricky_data::bnk::Layer)>,
+    /// the same programs as the bank monitor's placed plays take them (all their layers)
+    placed_progs: HashMap<(u32, u32), PlacedProg>,
     /// the audio system's `+0x372c` crowd boxes (`Audio_LoadCrowd` 0x2209c8, `tricky_game::crowdhost`, rows E1b2g7d3b7a / E1b2g7d3b7b2)
     crowd: CrowdHost,
     /// decoded `Crowd.bnk` programs (WAV handle + layer metadata) for `SndMidi` voice playback
@@ -197,7 +199,7 @@ fn spawn_bank_play(
     cache: &mut HashMap<(u32, u32), (Handle<AudioSource>, tricky_data::bnk::Layer)>,
     vol: f32,
     audio: &mut Assets<AudioSource>,
-    commands: &mut Commands,
+    (commands, monitor): (&mut Commands, &mut crate::panned::Monitor),
 ) -> Option<Entity> {
     let key = (play.bank_handle, play.program);
     let (src, layer) = if let Some(entry) = cache.get(&key) {
@@ -225,42 +227,62 @@ fn spawn_bank_play(
     let gain = vol * (play.volume as f32 / 127.0) * (play.velocity as f32 / 127.0) * (layer.vol as f32 / 127.0);
     let speed = crowdhost::pitch_speed(layer.root, play.note, layer.detune, layer.bend_range, play.bend, play.pitch);
     let settings = PlaybackSettings { mode, volume: Volume::Linear(gain), speed, ..default() };
-    Some(commands.spawn((AudioPlayer(src), settings, PlacingSound)).id())
+    let e = commands.spawn((AudioPlayer(src), settings, PlacingSound)).id();
+    // `SndSys_PlayPending`'s instance of the bank monitor (row X6h7): none free stops the sound
+    monitor.add_shot(e, commands).then_some(e)
 }
 
-/// `spawn_bank_play` for a sound the bank monitor places on rider `k` (`panned::spawn`): the program's first layer
-/// at its pan, its volume `vol0` (+0x64) set by the distance each frame and scaled by `scale` (+0x60, channel slot
-/// 4). The voice's entity.
+/// A bank program as a placed play needs it: its layers (each with its pan and, when there are several, its random
+/// pitch), the first layer's tuning, its level (1 when the layers carry their own) and whether it loops.
+#[derive(Clone)]
+struct PlacedProg { layers: Vec<crate::panned::Layer>, root: u8, detune: i32, bend_range: u8, pitch_rand: i32, vol: u8, looped: bool }
+
+impl PlacedProg {
+    fn new(prog: &tricky_data::bnk::Program) -> Option<PlacedProg> {
+        let l = prog.layers.first()?;
+        if prog.layers.len() == 1 {
+            // a looping layer plays its loop (as `spawn_bank_play`)
+            let bytes = if l.loops() { l.loop_wav().unwrap_or_else(|| l.wav()) } else { l.wav() };
+            let layers = vec![crate::panned::Layer { bytes: bytes.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: 0 }];
+            return Some(PlacedProg { layers, root: l.root, detune: l.detune, bend_range: l.bend_range, pitch_rand: l.pitch_rand, vol: l.vol, looped: l.loops() });
+        }
+        // several: resampled to the first layer's rate at note 60 and at their levels (`worldsound::premix_parts`),
+        // each drawing its own pan and pitch
+        let parts = crate::worldsound::premix_parts(&prog.layers);
+        let layers = parts.into_iter().zip(&prog.layers).map(|(b, l)| crate::panned::Layer { bytes: b.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: l.pitch_rand }).collect();
+        let looped = prog.layers.iter().any(|l| l.loops());
+        Some(PlacedProg { layers, root: 60, detune: 0, bend_range: l.bend_range, pitch_rand: 0, vol: 127, looped })
+    }
+}
+
+/// `spawn_bank_play` for a sound the bank monitor places on rider `k` (`panned::spawn`): every layer of the program
+/// at its own pan and random pitch (`SND_PlayBankSound` 0x2d1718 → `SndVoice_PlayLayer` 0x2d59d8), looped when it
+/// loops, its volume `vol0` (+0x64) set by the distance each frame and scaled by `scale` (+0x60, channel slot 4).
+/// The voice's entity.
 #[allow(clippy::too_many_arguments)]
 fn place_bank_play(
     play: &BankPlay,
     banks: &BankHost,
-    cache: &mut HashMap<(u32, u32), (Handle<AudioSource>, tricky_data::bnk::Layer)>,
+    cache: &mut HashMap<(u32, u32), PlacedProg>,
     vol: f32,
     vol0: u32,
     scale: f32,
     k: usize,
-    audio: &mut Assets<AudioSource>,
     (commands, monitor, panned): (&mut Commands, &mut crate::panned::Monitor, &mut Assets<crate::panned::PannedSound>),
 ) -> Option<Entity> {
     let key = (play.bank_handle, play.program);
-    let (src, layer) = if let Some(entry) = cache.get(&key) {
-        entry.clone()
-    } else {
+    if !cache.contains_key(&key) {
         let bank = banks.bank(play.bank_handle)?;
-        let prog = bank.programs.get(&(play.program as usize))?;
-        let layer = prog.layers.first()?.clone();
-        let src = audio.add(AudioSource { bytes: layer.wav().into() });
-        cache.insert(key, (src.clone(), layer.clone()));
-        (src, layer)
-    };
-    let bytes = audio.get(&src)?.bytes.clone();
-    // STANDIN: the first layer alone, and played once (a looping layer is not looped)
-    let layers = vec![crate::panned::Layer { bytes, pan: layer.pan, pan_rand: layer.pan_rand }];
-    let gain = vol * (play.velocity as f32 / 127.0) * (layer.vol as f32 / 127.0);
-    let speed = crowdhost::pitch_speed(layer.root, play.note, layer.detune, layer.bend_range, play.bend, play.pitch);
-    let spec = crate::panned::PlacedSpec { vol0, scale: Some(scale), gain, at: crate::panned::At::Rider(k), far: 0.0, cull: 0.0, speed, layers };
-    let (_, voice) = crate::panned::spawn(commands, monitor, panned, spec, || (speed, 1.0))?;
+        let p = PlacedProg::new(bank.programs.get(&(play.program as usize))?)?;
+        cache.insert(key, p);
+    }
+    let p = cache[&key].clone();
+    let gain = vol * (play.velocity as f32 / 127.0) * (p.vol as f32 / 127.0);
+    // `crowdhost::pitch_speed`'s cents, the random pitch drawn on top (`SndVoice_PlayLayer`)
+    let cents = (play.note as i32 - p.root as i32) * 100 + p.detune + (((play.bend as i32 - 64) * (p.bend_range as i32) * 100) >> 6);
+    let pitch = crate::panned::Pitch::Scaled(cents, p.pitch_rand, play.pitch);
+    let spec = crate::panned::PlacedSpec { vol0, scale: Some(scale), gain, at: crate::panned::At::Rider(k), far: 0.0, cull: 0.0, pitch, layers: p.layers, looped: p.looped };
+    let (_, voice) = crate::panned::spawn(commands, monitor, panned, spec)?;
     commands.entity(voice).insert(PlacingSound);
     Some(voice)
 }
@@ -704,6 +726,7 @@ pub fn race_speech(
         rs.banks.load_ingame_banks(&banks, |p| sys.files.load(p).ok().flatten());
         rs.banks.unload_bank(6);
         rs.bank_wavs.clear();
+        rs.placed_progs.clear();
         rs.ambient = sndqueue::AmbientBanks { names: banks.swaps.into_iter().take(200).collect(), ..Default::default() };
         // `Audio_LoadCrowd` 0x2209c8 from `Audio_LoadInGameConfig` 0x211098: 1 box (Audio_RiderCount in 1P), bank kind 3 (Crowd.bnk)
         if let Some(c) = sys.crowd.as_deref() {
@@ -824,7 +847,7 @@ pub fn race_speech(
                 if played {
                     let (_, play) = rs.banks.play_from_queue(&mut rs.queue, &channel_slots);
                     if let Some(play) = play {
-                        if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, &mut commands) {
+                        if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, (&mut commands, &mut monitor)) {
                             rs.bank.insert(play.voice_handle, e);
                             alive.insert(e);
                         }
@@ -916,7 +939,7 @@ pub fn race_speech(
                                 };
                                 println!("air: rider {k} landed score {score:.2} fall {fall:.0}: program {} volume {vol0} at {d:.1} m", play.program);
                             }
-                            if let Some(e) = place_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, vol0, channel_slots[4], k, &mut audio, (&mut commands, &mut monitor, &mut panned)) {
+                            if let Some(e) = place_bank_play(&play, &rs.banks, &mut rs.placed_progs, vol, vol0, channel_slots[4], k, (&mut commands, &mut monitor, &mut panned)) {
                                 rs.bank.insert(play.voice_handle, e);
                                 alive.insert(e);
                             }
@@ -979,13 +1002,15 @@ pub fn race_speech(
         let (h, play) = rs.banks.play_from_queue(&mut rs.queue, &channel_slots);
         rs.event.handle = h;
         if let Some(play) = play {
-            if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, &mut commands) {
+            if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, (&mut commands, &mut monitor)) {
                 bank.bank.insert(play.voice_handle, e);
             }
         }
     }
     for e in bank.stops {
+        // `SndSys_StopBankSound` 0x20c2a0: the sound's instance reset too
         commands.entity(e).try_despawn();
+        monitor.release_shot(e);
     }
     // Fire due `Sfx_OnTrickBookDone` (`0x2190f0`, row C15b) fanfare chimes (`0x5f`, vol `0x7f`, slot 4) on `BankHost`.
     let dt_tb = time.delta_secs();
@@ -1004,7 +1029,7 @@ pub fn race_speech(
         rs.queue.a40[i] = BankHost::slot_addr(4);
         let (_, play) = rs.banks.play_from_queue(&mut rs.queue, &channel_slots);
         if let Some(play) = play {
-            if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, &mut commands) {
+            if let Some(e) = spawn_bank_play(&play, &rs.banks, &mut rs.bank_wavs, vol, &mut audio, (&mut commands, &mut monitor)) {
                 rs.bank.insert(play.voice_handle, e);
             }
         }
@@ -1219,6 +1244,7 @@ mod tests {
             driver: AiDriver::new(0.0, 0.5),
             character: 4,
             board: 0,
+            outfit: 0,
             stat_bytes: None,
             init_attitude: None,
             grudge: Some(grudge),

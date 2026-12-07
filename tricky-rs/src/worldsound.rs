@@ -119,38 +119,46 @@ impl WorldSounds {
         let h = self.get(assets, name)?;
         let bytes = assets.get(&h)?.bytes.clone();
         let (pan, pan_rand) = self.pans.get(name).copied().unwrap_or((64, 0));
-        Some(vec![crate::panned::Layer { bytes, pan, pan_rand }])
+        Some(vec![crate::panned::Layer { bytes, pan, pan_rand, pitch_rand: 0 }])
     }
     /// Pitch and level of a bank sample from its program settings (`SndVoice_PlayLayer` 0x2d59d8 +
     /// `Snd_RandRange` 0x2dff90 -> `Snd_Rand` 0x2d6928 + `Snd_CentsToPitchMult` 0x2d51f8).
     fn tune(&mut self, name: &str) -> (f32, f32) {
-        if !self.meta.contains_key(name) {
-            // "Bank/Bank_12_loop.wav" -> Bank/Bank.json, program 12
-            let mut m = (60.0, 127.0, 0.0, 0.0);
-            let path = std::path::Path::new(name);
-            if let (Some(folder), Some(stem)) = (path.parent(), path.file_stem().map(|s| s.to_string_lossy().to_string())) {
-                let bank = folder.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
-                let rest = stem.strip_prefix(&format!("{bank}_")).unwrap_or(&stem);
-                let prog = rest.split('_').next().unwrap_or("");
-                if let Ok(text) = std::fs::read_to_string(self.dir.join(folder).join(format!("{bank}.json"))) {
-                    if let Ok(v) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&text) {
-                        if let Some(e) = v.get(prog) {
-                            let g = |k: &str, d: f64| e.get(k).and_then(|x| x.as_f64()).unwrap_or(d) as f32;
-                            // a premixed set of layers already carries its levels and pitches
-                            m = if rest.ends_with("mix") { (60.0, 127.0, 0.0, g("pitch_rand", 0.0)) } else { (g("root", 60.0), g("vol", 127.0), g("detune", 0.0), g("pitch_rand", 0.0)) };
-                        }
+        let (pitch, lvl) = self.pitch_of(name);
+        (pitch.draw(), lvl)
+    }
+    /// The program settings of `name` from its bank's JSON (the export's files; the disc's banks fill `meta` as
+    /// they are decoded).
+    fn tune_meta(&mut self, name: &str) {
+        // "Bank/Bank_12_loop.wav" -> Bank/Bank.json, program 12
+        let mut m = (60.0, 127.0, 0.0, 0.0);
+        let path = std::path::Path::new(name);
+        if let (Some(folder), Some(stem)) = (path.parent(), path.file_stem().map(|s| s.to_string_lossy().to_string())) {
+            let bank = folder.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let rest = stem.strip_prefix(&format!("{bank}_")).unwrap_or(&stem);
+            let prog = rest.split('_').next().unwrap_or("");
+            if let Ok(text) = std::fs::read_to_string(self.dir.join(folder).join(format!("{bank}.json"))) {
+                if let Ok(v) = serde_json::from_str::<HashMap<String, serde_json::Value>>(&text) {
+                    if let Some(e) = v.get(prog) {
+                        let g = |k: &str, d: f64| e.get(k).and_then(|x| x.as_f64()).unwrap_or(d) as f32;
+                        // a premixed set of layers already carries its levels and pitches
+                        m = if rest.ends_with("mix") { (60.0, 127.0, 0.0, g("pitch_rand", 0.0)) } else { (g("root", 60.0), g("vol", 127.0), g("detune", 0.0), g("pitch_rand", 0.0)) };
                     }
                 }
             }
-            self.meta.insert(name.to_string(), m);
+        }
+        self.meta.insert(name.to_string(), m);
+    }
+    /// `tune`'s pitch before its draw (the program's cents and random range) and its level.
+    fn pitch_of(&mut self, name: &str) -> (crate::panned::Pitch, f32) {
+        if !self.meta.contains_key(name) {
+            self.tune_meta(name);
         }
         let (root, vol, detune, pitch_rand) = self.meta[name];
-        let mut cents = detune.round() as i32 + (60 - root.round() as i32) * 100;
-        let pr = pitch_rand.round() as i32;
-        if pr != 0 {
-            cents += tricky_game::sndlib::snd_rand_range(pr);
-        }
-        (tricky_game::sndlib::pitch_ratio(cents) as f32 / 4096.0, vol / 127.0)
+        let cents = detune.round() as i32 + (60 - root.round() as i32) * 100;
+        // a program of several layers played apart: each layer draws its own (`panned::play_layers`)
+        let pitch_rand = if self.parts.contains_key(name) { 0 } else { pitch_rand.round() as i32 };
+        (crate::panned::Pitch::Cents(cents, pitch_rand), vol / 127.0)
     }
     /// Pick a spectator chant sample (`Audio_LoadWorldTriggerBanks` 0x22c648 `case 0x66`) on the game's `Rand_Fx`
     /// stream (`0x23d4a8`) using the listener rider's character name and 0-based race place (`rider+0x110`).
@@ -357,7 +365,7 @@ impl WorldSounds {
                 let name = format!("{stem}/{stem}_{p}_mix.wav");
                 self.bytes.insert(name.clone(), premix(&prog.layers));
                 let parts = premix_parts(&prog.layers).into_iter().zip(&prog.layers);
-                self.parts.insert(name.clone(), parts.map(|(b, l)| crate::panned::Layer { bytes: b.into(), pan: l.pan, pan_rand: l.pan_rand }).collect());
+                self.parts.insert(name.clone(), parts.map(|(b, l)| crate::panned::Layer { bytes: b.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: l.pitch_rand }).collect());
                 // a premixed set of layers already carries its levels and pitches
                 self.meta.insert(name.clone(), (60.0, 127.0, 0.0, l.pitch_rand as f32));
                 w.mix_file = Some(name);
@@ -490,7 +498,7 @@ pub fn world_sound(
 ) {
     if !ws.on { return; }
     if ws.level.as_deref() != Some(level.0.dir.as_path()) {
-        for (_, (e, _, _)) in ws.active.drain() { commands.entity(e).try_despawn(); }
+        for (_, (e, _, _)) in ws.active.drain() { commands.entity(e).try_despawn(); monitor.release_shot(e); }
         crate::panned::clear(&mut commands, &mut monitor, &placed);
         ws.level = Some(level.0.dir.clone());
         let dir = level.0.dir.clone();
@@ -565,13 +573,15 @@ pub fn world_sound(
             let Some(layers) = ws.layers_of(&mut assets, &w) else { continue };
             let voice = match at {
                 Some(pos) => {
-                    let spec = PlacedSpec { vol0: 0x7f, scale: None, gain: base, at: At::Place(pos), far: 31.0, cull: 31.0, speed: 1.0, layers };
-                    crate::panned::spawn(&mut commands, &mut monitor, &mut panned, spec, || ws.tune(&w)).map(|(_, v)| v)
+                    let (pitch, lvl) = ws.pitch_of(&w);
+                    let spec = PlacedSpec { vol0: 0x7f, scale: None, gain: base * lvl, at: At::Place(pos), far: 31.0, cull: 31.0, pitch, layers, looped: false };
+                    crate::panned::spawn(&mut commands, &mut monitor, &mut panned, spec).map(|(_, v)| v)
                 }
                 None => {
                     let (src, _) = crate::panned::play_layers(&layers, &mut panned);
                     let (speed, lvl) = ws.tune(&w);
-                    Some(commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() })).id())
+                    let v = commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() })).id();
+                    monitor.add_shot(v, &mut commands).then_some(v)
                 }
             };
             let Some(voice) = voice else { continue };
@@ -582,8 +592,9 @@ pub fn world_sound(
             let vol = base * falloff_over(locate(pos).0, far);
             if vol <= 0.01 { continue; }
             let Some(layers) = ws.layers_of(&mut assets, &w) else { continue };
-            let spec = PlacedSpec { vol0: 0x7f, scale: None, gain: base * 0.9, at: At::Place(pos), far, cull: 0.0, speed: 1.0, layers };
-            crate::panned::spawn(&mut commands, &mut monitor, &mut panned, spec, || ws.tune(&w));
+            let (pitch, lvl) = ws.pitch_of(&w);
+            let spec = PlacedSpec { vol0: 0x7f, scale: None, gain: base * 0.9 * lvl, at: At::Place(pos), far, cull: 0.0, pitch, layers, looped: false };
+            crate::panned::spawn(&mut commands, &mut monitor, &mut panned, spec);
         }
     }
 
@@ -609,6 +620,9 @@ pub fn world_sound(
         let Some(h) = ws.get(&mut assets, &file) else { continue };
         let mode = if e.looped { PlaybackMode::Loop } else { PlaybackMode::Despawn };
         let ent = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode, volume: Volume::Linear(g * lvl * 0.6), speed, ..default() }, WorldLoop)).id();
+        // `SndSys_PlayPending`'s instance (+0x7c 1: freed once done); none free stops it, and the emitter keeps its
+        // handle (+0x30) and stays silent until the listener leaves its sphere
+        monitor.add_shot(ent, &mut commands);
         ws.active.insert(i, (ent, g * lvl, false));
     }
     // Follow the gains and fade out emitters that left their sphere over 0.25 s (`WorldEmitter_Stop` 0x22c5a0).
@@ -622,9 +636,10 @@ pub fn world_sound(
         let g = if target < gain { (gain - dt / 0.25).max(target) } else { target };
         if let Ok(mut sink) = sinks.get_mut(ent) {
             sink.set_volume(Volume::Linear(g * 0.6));
-            if g <= 0.0 && target <= 0.0 { commands.entity(ent).try_despawn(); ws.active.remove(&i); } else { ws.active.insert(i, (ent, g, true)); }
+            if g <= 0.0 && target <= 0.0 { commands.entity(ent).try_despawn(); monitor.release_shot(ent); ws.active.remove(&i); } else { ws.active.insert(i, (ent, g, true)); }
         } else if target <= 0.0 {
             if !started { commands.entity(ent).try_despawn(); }
+            monitor.release_shot(ent);
             ws.active.remove(&i);
         }
     }
