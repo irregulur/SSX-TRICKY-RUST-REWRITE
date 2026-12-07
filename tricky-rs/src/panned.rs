@@ -34,16 +34,18 @@ impl Levels {
     }
 }
 
-/// One play of a program: each layer's sample (a wav's bytes) with its own levels and its own pitch (its random
-/// pitch, a ratio to the sample's rate).
+/// One play of a program: each layer's sample (a wav's bytes) with its own levels, its own pitch (its random
+/// pitch, a ratio to the sample's rate) and its loop.
 #[derive(Asset, TypePath, Clone)]
-pub struct PannedSound { parts: Vec<(Arc<[u8]>, Arc<Levels>, f32)> }
+pub struct PannedSound { parts: Vec<(Arc<[u8]>, Arc<Levels>, f32, Option<(usize, usize)>)> }
 
 /// A layer to play: its wav, its pan byte (tag 0x0c, 64 the middle), its random pan range (tag 0x0d) and, for a
 /// layer of a program of several, its own random pitch range in cents (tag 0x11; a program of one layer draws its
-/// pitch with the voice's, [`Pitch`]).
+/// pitch with the voice's, [`Pitch`]) and, for a looping layer of such a program, its loop: the frames of `bytes`
+/// it goes back to and where it turns back (an SPU voice runs its sample from the start and then loops between
+/// the sample's loop points by itself, each layer's voice apart).
 #[derive(Clone)]
-pub struct Layer { pub bytes: Arc<[u8]>, pub pan: u8, pub pan_rand: u8, pub pitch_rand: i32 }
+pub struct Layer { pub bytes: Arc<[u8]>, pub pan: u8, pub pan_rand: u8, pub pitch_rand: i32, pub loop_at: Option<(usize, usize)> }
 
 /// The pan side of a bank instance: the angle last sent (+0xac, 0xffff after `BankInstance_Reset` 0x20a9d8) and
 /// each voice's program pan (+0x4a) with the levels its part plays at.
@@ -95,7 +97,7 @@ pub fn play_layers(layers: &[Layer], panned: &mut Assets<PannedSound>) -> (Handl
         let base = layer_pan(l.pan, l.pan_rand);
         levels_at(&levels, base);
         let ratio = if l.pitch_rand != 0 { Pitch::Cents(0, l.pitch_rand).draw() } else { 1.0 };
-        parts.push((l.bytes.clone(), levels.clone(), ratio));
+        parts.push((l.bytes.clone(), levels.clone(), ratio, l.loop_at));
         bases.push((base, levels));
     }
     (panned.add(PannedSound { parts }), Pan { sent: 0xffff, bases })
@@ -104,14 +106,17 @@ pub fn play_layers(layers: &[Layer], panned: &mut Assets<PannedSound>) -> (Handl
 /// A new play of `src` (its bytes, from `sources`), one layer with the pan byte `midi_pan` (64 the middle).
 pub fn play(sources: &Assets<AudioSource>, src: &Handle<AudioSource>, midi_pan: u8, panned: &mut Assets<PannedSound>) -> Option<(Handle<PannedSound>, Pan)> {
     let bytes = sources.get(src)?.bytes.clone();
-    Some(play_layers(&[Layer { bytes, pan: midi_pan, pan_rand: 0, pitch_rand: 0 }], panned))
+    Some(play_layers(&[Layer { bytes, pan: midi_pan, pan_rand: 0, pitch_rand: 0, loop_at: None }], panned))
 }
 
-/// One part as it plays: its samples, channels, levels, whether it still plays, and its resampling (the step
-/// through the sample per frame out, where it is between two frames, and those two frames).
+/// One part as it plays: its samples, channels, the frame it is at and its loop, levels, whether it still plays,
+/// and its resampling (the step through the sample per frame out, where it is between two frames, and those two
+/// frames).
 pub struct Part {
-    inner: rodio::Decoder<std::io::Cursor<Arc<[u8]>>>,
+    pcm: Vec<i16>,
     ch: u16,
+    at: usize,
+    loop_at: Option<(usize, usize)>,
     levels: Arc<Levels>,
     live: bool,
     step: f32,
@@ -123,9 +128,14 @@ pub struct Part {
 
 impl Part {
     fn frame(&mut self) -> Option<(f32, f32)> {
-        let a = self.inner.next()?;
-        let b = if self.ch == 1 { a } else { self.inner.next().unwrap_or(0) };
-        for _ in 2..self.ch { self.inner.next(); }
+        let ch = self.ch as usize;
+        if let Some((start, end)) = self.loop_at {
+            if self.at >= end { self.at = start; }
+        }
+        let i = self.at * ch;
+        let a = *self.pcm.get(i)?;
+        let b = if ch == 1 { a } else { self.pcm.get(i + 1).copied().unwrap_or(0) };
+        self.at += 1;
         Some((a as f32, b as f32))
     }
     /// The next frame out: the sample's own at step 1, else between two of its frames (linear).
@@ -185,14 +195,19 @@ impl Decodable for PannedSound {
         let parts: Vec<_> = self
             .parts
             .iter()
-            .map(|(bytes, levels, ratio)| {
+            .map(|(bytes, levels, ratio, loop_at)| {
                 let inner = rodio::Decoder::new(std::io::Cursor::new(bytes.clone())).expect("a wav the app made");
-                let ch = inner.channels().max(1);
-                Part { inner, ch, levels: levels.clone(), live: true, step: *ratio, frac: 0.0, cur: None, next: None, primed: false }
+                let (ch, rate) = (inner.channels().max(1), inner.sample_rate());
+                // a loop that turns back past the end or before its start plays once
+                let pcm: Vec<i16> = inner.collect();
+                let frames = pcm.len() / ch as usize;
+                let loop_at = loop_at.filter(|&(s, e)| s < e && e <= frames);
+                (rate, Part { pcm, ch, at: 0, loop_at, levels: levels.clone(), live: true, step: *ratio, frac: 0.0, cur: None, next: None, primed: false })
             })
             .collect();
-        // (the parts of a program are made at its first layer's rate: `worldsound::premix_parts`)
-        let rate = parts.first().map_or(22050, |p| p.inner.sample_rate());
+        // (the parts of a program are made at its first layer's rate: `worldsound::premix_layers`)
+        let rate = parts.first().map_or(22050, |p| p.0);
+        let parts = parts.into_iter().map(|p| p.1).collect();
         PannedDecoder { parts, rate, right: None }
     }
 }
@@ -206,15 +221,18 @@ pub enum Use {
     /// done (+0x98 set: the queue's +0x7c, 1 for every entry `queue_begin` makes)
     Placed(Entity, bool),
     /// a sound of the queue heard from no place (a menu or HUD sound, the world's emitters, the announcer's
-    /// placing sound): its voice entity, and whether it is done (gone); freed when done, as `Placed`
+    /// placing sound, the board's one-shots, the boost, the wind): its voice entity, and whether it is done (gone);
+    /// freed when done, as `Placed`
     Shot(Entity, bool),
+    /// a crowd sound (`crowdhost`): its engine (1 a bank sound, 2 a MIDI, the instance's +0), its handle (+4) and
+    /// whether it is done; freed when done
+    Voice(u32, i32, bool),
 }
 
 /// `cBankMonitor`'s 64 instances (+0x8e0, `bankmon::COUNT`).
-/// Every start through `SndSys_PlayPending` 0x20c948 takes one (row X6h7). STANDIN: of the app's sounds only the
-/// riders' loops, the world's one-shots and emitters, the landing sound, the game's zbxsfx menu and HUD sounds and
-/// the placing sound take them; the crowd (`MidiSys_PlayPending` 0x222358, `CrowdBox_StartSound` 0x21fc98), the
-/// board's other one-shots and the wind (`Audio_PlayBigAirWind` 0x20f630) take theirs in the game too (row X6h8).
+/// Every start through `SndSys_PlayPending` 0x20c948 or `MidiSys_PlayPending` 0x222358 takes one (rows X6h7,
+/// X6h8): the riders' loops, the world's one-shots and emitters, the landing sound, the zbxsfx menu and HUD sounds,
+/// the placing sound, the board's one-shots and boost, the wind and the crowd.
 #[derive(Resource)]
 pub struct Monitor { slots: Vec<Option<Use>> }
 
@@ -233,7 +251,7 @@ impl Monitor {
                 Some(Use::Placed(e, true)) => {
                     commands.entity(e).try_despawn();
                 }
-                Some(Use::Shot(_, true)) => {}
+                Some(Use::Shot(_, true)) | Some(Use::Voice(_, _, true)) => {}
                 Some(_) => continue,
             }
             *s = Some(u);
@@ -263,6 +281,27 @@ impl Monitor {
     pub fn release_shot(&mut self, voice: Entity) {
         for s in &mut self.slots {
             if matches!(*s, Some(Use::Shot(v, _)) if v == voice) { *s = None; }
+        }
+    }
+    /// `add` for a crowd sound (`MidiSys_PlayPending` 0x222358 passes engine 2, `SndSys_PlayPending` 1). Whether
+    /// it got one: if not, the caller stops it (`BankMonitor_AddInstance` 0x20bd68: `SndHandle_Stop` /
+    /// `SndMidi_Stop`).
+    pub fn add_voice(&mut self, engine: u32, voice: i32, commands: &mut Commands) -> bool {
+        self.add(Use::Voice(engine, voice, false), commands).is_some()
+    }
+    /// `SndSys_StopBankSound` 0x20c2a0 for a crowd sound: its instance found (`BankMonitor_Find` 0x20c200, by engine
+    /// and handle) and reset.
+    pub fn release_voice(&mut self, engine: u32, voice: i32) {
+        for s in &mut self.slots {
+            if matches!(*s, Some(Use::Voice(e, v, _)) if e == engine && v == voice) { *s = None; }
+        }
+    }
+    /// The crowd's sounds that ended marked done (`SndVoice_IsDone` 0x20a8e0 / `SndMidi_Validate`), by `alive`.
+    pub fn watch_voices(&mut self, alive: impl Fn(u32, i32) -> bool) {
+        for s in &mut self.slots {
+            if let Some(Use::Voice(e, v, done)) = s {
+                *done = !alive(*e, *v);
+            }
         }
     }
     fn set_done(&mut self, k: usize, e: Entity, done: bool) {
@@ -587,20 +626,28 @@ mod tests {
     #[test]
     fn a_part_plays_at_its_own_pitch() {
         let wav: Arc<[u8]> = tricky_data::bnk::encode_wav(&[0, 100, 200, 300], 22050, 1).into();
-        let part = |step: f32| {
-            let inner = rodio::Decoder::new(std::io::Cursor::new(wav.clone())).unwrap();
+        let left = |step: f32| {
             let levels = Arc::new(Levels::default());
             levels.set(1.0, 1.0);
-            Part { inner, ch: 1, levels, live: true, step, frac: 0.0, cur: None, next: None, primed: false }
-        };
-        let left = |step| {
-            let d = PannedDecoder { parts: vec![part(step)], rate: 22050, right: None };
+            let d = PannedSound { parts: vec![(wav.clone(), levels, step, None)] }.decoder();
             d.step_by(2).collect::<Vec<i16>>()
         };
         assert_eq!(left(1.0), [0, 100, 200, 300]);
         // half the pitch: twice as long, between the frames
         assert_eq!(left(0.5), [0, 50, 100, 150, 200, 250, 300, 300]);
         assert_eq!(left(2.0), [0, 200]);
+    }
+
+    #[test]
+    fn a_looping_part_plays_its_start_once_then_its_loop_and_the_others_end() {
+        let wav: Arc<[u8]> = tricky_data::bnk::encode_wav(&[1, 2, 3, 4, 5, 6], 22050, 1).into();
+        let short: Arc<[u8]> = tricky_data::bnk::encode_wav(&[10, 10], 22050, 1).into();
+        let levels = Arc::new(Levels::default());
+        levels.set(1.0, 1.0);
+        // frames 2..5 loop (the sixth is past the loop's end and never plays); the second layer plays once
+        let d = PannedSound { parts: vec![(wav, levels.clone(), 1.0, Some((2, 5))), (short, levels, 1.0, None)] }.decoder();
+        let left: Vec<i16> = d.step_by(2).take(10).collect();
+        assert_eq!(left, [11, 12, 3, 4, 5, 3, 4, 5, 3, 4]);
     }
 
     #[test]

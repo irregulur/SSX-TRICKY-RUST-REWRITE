@@ -140,10 +140,27 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   and restart; each part of a `PannedSound` has its own pitch, resampled in the decoder; `racespeech::PlacedProg`
   plays all of a program's layers, looped when one loops. In 60 s autoplays (`TRICKY_WORLDSOUNDLOG=1`, which prints
   the instances held every 300 frames and `bank monitor: full`) Garibaldi holds 8–11, Elysium 8–17, Merqury 8–12,
-  never full. Not yet seen: a placed sound started again after a cull (the camera never came back within 31 m).
-  STANDIN: the crowd (`MidiSys_PlayPending`, `CrowdBox_StartSound` 0x21fc98), the board's other one-shots
-  (`boardsound.rs`, the boost) and the wind (`Audio_PlayBigAirWind` 0x20f630) hold no instances yet (row X6h8); a
-  looping program of several layers loops whole, not from its loop points.
+  never full. (The rest went with row X6h8, below.)
+- **The monitor's last users, the layers' own loops (row X6h8).** Proven: `MidiSys_PlayPending` 0x222358 calls
+  `BankMonitor_AddInstance` with engine 2 (`addiu a3, zero, 2` at 0x222630) right after `SndMidi_Play`, its entries
+  made with +0x7c = 1 like every `queue_begin`; `AddInstance` with none free stops a MIDI with `SndMidi_Stop` (a bank
+  sound with `SndHandle_Stop`). `Audio_PlayBigAirWind` 0x20f630 (only from `Audio_BigAirMusicDuck` 0x21b828, a tail
+  `j` at 0x21bbe4, when the duck starts) queues zbxsfx sound 0x20 with +0x7c = 0, so its instance is never freed
+  when done and only `Audio_CancelMusicDuck` 0x20f8c0 (the duck's end) frees it. Port: `panned::Use::Voice`
+  (engine, handle, done) with `Monitor::add_voice`, `release_voice` and `watch_voices`; `racespeech.rs` gives every
+  crowd `PlayCheer` (engine 2) and `PlaySound` (engine 1) an instance, stops one that gets none
+  (`CrowdHost::stop_voice`), frees one on `StopVoice`, and marks ended ones done each frame
+  (`CrowdHost::voice_alive`: `SndMidi_Validate`, or for a bank sound the app does not play, until it is stopped).
+  `boardsound.rs`: every one-shot (`play`), the boost and the wind take shots; the wind now starts when the duck
+  starts and stops when it ends (it was a loop always on at volume 0). STANDIN left: the duck's start, end and level
+  are still ours (`audio_big_air_music_duck` is ported in `audio_sfx_check` but not run). An SPU voice plays its
+  sample from the start and then loops between the sample's loop points by itself, each layer's voice apart:
+  `panned::Layer::loop_at` (frames of the part, moved to the first layer's rate by `worldsound::premix_layers`)
+  and the decoder now plays decoded PCM, turning back at the loop's end, so a program of several layers loops each
+  layer from its own loop points (the old premix looped whole). Seen: in a 60 s Garibaldi autoplay with
+  `TRICKY_ORBIT=30,135,0` (a camera swinging 30 m out) two placed sounds were culled and `started again` at 30.9 m
+  and 22.3 m; 60 s autoplays hold Garibaldi 9–15, Elysium 9–22 (the crowd's PlaySound/StopVoice included),
+  Merqury 9–15, Megaplex 8–20, Aloha 10–18 instances, never full.
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

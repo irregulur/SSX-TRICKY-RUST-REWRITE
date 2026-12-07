@@ -765,6 +765,28 @@ impl CrowdHost {
         cb::stop(&mut self.mem, &mut env, b);
     }
 
+    /// Whether the crowd's sound `voice` of `engine` (1 a bank sound, 2 a MIDI) still plays: what
+    /// `BankInstance_IsFree` 0x20aa20 asks of a monitor instance holding it (`MIDI` through `SndMidi_Validate`; a bank
+    /// sound the app does not play holds on until it is stopped).
+    pub fn voice_alive(&self, engine: u32, voice: i32) -> bool {
+        match engine {
+            1 => voice > 0 && self.st.active_bank.contains(&(voice as u32)),
+            2 => midi_validate_lib(&self.mem, voice) >= 0 || (voice > 0 && self.st.active_bank.contains(&(voice as u32))),
+            _ => false,
+        }
+    }
+
+    /// `BankMonitor_AddInstance` 0x20bd68 with no instance free: the sound just started stopped (`SndHandle_Stop` for
+    /// a bank sound, `SndMidi_Stop` for a MIDI).
+    pub fn stop_voice(&mut self, engine: u32, voice: i32) {
+        if engine == 2 && midi_validate_lib(&self.mem, voice) >= 0 {
+            midi_stop_lib(&mut self.mem, &mut self.st, voice);
+        }
+        if voice > 0 {
+            self.st.active_bank.remove(&(voice as u32));
+        }
+    }
+
     /// `CrowdBox_StopAll` 0x220338 + `SndMidi_StopAll` 0x2d4308 on every box (when a run ends or restarts).
     pub fn stop_all(&mut self, fade: f32) {
         let count = self.mem.r32(AUDIO_AT + 0x3728);

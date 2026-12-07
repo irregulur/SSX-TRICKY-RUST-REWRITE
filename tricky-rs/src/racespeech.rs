@@ -243,13 +243,12 @@ impl PlacedProg {
         if prog.layers.len() == 1 {
             // a looping layer plays its loop (as `spawn_bank_play`)
             let bytes = if l.loops() { l.loop_wav().unwrap_or_else(|| l.wav()) } else { l.wav() };
-            let layers = vec![crate::panned::Layer { bytes: bytes.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: 0 }];
+            let layers = vec![crate::panned::Layer { bytes: bytes.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: 0, loop_at: None }];
             return Some(PlacedProg { layers, root: l.root, detune: l.detune, bend_range: l.bend_range, pitch_rand: l.pitch_rand, vol: l.vol, looped: l.loops() });
         }
-        // several: resampled to the first layer's rate at note 60 and at their levels (`worldsound::premix_parts`),
+        // several: resampled to the first layer's rate at note 60 and at their levels (`worldsound::premix_layers`),
         // each drawing its own pan and pitch
-        let parts = crate::worldsound::premix_parts(&prog.layers);
-        let layers = parts.into_iter().zip(&prog.layers).map(|(b, l)| crate::panned::Layer { bytes: b.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: l.pitch_rand }).collect();
+        let layers = crate::worldsound::premix_layers(&prog.layers);
         let looped = prog.layers.iter().any(|l| l.loops());
         Some(PlacedProg { layers, root: 60, detune: 0, bend_range: l.bend_range, pitch_rand: 0, vol: 127, looped })
     }
@@ -1042,10 +1041,26 @@ pub fn race_speech(
     rs.crowd_emitters.tick(&mut rs.crowd, crowd_view, 0);
     let t_land = if rider.0.grounded { 0.0 } else { (rider.0.land_time - rider.0.air_time).max(0.0) };
     let mult = tricky_game::score::get_multiplier(rider.0.sc.units);
+    // the crowd's plays take bank-monitor instances (`MidiSys_PlayPending` 0x222358 and `SndSys_PlayPending`
+    // 0x20c948 → `BankMonitor_AddInstance` 0x20bd68, engines 2 and 1; none free stops the sound) and its stops free
+    // them (`SndSys_StopBankSound` 0x20c2a0); one that ended is free to take (`BankInstance_IsFree` 0x20aa20)
+    monitor.watch_voices(|e, v| rs.crowd.voice_alive(e, v));
     rs.crowd.update(|_| crowdhost::anticipate_level(t_land, mult));
     for act in rs.crowd.take_actions() {
         if std::env::var("TRICKY_SPEECHLOG").is_ok() {
             println!("crowd: {act:?}");
+        }
+        let (engine, voice) = match act {
+            crowdhost::CrowdAction::PlayCheer { voice, .. } => (2, voice),
+            crowdhost::CrowdAction::PlaySound { voice, .. } => (1, voice as i32),
+            crowdhost::CrowdAction::StopVoice { voice, engine, .. } => {
+                monitor.release_voice(engine, voice);
+                continue;
+            }
+            _ => continue,
+        };
+        if !monitor.add_voice(engine, voice, &mut commands) {
+            rs.crowd.stop_voice(engine, voice);
         }
     }
     let dt = time.delta_secs();

@@ -119,7 +119,7 @@ impl WorldSounds {
         let h = self.get(assets, name)?;
         let bytes = assets.get(&h)?.bytes.clone();
         let (pan, pan_rand) = self.pans.get(name).copied().unwrap_or((64, 0));
-        Some(vec![crate::panned::Layer { bytes, pan, pan_rand, pitch_rand: 0 }])
+        Some(vec![crate::panned::Layer { bytes, pan, pan_rand, pitch_rand: 0, loop_at: None }])
     }
     /// Pitch and level of a bank sample from its program settings (`SndVoice_PlayLayer` 0x2d59d8 +
     /// `Snd_RandRange` 0x2dff90 -> `Snd_Rand` 0x2d6928 + `Snd_CentsToPitchMult` 0x2d51f8).
@@ -307,14 +307,21 @@ pub fn premix(layers: &[tricky_data::bnk::Layer]) -> Vec<u8> {
     tricky_data::bnk::encode_wav(&pcm, layers[0].rate, nch as u8)
 }
 
-/// `premix`'s layers each apart (resampled to the first layer's rate, at their levels), to play at their own pans.
-pub fn premix_parts(layers: &[tricky_data::bnk::Layer]) -> Vec<Vec<u8>> {
+/// `premix`'s layers each apart (resampled to the first layer's rate, at their levels), to play at their own pans
+/// and pitches; a looping layer loops between its loop points (moved to the first layer's rate) as its own SPU voice
+/// does, so the layers of a program that loops each keep their own loop.
+pub fn premix_layers(layers: &[tricky_data::bnk::Layer]) -> Vec<crate::panned::Layer> {
+    let rate_out = layers[0].rate as f64;
     premix_tracks(layers)
         .into_iter()
-        .map(|t| {
+        .zip(layers)
+        .map(|(t, l)| {
             let n = t[0].len();
             let pcm: Vec<i16> = (0..n).flat_map(|i| t.iter().map(move |c| (c[i] as i64).clamp(-32768, 32767) as i16)).collect();
-            tricky_data::bnk::encode_wav(&pcm, layers[0].rate, t.len() as u8)
+            let ratio = 2f64.powf((60.0 - l.root as f64) / 12.0 + l.detune as f64 / 1200.0) * l.rate as f64 / rate_out;
+            let loop_at = l.loops().then(|| ((l.loop_start as f64 / ratio) as usize, (((l.loop_end + 1) as f64 / ratio) as usize).min(n)));
+            let bytes = tricky_data::bnk::encode_wav(&pcm, layers[0].rate, t.len() as u8);
+            crate::panned::Layer { bytes: bytes.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: l.pitch_rand, loop_at }
         })
         .collect()
 }
@@ -364,8 +371,7 @@ impl WorldSounds {
             if prog.layers.len() > 1 {
                 let name = format!("{stem}/{stem}_{p}_mix.wav");
                 self.bytes.insert(name.clone(), premix(&prog.layers));
-                let parts = premix_parts(&prog.layers).into_iter().zip(&prog.layers);
-                self.parts.insert(name.clone(), parts.map(|(b, l)| crate::panned::Layer { bytes: b.into(), pan: l.pan, pan_rand: l.pan_rand, pitch_rand: l.pitch_rand }).collect());
+                self.parts.insert(name.clone(), premix_layers(&prog.layers));
                 // a premixed set of layers already carries its levels and pitches
                 self.meta.insert(name.clone(), (60.0, 127.0, 0.0, l.pitch_rand as f32));
                 w.mix_file = Some(name);

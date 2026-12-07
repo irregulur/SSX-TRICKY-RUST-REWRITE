@@ -561,10 +561,13 @@ pub fn board_sound(
     let dt = time.delta_secs().max(1e-4);
     // STANDIN: silent in the menus and while paused, for the game's pause of every voice (`Audio_PauseAll`)
     let fx = if sounds.effects && *mode == Mode::Ride && !matches!(game.screen, ui::Screen::Menu | ui::Screen::Paused) { 1.0 } else { 0.0 };
-    let play = |commands: &mut Commands, name: &str, vol: f32, speed: f32| {
+    // each one-shot takes a bank-monitor instance as it starts (`SndSys_PlayPending` 0x20c948 →
+    // `BankMonitor_AddInstance` 0x20bd68; none free stops it), freed when it ends (`panned::watch_shots`)
+    let play = |commands: &mut Commands, monitor: &mut crate::panned::Monitor, name: &str, vol: f32, speed: f32| {
         if fx <= 0.0 { return; }
         if let Some(h) = bs.get(name) {
-            commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * bs.level(name) * 0.9), speed: speed * bs.pitch(name, 64.0), ..default() }));
+            let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * bs.level(name) * 0.9), speed: speed * bs.pitch(name, 64.0), ..default() })).id();
+            monitor.add_shot(e, commands);
         }
     };
     // the rider's loops, the game's
@@ -583,13 +586,28 @@ pub fn board_sound(
     let load = r.vel.dot(fwd).abs() * 100.0;
     // the surface's sound group (`Sfx_SurfaceSoundType` 0x20f908) for the one-shots below
     let g = tricky_game::sfxcalc::surface_sound_type(r.motion, r.rail_word, r.surface as u32);
-    // big air: the wind comes up as the music ducks (Audio_BigAirMusicDuck)
-    // STANDIN: our wind loop (zbxsfx 32) and its level, for the game's big-air sound
-    if !loops.iter().any(|l| *l.1 == BoardLoop::Wind) {
-        if let Some(h) = bs.get_loop("sfx_32") { commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, BoardLoop::Wind)); }
-    }
+    // big air: the wind comes up as the music ducks (`Audio_BigAirMusicDuck` 0x21b828): started when the duck
+    // starts (`Audio_PlayBigAirWind` 0x20f630, sound (0, 0x20) of zbxsfx, taking a bank-monitor instance not freed
+    // when done: queue +0x7c 0) and stopped when it ends (`Audio_CancelMusicDuck` 0x20f8c0, which frees it)
+    // STANDIN: the duck's start and end by our air time, its level and our smoothing, for `Audio_BigAirMusicDuck`
+    // itself (ported in `audio_sfx_check`, not run)
     let t_air = if !r.grounded && r.rail.is_none() { r.air_time } else { 0.0 };
-    let duck = if t_air > 1.5 && r.crashed <= 0.0 { (1.0 - (1.0 - 16.0 / 127.0) * 0.5 * t_air).clamp(16.0 / 127.0, 1.0) } else { 1.0 };
+    let ducking = t_air > 1.5 && r.crashed <= 0.0;
+    let duck = if ducking { (1.0 - (1.0 - 16.0 / 127.0) * 0.5 * t_air).clamp(16.0 / 127.0, 1.0) } else { 1.0 };
+    let wind = loops.iter().find(|l| *l.1 == BoardLoop::Wind).map(|l| l.0);
+    match wind {
+        None if ducking && fx > 0.0 => {
+            if let Some(h) = bs.get_loop("sfx_32") {
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, BoardLoop::Wind)).id();
+                monitor.add_shot(e, &mut commands);
+            }
+        }
+        Some(e) if !ducking || fx <= 0.0 => {
+            commands.entity(e).despawn();
+            monitor.release_shot(e);
+        }
+        _ => {}
+    }
     for (_, kind, mut sink) in &mut loops {
         if *kind == BoardLoop::Wind {
             let want = (1.0 - duck) * bs.level("sfx_32") * fx * 0.8;
@@ -604,30 +622,40 @@ pub fn board_sound(
     if landed {
         // the impact: speed into the snow at touchdown (cm/s)
         let impact = (-last.vel.dot(r.normal)).max(0.0) * 100.0;
-        play(&mut commands, &format!("board_{}", g * 8 + 1), curve(&[(100.0, 22.0), (300.0, 60.0), (800.0, 100.0), (1200.0, 127.0)], impact) / 127.0, 1.0);
+        play(&mut commands, &mut monitor, &format!("board_{}", g * 8 + 1), curve(&[(100.0, 22.0), (300.0, 60.0), (800.0, 100.0), (1200.0, 127.0)], impact) / 127.0, 1.0);
     }
     if !r.grounded && last.grounded && r.rail.is_none() && r.crashed <= 0.0 {
-        play(&mut commands, &format!("board_{}", g * 8 + 2), (load * 127.0 / 1000.0).clamp(64.0, 127.0) / 127.0, 1.0);
+        play(&mut commands, &mut monitor, &format!("board_{}", g * 8 + 2), (load * 127.0 / 1000.0).clamp(64.0, 127.0) / 127.0, 1.0);
     }
     if r.crashed > 0.0 && !last.crashed {
         let impact = last.vel.length() * 100.0;
         let id = if matches!(r.prev_surface, 3 | 4) { 64 } else { 48 + (time.elapsed_secs() * 1000.0) as u32 % 3 };
-        play(&mut commands, &format!("sfx_{id}"), curve(&[(100.0, 80.0), (800.0, 90.0), (1200.0, 105.0), (1600.0, 127.0)], impact) / 127.0, 1.0);
+        play(&mut commands, &mut monitor, &format!("sfx_{id}"), curve(&[(100.0, 80.0), (800.0, 90.0), (1200.0, 105.0), (1600.0, 127.0)], impact) / 127.0, 1.0);
     }
-    if r.grab != 0 && last.grab == 0 { play(&mut commands, "sfx_119", 0.7, 1.0); }
-    if r.multiplier > last.mult { play(&mut commands, &format!("sfx_{}", if r.multiplier >= 5 { 118 } else if r.multiplier >= 3 { 117 } else { 116 }), 1.0, 1.0); }
-    if r.speed_timer > last.speed_t + 0.5 { play(&mut commands, "sfx_115", 1.0, 1.0); }
-    if r.spin_timer > last.spin_t + 0.5 { play(&mut commands, "sfx_114", 1.0, 1.0); }
-    if r.respawns > last.respawns { play(&mut commands, "sfx_123", 1.0, 1.0); }
-    if r.uber_ready() && !last.uber { play(&mut commands, "sfx_107", 1.0, 1.0); }
+    if r.grab != 0 && last.grab == 0 { play(&mut commands, &mut monitor, "sfx_119", 0.7, 1.0); }
+    if r.multiplier > last.mult { play(&mut commands, &mut monitor, &format!("sfx_{}", if r.multiplier >= 5 { 118 } else if r.multiplier >= 3 { 117 } else { 116 }), 1.0, 1.0); }
+    if r.speed_timer > last.speed_t + 0.5 { play(&mut commands, &mut monitor, "sfx_115", 1.0, 1.0); }
+    if r.spin_timer > last.spin_t + 0.5 { play(&mut commands, &mut monitor, "sfx_114", 1.0, 1.0); }
+    if r.respawns > last.respawns { play(&mut commands, &mut monitor, "sfx_123", 1.0, 1.0); }
+    if r.uber_ready() && !last.uber { play(&mut commands, &mut monitor, "sfx_107", 1.0, 1.0); }
     // boost: a sound by the meter's level for as long as the button is held
     if r.boosting && !last.boosting {
         let id = if r.boost > 0.666 || r.tricky() { 120 } else if r.boost > 0.334 { 121 } else { 122 };
-        if let Some(h) = bs.get(&format!("sfx_{id}")) { if fx > 0.0 { commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.8), ..default() }, BoardLoop::Boost)); } }
+        if let Some(h) = bs.get(&format!("sfx_{id}")) {
+            if fx > 0.0 {
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.8), ..default() }, BoardLoop::Boost)).id();
+                monitor.add_shot(e, &mut commands);
+            }
+        }
     }
     if !r.boosting && last.boosting {
-        for (e, kind, _) in &loops { if *kind == BoardLoop::Boost { commands.entity(e).despawn(); } }
-        if r.boost <= 0.0 { play(&mut commands, "sfx_108", 0.8, 1.0); }
+        for (e, kind, _) in &loops {
+            if *kind == BoardLoop::Boost {
+                commands.entity(e).despawn();
+                monitor.release_shot(e);
+            }
+        }
+        if r.boost <= 0.0 { play(&mut commands, &mut monitor, "sfx_108", 0.8, 1.0); }
     }
     *last = Last { vel: r.vel, grounded: r.grounded || r.rail.is_some(), crashed: r.crashed > 0.0, grab: r.grab, boosting: r.boosting, mult: r.multiplier, speed_t: r.speed_timer, spin_t: r.spin_timer,
         respawns: r.respawns, uber: r.uber_ready() };
