@@ -81,7 +81,6 @@ matches the original.
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
-| X3t | Split of X3: all 8 remaining `ported` `hud` functions (`0x14eee8`, `0x19c858`, `0x19cca8`, `0x19cf70`, `0x19d0c0`, `0x1a91c8`, `0x1f1580`, `0x1fccc8`) and all 3 remaining `ported` `lib-eamem` functions (`0x2ced00`, `0x2ceec0`, `0x2cf648`) checked bit-for-bit against `SLUS_203.26` | any | F4 | irregulur/neon (2026-12-06) | Split of X3; brings `hud` (82/82) and `lib-eamem` (37 checked + 48 host) to 100% checked/host |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -100,6 +99,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| X3t | Split of X3: all 8 remaining `ported` `hud` functions (`0x14eee8`, `0x19c858`, `0x19cca8`, `0x19cf70`, `0x19d0c0`, `0x1a91c8`, `0x1f1580`, `0x1fccc8`: `Font_SetColorV`, `Font_ParseSfn`, `Font_BuildTexture`, `Font_DrawStringRaw`, `Font_DrawStringA`, `HUD_DrawScoreDelta`, `SpriteSet_InitFrontEndRects`, `Sprite_DrawTiledGradient`) and all 3 remaining `ported` `lib-eamem` functions (`0x2ced00`, `0x2ceec0`, `0x2cf648`: `Sys_RunPollTasks`, `Sys_InitMainThread`, `Timer_Init`) ported 1:1 in `hud_eamem_x3t_check.rs` and checked bit-for-bit in `tests/hud_eamem_x3t_tail.rs` (`port-notes/hud.md`, `port-notes/app.md`); verified `3` release runner tests (`hud_eamem_x3t_tail`), `function_index.py names`, and `check_no_game_files.py`, bringing **`hud` to 100% `checked` (`82/82`)** and **`lib-eamem` to 100% `checked`/`host` (`37` checked, `48` host)** (`total ported` 368 -> **357**, `total checked` 5,862 -> **5,873**) | P4 | irregulur/neon | 2026-12-06 | 9b503e47 |
 | X1a | Wire player & AI selected outfits (`game.flow.choices.outfit[0]`, `RosterRow::outfit_index`) into `CharLib`, `Opponent`, `RiderVisual`, `sync_visuals`, and `spawn_visual` (`src/main.rs`), loading all 6 disc outfits (`{r}{1..=6}_{suit,boot}.ssh`) via `ssh::rider_texture_path` and removing the hardcoded outfit-1 `STANDIN` (verified `cargo check --bin tricky-rs`, `function_index.py names`, `check_no_game_files.py`) | P4 | irregulur/neon | 2026-12-06 | 6ee666bc |
 | G11 | (umbrella: G11a–G11g) All pre-race/post-race scenes and `.SSS`/`.MPC` video systems ported, checked, and wired into the app | P2 | irregulur/neon | 2026-12-06 | d94a5f5c |
 | G11a | (umbrella: G11a1–G11a4) All `.SSS` and `.MPC` movie formats & players ported, checked, and wired into the app | P2 | irregulur/neon | 2026-12-06 | d94a5f5c |
@@ -2345,3 +2345,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: added and claimed X1a (wire selected player & AI outfits `1..=6` from disc `.ssh` into `CharLib`/`Opponent`/`RiderVisual`/`spawn_visual`, removing the outfit-1 `STANDIN` in `src/main.rs`).
 - 2026-12-06 irregulur/neon: X1a done (player & AI selected outfits `1..=6` loaded from disc `.ssh` and wired through `CharLib`/`Opponent`/`RiderVisual`/`sync_visuals`/`spawn_visual`, removing outfit-1 `STANDIN` in `src/main.rs`).
 - 2026-12-06 irregulur/neon: split and claimed X3t (all 8 remaining `ported` `hud` functions + all 3 remaining `ported` `lib-eamem` functions checked bit-for-bit against `SLUS_203.26`).
+- 2026-12-06 irregulur/neon: X3t done (9b503e47: all 8 remaining `hud` functions + all 3 remaining `lib-eamem` functions checked bit-for-bit in `tests/hud_eamem_x3t_tail.rs`, bringing `hud` 82/82 and `lib-eamem` 37+48 to 100% checked/host; total `ported` 368 -> 357, `checked` 5,862 -> 5,873).
