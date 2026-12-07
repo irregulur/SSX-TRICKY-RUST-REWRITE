@@ -245,10 +245,18 @@ fn fallback_presets() -> HashMap<String, CamBlock> {
         CamBlock { pos, look, f168, w170: 0, view_words, lens_words }
     };
     let mut m = HashMap::new();
+    let far = make(15.0, 4, 0x4100_0000, 0.0, 500.0, 0.0, -0.7, -1.35, 1.0, 2.0, 1.5, 100.0, 0.03, 1.65, 5.0, 8.0, 1, 0, 0xdead_c0ed_u32 as i32, 30.0);
+    let mut rev = far.clone();
+    rev.pos.f_dc = std::f32::consts::PI;
+    rev.view_words[0xdc / 4] = rev.pos.f_dc.to_bits();
+    m.insert("chase reverse".into(), rev);
     m.insert("chase board".into(), make(6.0, 2, 0x4000_0000, 0.0, 150.0, 0.0, -0.5, -1.1, 0.6, 1.5, 1.0, 0.0, 0.27, 1.2, 4.0, 2.0, 1, 1, 0, 10.0));
+    m.insert("chase eyes".into(), make(6.0, 2, 0x4000_0000, 0.0, 150.0, 0.0, -0.5, -1.1, 0.6, 1.5, 1.0, 0.0, 0.27, 1.2, 4.0, 2.0, 1, 1, 0, 10.0));
     m.insert("chase near".into(), make(16.0, 3, 0x4040_0000, 35.0, 180.0, 30.0, -0.5, -2.1, 0.8, 2.0, 1.0, 100.0, -0.16, 1.65, 5.0, 4.0, 1, 0, 0xdead_c0ed_u32 as i32, 15.0));
-    m.insert("chase far".into(), make(15.0, 4, 0x4100_0000, 0.0, 500.0, 0.0, -0.7, -1.35, 1.0, 2.0, 1.5, 100.0, 0.03, 1.65, 5.0, 8.0, 1, 0, 0xdead_c0ed_u32 as i32, 30.0));
+    m.insert("chase far".into(), far.clone());
     m.insert("chase over".into(), make(15.0, 4, 0x4100_0000, 0.0, 1000.0, 0.0, -0.85, -1.5, 0.6, 2.0, 2.0, 100.0, 0.15, 1.65, 25.0, 4.0, 0, 0, 0xdead_c0ed_u32 as i32, 50.0));
+    m.insert("replay start".into(), far.clone());
+    m.insert("replay cam".into(), far);
     m
 }
 
@@ -353,6 +361,12 @@ pub struct ExactCam {
     seen_respawns: u32,
     /// Each rider's laps left (+0x114), in the order `update_riders` takes them, for the regions' +0x170 hold
     laps: Vec<u32>,
+    /// Replay camera mode flag (`CAM_REPLAY` `0x337774`, `Camera_SetReplayMode` `0x1785c0`, row E11o).
+    replay_mode: bool,
+    /// Chosen replay camera preset `1..=8` (`PRESET` `0x3368a0`, `Camera_SelectPreset` `0x1786d0`, row E11o).
+    preset: u32,
+    /// Replay chase camera's focus rider index (`CHASE_RIDER` `0x337770`, `Camera_SetChaseParams` `0x178a28`, row E11o).
+    chase_rider: u32,
 }
 
 impl Default for ExactCam {
@@ -405,6 +419,9 @@ impl Default for ExactCam {
             initialized: false,
             seen_respawns: 0,
             laps: Vec::new(),
+            replay_mode: false,
+            preset: 7,
+            chase_rider: 0,
         }
     }
 }
@@ -562,6 +579,172 @@ impl ExactCam {
         self.obj[2] = 0;
     }
 
+    /// Whether the camera is in replay mode (`CAM_REPLAY` `0x337774`, row E11o).
+    pub fn replay_mode(&self) -> bool {
+        self.replay_mode
+    }
+
+    /// Replay chase camera focus rider index (`CHASE_RIDER` `0x337770`, row E11o).
+    pub fn chase_rider(&self) -> u32 {
+        self.chase_rider
+    }
+
+    /// `Camera_GetPreset` `0x1786c0`: chosen replay camera preset (`1..=8`, row E11o).
+    pub fn preset(&self) -> u32 {
+        self.preset
+    }
+
+    /// `Camera_SetReplayMode` `0x1785c0` (`on`, `rider`, `rider_count`): reset camera control; when `on`, focus
+    /// `rider` (or `0` when past `rider_count`) and select preset `7` (row E11o).
+    pub fn set_replay_mode(&mut self, on: bool, rider: u32, rider_count: usize) {
+        self.replay_mode = on;
+        self.stop_script();
+        self.obj[0x1e4 / 4] = 0;
+        self.obj[0x20 / 4] = 0;
+        self.cut();
+        self.chase_rider = 0;
+        if !on {
+            return;
+        }
+        let i = if (rider as usize) < rider_count { rider } else { 0 };
+        self.chase_rider = i;
+        self.select_preset(7);
+    }
+
+    /// `Camera_SelectPreset` `0x1786d0`: select preset `1..=8` (else `7`) as the main camera's mode, stop any
+    /// running script, copy the preset's named camera (view + lens) into `"replay cam"`, and cut (row E11o).
+    pub fn select_preset(&mut self, p: u32) {
+        let p = if p.wrapping_sub(1) < 8 { p } else { 7 };
+        self.preset = p;
+        if p != self.obj[0x428 / 4] {
+            self.obj[2] = 1;
+            self.obj[1] = 1;
+        }
+        self.obj[0x428 / 4] = p;
+        self.stop_script();
+        let mut name = "replay start";
+        for (id, n) in camera_ctl::PRESETS {
+            if id == p {
+                name = n;
+            }
+        }
+        if let Some(blk) = self.block(name) {
+            self.blocks.insert(camera_ctl::REPLAY_CAM.into(), blk);
+        }
+        self.cut();
+    }
+
+    /// `Camera_NextPreset` `0x178680`: cycle replay presets `1..=8`, skipping `3` (`chase eyes`, row E11o).
+    pub fn next_preset(&mut self) {
+        let mut p = self.preset.wrapping_add(1);
+        if 8 < p as i32 {
+            p = 1;
+        }
+        if p == 3 {
+            p = 4;
+        }
+        self.select_preset(p);
+    }
+
+    /// `Camera_GetChaseParams` `0x178968`: read heading, pitch, distance, height ratio, and rider from `"replay cam"`
+    /// (row E11o).
+    pub fn chase_params(&self) -> camera_ctl::Chase {
+        let b = self
+            .block(camera_ctl::REPLAY_CAM)
+            .unwrap_or_else(|| fallback_presets().remove(camera_ctl::REPLAY_CAM).unwrap());
+        camera_ctl::Chase {
+            heading: b.pos.f_dc,
+            pitch: b.pos.f_100,
+            distance: b.pos.f_cc,
+            height: b.look.f20,
+            rider: self.chase_rider,
+        }
+    }
+
+    /// `Camera_SetChaseParams` `0x178a28`: clamp pitch (`±1`), distance (`200..=1200`), and height ratio
+    /// (`>= 300 / dist`, `0.5..=1.9`) into `"replay cam"`, focus `c.rider`, and cut when asked (row E11o).
+    pub fn set_chase_params(&mut self, c: camera_ctl::Chase, cut: bool) {
+        let mut pitch = c.pitch;
+        if 1.0 < pitch {
+            pitch = 1.0;
+        } else if pitch < -1.0 {
+            pitch = -1.0;
+        }
+        let mut dist = c.distance;
+        if dist < 200.0 {
+            dist = 200.0;
+        } else if 1200.0 < dist {
+            dist = 1200.0;
+        }
+        let mut h = c.height;
+        if (F(h) * F(dist)).0 < 300.0 {
+            h = (F(300.0) / F(dist)).0;
+        }
+        if h < 0.5 {
+            h = 0.5;
+        } else if f32::from_bits(0x3ff3_3333) < h {
+            h = f32::from_bits(0x3ff3_3333);
+        }
+        if !self.blocks.contains_key(camera_ctl::REPLAY_CAM) {
+            let fallback = self
+                .block(camera_ctl::REPLAY_CAM)
+                .unwrap_or_else(|| fallback_presets().remove(camera_ctl::REPLAY_CAM).unwrap());
+            self.blocks.insert(camera_ctl::REPLAY_CAM.into(), fallback);
+        }
+        if let Some(blk) = self.blocks.get_mut(camera_ctl::REPLAY_CAM) {
+            blk.pos.f_cc = dist;
+            blk.pos.f_dc = c.heading;
+            blk.pos.f_100 = pitch;
+            blk.look.f20 = h;
+            blk.view_words[0xcc / 4] = dist.to_bits();
+            blk.view_words[0xdc / 4] = c.heading.to_bits();
+            blk.view_words[0x100 / 4] = pitch.to_bits();
+            blk.lens_words[0x20 / 4] = h.to_bits();
+        }
+        self.chase_rider = c.rider;
+        if cut {
+            self.cut();
+        }
+    }
+
+    /// `Camera_AdjustChase` `0x178be8`: adjust `"replay cam"` heading (`0/1`), pitch (`2/3`), focus rider (`4/5`),
+    /// height ratio (`6/7`), or distance (`8/9`) (row E11o).
+    pub fn adjust_chase(&mut self, step: f32, which: u32, rider_count: usize) {
+        let s5 = F(step) * F(5.0);
+        let s180 = F(step) * F(f32::from_bits(0x3bb6_0b61));
+        let deg2 = F(step) * F(f32::from_bits(0x3d0e_fa35));
+        let mut c = self.chase_params();
+        match which {
+            0 => c.heading = (F(c.heading) - deg2).0,
+            1 => c.heading = (F(c.heading) + deg2).0,
+            2 => c.pitch = (F(c.pitch) - deg2).0,
+            3 => c.pitch = (F(c.pitch) + deg2).0,
+            4 | 5 => {
+                let n = rider_count.max(1) as i32;
+                let mut i = c.rider as i32;
+                if which == 4 {
+                    i += 1;
+                    if i >= n {
+                        i = 0;
+                    }
+                } else {
+                    i -= 1;
+                    if i < 0 {
+                        i = n - 1;
+                    }
+                }
+                c.rider = i as u32;
+                self.cut();
+            }
+            6 => c.height = (F(c.height) - s180).0,
+            7 => c.height = (F(c.height) + s180).0,
+            8 => c.distance = (F(c.distance) - s5).0,
+            9 => c.distance = (F(c.distance) + s5).0,
+            _ => {}
+        }
+        self.set_chase_params(c, false);
+    }
+
     /// Name of the active chase camera (`COMMONOB.CML`).
     pub fn name(&self) -> &'static str {
         MODE_PRESETS[self.mode].1
@@ -582,6 +765,11 @@ impl ExactCam {
     /// `1..`, prev/next in slots `10`/`11`, by character in slots `14..26`, matching `Camera_SetFocusRider` 0x173c50).
     /// Returns `(pos, look)` in Bevy metres; `roll`, `fov`, `near`, `basis`, and `view_matrix` are updated on `self`.
     pub fn update_riders(&mut self, world: &CollisionWorld, riders: &[&Rider], focus: usize, dt: f32) -> (Vec3, Vec3) {
+        let focus = if self.replay_mode {
+            (self.chase_rider as usize).min(riders.len().saturating_sub(1))
+        } else {
+            focus
+        };
         let Some(&focus_rider) = riders.get(focus) else {
             return (self.pos, self.look);
         };
@@ -782,7 +970,7 @@ impl ExactCam {
             let mode = self.obj[0x428 / 4];
             if let Some(fr) = slots[0] {
                 let motion = fr.motion;
-                if mode != 1 && fr.ctl != 0x12 {
+                if mode != 1 && !self.replay_mode && fr.ctl != 0x12 {
                     let a = F(f32::from_bits(self.obj[0x20 / 4]));
                     if self.obj[0xeb4 / 4] == 0 && (motion == 5 || motion == 6) {
                         let n = a + F(f32::from_bits(0x3cee_eeef));
@@ -798,15 +986,20 @@ impl ExactCam {
                 }
             }
             if self.obj[0x34 / 4] == 0 && self.obj[0x1e4 / 4] == 0 {
-                let mut name = "chase far";
-                if (1..=6).contains(&mode) {
+                let mut name = camera_ctl::REPLAY_CAM;
+                if !self.replay_mode {
                     for (id, n) in camera_ctl::PRESETS {
                         if id == mode {
                             name = n;
                         }
                     }
                 }
-                if matches!(mode, 2 | 4 | 5 | 6) {
+                let pick = match mode {
+                    1..=6 => name,
+                    8 => camera_ctl::REPLAY_CAM,
+                    _ => "chase far",
+                };
+                if !self.replay_mode && matches!(mode, 2 | 4 | 5 | 6) {
                     self.mode = match mode {
                         2 => 0,
                         4 => 1,
@@ -816,7 +1009,7 @@ impl ExactCam {
                     };
                     self.obj[0] = self.mode as u32;
                 }
-                env.cut_to_named(&mut self.obj, name.as_bytes());
+                env.cut_to_named(&mut self.obj, pick.as_bytes());
             }
         }
 
@@ -2176,6 +2369,168 @@ impl UpdateEnv for HostScriptEnv<'_> {
     fn list_flag(&mut self, _: u32) -> u32 { 1 }
 }
 
+/// Bridge from `replaymgr::CamEnv` (`ReplayCamTrack_*` / `Replay_*CamTrack*`) to [`ExactCam`] (row E11o).
+struct HostReplayCamEnv<'a> {
+    cam: &'a mut ExactCam,
+    rider_count: usize,
+}
+
+impl crate::replaymgr::CamEnv for HostReplayCamEnv<'_> {
+    fn chase_params(&mut self) -> [u32; 5] {
+        let c = self.cam.chase_params();
+        [c.heading.to_bits(), c.pitch.to_bits(), c.distance.to_bits(), c.height.to_bits(), c.rider]
+    }
+    fn preset(&mut self) -> u32 {
+        self.cam.preset()
+    }
+    fn select_preset(&mut self, p: u32) {
+        self.cam.select_preset(p);
+    }
+    fn set_chase_params(&mut self, c: [u32; 5], snap: u32) {
+        self.cam.set_chase_params(
+            camera_ctl::Chase {
+                heading: f32::from_bits(c[0]),
+                pitch: f32::from_bits(c[1]),
+                distance: f32::from_bits(c[2]),
+                height: f32::from_bits(c[3]),
+                rider: c[4],
+            },
+            snap != 0,
+        );
+    }
+    fn set_replay_mode(&mut self, on: u32, rider: u32) {
+        self.cam.set_replay_mode(on != 0, rider, self.rider_count);
+    }
+}
+
+/// Hosted replay camera tracks (`ReplayCamTrack_*` `0x194cc0..0x1953c8` & `Replay_*CamTrack*` `0x190c28..0x190d40`)
+/// backed by `pf::Mem` and driving [`ExactCam`] directly (row E11o).
+pub struct ReplayCamTracks {
+    mem: crate::pf::Mem,
+}
+
+impl Default for ReplayCamTracks {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ReplayCamTracks {
+    const MGR: u32 = 0x10000;
+
+    /// Allocate the 4 rider camera tracks (`CAM_TRACKS` + `4 * CAM_TRACK_SIZE`) and `CUTS_ON` (`0x32ca4c`), zeroed.
+    pub fn new() -> Self {
+        let mut mem = crate::pf::Mem::default();
+        let bytes = (crate::replaymgr::CAM_TRACKS + 4 * crate::replaymgr::CAM_TRACK_SIZE + 16) as usize;
+        mem.regions.push((Self::MGR, vec![0u8; bytes]));
+        mem.regions.push((crate::replaymgr::CUTS_ON, vec![0u8; 4]));
+        for r in 0..4 {
+            crate::replaymgr::cam_track_init(&mut mem, Self::MGR + crate::replaymgr::CAM_TRACKS + r * crate::replaymgr::CAM_TRACK_SIZE);
+        }
+        Self { mem }
+    }
+
+    /// Select which rider's camera track (`0..4`) is active (`mgr + RIDER`).
+    pub fn set_rider(&mut self, rider: u32) {
+        self.mem.w32(Self::MGR + crate::replaymgr::RIDER, rider.min(3));
+    }
+
+    /// Active rider camera track index (`0..4`).
+    pub fn rider(&self) -> u32 {
+        self.mem.r32(Self::MGR + crate::replaymgr::RIDER)
+    }
+
+    /// Enable or disable edited camera cuts (`CUTS_ON` `0x32ca4c`).
+    pub fn set_cuts_on(&mut self, on: bool) {
+        self.mem.w32(crate::replaymgr::CUTS_ON, on as u32);
+    }
+
+    /// Whether edited camera cuts are enabled (`CUTS_ON` `0x32ca4c`).
+    pub fn cuts_on(&self) -> bool {
+        self.mem.r32(crate::replaymgr::CUTS_ON) != 0
+    }
+
+    /// `Replay_GenerateCameraTracks` `0x190d40`: generate fresh camera tracks for all 4 riders from `cam`.
+    pub fn generate(&mut self, cam: &mut ExactCam, rider_count: usize) {
+        let mut env = HostReplayCamEnv { cam, rider_count };
+        crate::replaymgr::generate_camera_tracks(&mut self.mem, &mut env, Self::MGR);
+    }
+
+    /// `ReplayCamTrack_Generate` `0x194d18`: generate a fresh camera track for one rider (`0..4`).
+    pub fn generate_rider(&mut self, cam: &mut ExactCam, rider: u32, rider_count: usize) {
+        let r = rider.min(3);
+        let t = Self::MGR + crate::replaymgr::CAM_TRACKS + r * crate::replaymgr::CAM_TRACK_SIZE;
+        let mut env = HostReplayCamEnv { cam, rider_count };
+        crate::replaymgr::cam_track_generate(&mut self.mem, &mut env, t, r);
+    }
+
+    /// `ReplayCam_InsertCut` `0x190c40`: record the current camera parameters as a cut at `frame`.
+    pub fn insert_cut(&mut self, cam: &mut ExactCam, rider_count: usize, frame: u32) -> bool {
+        let mut env = HostReplayCamEnv { cam, rider_count };
+        crate::replaymgr::insert_cut(&mut self.mem, &mut env, Self::MGR, frame)
+    }
+
+    /// `Replay_UpdateCamTrack` `0x190c70`: write the current camera parameters into the active cut at or before `frame`.
+    pub fn update_cam_track(&mut self, cam: &mut ExactCam, rider_count: usize, frame: u32) {
+        let mut env = HostReplayCamEnv { cam, rider_count };
+        crate::replaymgr::update_cam_track(&mut self.mem, &mut env, Self::MGR, frame);
+    }
+
+    /// `ReplayCam_CanInsertCut` `0x190c88`: whether another cut fits on the active rider's track.
+    pub fn can_insert_cut(&self) -> bool {
+        crate::replaymgr::can_insert_cut(&self.mem, Self::MGR)
+    }
+
+    /// `Replay_ApplyCameraCut` `0x190c28`: apply the currently playing cut (or default when cuts are off) to `cam`.
+    pub fn apply_cut(&self, cam: &mut ExactCam, rider_count: usize) {
+        let mut env = HostReplayCamEnv { cam, rider_count };
+        crate::replaymgr::apply_camera_cut(&self.mem, &mut env, Self::MGR);
+    }
+
+    /// `ReplayCamTrack_SeekFrame` `0x1952d8` + `Replay_ApplyCameraCut` `0x190c28`: seek to `frame` and apply the cut.
+    pub fn seek_and_apply(&mut self, cam: &mut ExactCam, rider_count: usize, frame: u32) {
+        let t = crate::replaymgr::rider_cam_track(&self.mem, Self::MGR);
+        crate::replaymgr::cam_track_seek_frame(&mut self.mem, t, frame);
+        self.apply_cut(cam, rider_count);
+    }
+
+    /// `ReplayCamTrack_Advance` `0x195340` + `Replay_ApplyCameraCut` `0x190c28`: advance to the next cut when
+    /// `frame` reaches it and apply it to `cam`.
+    pub fn advance_and_apply(&mut self, cam: &mut ExactCam, rider_count: usize, frame: u32) -> bool {
+        let t = crate::replaymgr::rider_cam_track(&self.mem, Self::MGR);
+        if crate::replaymgr::cam_track_advance(&mut self.mem, t, frame) {
+            self.apply_cut(cam, rider_count);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// `ReplayCam_NextCut` `0x190cb8`: remove the first cut at or past `frame` and advance/apply if reached.
+    pub fn next_cut(&mut self, cam: &mut ExactCam, rider_count: usize, frame: u32) -> bool {
+        let mut env = HostReplayCamEnv { cam, rider_count };
+        crate::replaymgr::next_cut(&mut self.mem, &mut env, Self::MGR, frame)
+    }
+
+    /// Number of cuts on the active rider's track.
+    pub fn cut_count(&self) -> u32 {
+        let t = crate::replaymgr::rider_cam_track(&self.mem, Self::MGR);
+        self.mem.r32(t)
+    }
+
+    /// Index of the currently playing cut on the active rider's track (`-1` if none).
+    pub fn current_cut(&self) -> i32 {
+        let t = crate::replaymgr::rider_cam_track(&self.mem, Self::MGR);
+        self.mem.r32(t + 4) as i32
+    }
+
+    /// Frame number of cut `i` on the active rider's track (`0` when cuts are off).
+    pub fn cut_frame(&self, i: u32) -> u32 {
+        let t = crate::replaymgr::rider_cam_track(&self.mem, Self::MGR);
+        crate::replaymgr::cam_track_cut_frame(&self.mem, t, i)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2576,5 +2931,101 @@ mod tests {
             cam.update(&world, &r, TICK);
         }
         assert!(cam.pos.distance(base) < 0.05, "camera should return to base after shake expires: {:?} vs {:?}", cam.pos, base);
+    }
+
+    #[test]
+    fn exact_cam_replay_mode_presets_chase_params_and_tracks() {
+        let world = CollisionWorld::default();
+        let mut r0 = Rider::new(Vec3::new(0.0, 2.0, 0.0), 0.0);
+        r0.grounded = true;
+        r0.motion = 2;
+        let mut r1 = Rider::new(Vec3::new(30.0, 2.0, -40.0), 0.5);
+        r1.grounded = true;
+        r1.motion = 5; // wipeout: replay mode must NOT ramp wipeout blend (+0x20)
+        let riders = [&r0, &r1];
+
+        let mut cam = ExactCam::default();
+        if let Ok(disc_path) = std::env::var("TRICKY_DISC") {
+            let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(&disc_path).expect("open disc"));
+            let cml = Arc::new(tricky_data::intro::Cml::from_disc(&mut files, 0).expect("COMMONOB.CML"));
+            cam.set_cml(cml);
+        }
+
+        // 1. `Camera_SetReplayMode` 0x1785c0: enters replay mode on rider 1, selects preset 7
+        cam.set_replay_mode(true, 1, riders.len());
+        assert!(cam.replay_mode());
+        assert_eq!(cam.chase_rider(), 1);
+        assert_eq!(cam.preset(), 7);
+        assert_eq!(cam.obj[0x428 / 4], 7);
+
+        // 2. `Camera_NextPreset` 0x178680: cycles 7 -> 8 -> 1 -> 2 -> 4 -> 5 -> 6 -> 7 (skips 3)
+        let mut seq = Vec::new();
+        for _ in 0..7 {
+            cam.next_preset();
+            seq.push(cam.preset());
+        }
+        assert_eq!(seq, vec![8, 1, 2, 4, 5, 6, 7]);
+
+        // 3. `Camera_SetChaseParams` 0x178a28 clamps pitch, distance, and height (>= 300/dist, 0.5..=1.9)
+        cam.select_preset(8);
+        cam.set_chase_params(
+            camera_ctl::Chase { heading: 0.75, pitch: 2.5, distance: 100.0, height: 0.1, rider: 1 },
+            true,
+        );
+        let c = cam.chase_params();
+        assert_eq!(c.heading, 0.75);
+        assert_eq!(c.pitch, 1.0);
+        assert_eq!(c.distance, 200.0);
+        assert!((c.height - 1.5).abs() < 1e-6, "height >= 300/200 = 1.5, got {}", c.height);
+        assert_eq!(c.rider, 1);
+
+        // Step in replay mode on rider 1 (who is in wipeout motion 5): camera focuses r1 and does NOT ramp +0x20
+        let (p_r1, _) = cam.update_riders(&world, &riders, 0, TICK);
+        assert!(p_r1.distance(r1.pos) < 25.0, "replay cam should focus rider 1 (p={p_r1:?}, r1={:?})", r1.pos);
+        assert_eq!(cam.obj[0x20 / 4], 0, "replay mode must not ramp wipeout blend");
+
+        // 4. `Camera_AdjustChase` 0x178be8: distance +5, rider wrap 1 -> 0
+        cam.adjust_chase(10.0, 9, riders.len());
+        assert!((cam.chase_params().distance - 250.0).abs() < 1e-4);
+        cam.adjust_chase(1.0, 4, riders.len());
+        assert_eq!(cam.chase_rider(), 0);
+
+        // 5. `ReplayCamTracks`: generate, insert cuts, update, seek/apply, advance, next_cut
+        let mut tracks = ReplayCamTracks::new();
+        tracks.generate(&mut cam, riders.len());
+        assert!(!cam.replay_mode(), "ReplayCamTrack_Generate restores replay_mode=0");
+        assert_eq!(tracks.cut_count(), 1);
+
+        tracks.set_cuts_on(true);
+        cam.set_replay_mode(true, 0, riders.len());
+        cam.select_preset(4);
+        cam.set_chase_params(
+            camera_ctl::Chase { heading: 1.25, pitch: -0.25, distance: 450.0, height: 1.1, rider: 0 },
+            false,
+        );
+        assert!(tracks.insert_cut(&mut cam, riders.len(), 120));
+        assert_eq!(tracks.cut_count(), 2);
+        assert_eq!(tracks.cut_frame(1), 120);
+
+        // Update cut at frame 120 with a new distance
+        cam.set_chase_params(
+            camera_ctl::Chase { heading: 1.25, pitch: -0.25, distance: 600.0, height: 1.1, rider: 0 },
+            false,
+        );
+        tracks.update_cam_track(&mut cam, riders.len(), 150);
+
+        // Seek back to frame 0 -> preset 7; advance to frame 120 -> preset 4 with distance 600
+        tracks.seek_and_apply(&mut cam, riders.len(), 0);
+        assert_eq!(tracks.current_cut(), 0);
+        assert_eq!(cam.preset(), 7);
+        assert!(!tracks.advance_and_apply(&mut cam, riders.len(), 100));
+        assert!(tracks.advance_and_apply(&mut cam, riders.len(), 120));
+        assert_eq!(tracks.current_cut(), 1);
+        assert_eq!(cam.preset(), 4);
+        assert!((cam.chase_params().distance - 600.0).abs() < 1e-4);
+
+        // `ReplayCam_NextCut` removes the cut at frame 120
+        assert!(tracks.next_cut(&mut cam, riders.len(), 120));
+        assert_eq!(tracks.cut_count(), 1);
     }
 }

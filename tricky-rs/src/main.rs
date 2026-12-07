@@ -126,6 +126,9 @@ impl DrawLerp {
 /// `TRICKY_ORBIT`/`TRICKY_CAM` overrides).
 #[derive(Resource, Default)]
 pub struct CamRes(pub ChaseCam, pub bool);
+/// Replay camera tracks (`ReplayCamTrack_*` 0x194cc0..0x1953c8, `Replay_GenerateCameraTracks` 0x190d40; row E11o).
+#[derive(Resource, Default)]
+pub struct ReplayCamRes(pub tricky_game::camera_host::ReplayCamTracks);
 #[derive(Resource)]
 struct RailsRes(Rails);
 #[derive(Resource)]
@@ -638,6 +641,7 @@ fn main() {
     .insert_resource(RaceRes(Race { ai_paths, ai_start_paths, course, paths, tube, cml, stage, finish_area, race_lines, course_no, ..Race::new(line) }))
     .insert_resource(LevelList { dirs, current })
     .init_resource::<CamRes>()
+    .init_resource::<ReplayCamRes>()
     .init_resource::<editor::Editor>()
     .init_resource::<editor::Reload>()
     .insert_resource(career)
@@ -3544,15 +3548,24 @@ fn chase_camera(
     (game, mut career, mut roster, lib): (Res<ui::Game>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>, Res<CharLib>),
     mut cam: Single<(&mut Transform, &mut Projection), (With<FlyCam>, Without<RiderModel>)>,
     keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut flash: Local<f32>, mut label: Query<&mut Text, With<CamLabel>>,
-    mut race: ResMut<RaceRes>, (mut fallback_director, mut started, mut scene_files): (Local<bool>, Local<bool>, Local<bool>),
+    mut race: ResMut<RaceRes>, (mut fallback_director, mut started, mut scene_files, mut tracks_gen): (Local<bool>, Local<bool>, Local<bool>, Local<bool>),
     mut opponents: ResMut<Opponents>,
     mut wa: Option<ResMut<worldanim::WorldAnim>>,
+    mut replay_cam: ResMut<ReplayCamRes>,
 ) {
     if let Some(cml) = race.0.cml.clone() {
+        let had_cml = chase.0.has_cml();
         chase.0.set_cml(cml);
+        if !had_cml {
+            *tracks_gen = false;
+        }
     }
     chase.0.set_areas(race.0.stage, race.0.finish_area);
     let opponents_n = opponents.0.len();
+    if !*tracks_gen && chase.0.has_cml() && !chase.0.script_active() {
+        replay_cam.0.generate(&mut chase.0, 1 + opponents_n);
+        *tracks_gen = true;
+    }
     let use_game_scenes = roster.scenes.race_scene.has_selection;
     let skip = keys.just_pressed(KeyCode::Space) || pads.iter().any(|p| p.just_pressed(GamepadButton::South));
     // the pre-race intro and post-race scenes (`PreRace` 0x112b88 / `EndRace` 0x113e10, row G11e),

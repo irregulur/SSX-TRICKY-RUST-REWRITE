@@ -431,3 +431,24 @@ call-outs through `FeEnv`, floats as bits):
   shake `STANDIN` in `chase_camera()` (`src/main.rs`) with `chase.0.set_shake(dur, amp)`.
 - **Verified**: `camera_host::tests::exact_cam_set_shake_perturbs_position_and_decays_to_zero` (8/8 passing) and
   `cargo check --bin tricky-rs`.
+
+## App integration: replay cameras & camera tracks (`ExactCam` + `ReplayCamTracks`, row E11o)
+
+- **Proven**: `Camera_SetReplayMode` `0x1785c0` (`replayui::set_replay_mode`) sets `CAM_REPLAY` (`0x337774`), resets
+  camera control, clears `CHASE_RIDER` (`0x337770`), and when on focuses the rider and calls `Camera_SelectPreset(7)`
+  (`0x1786d0`). `Camera_SelectPreset` copies the chosen preset's view + lens (`camera_ctl::PRESETS`, default
+  `"replay start"`) into `"replay cam"` and cuts; `Camera_NextPreset` `0x178680` cycles `1..=8` skipping `3`;
+  `Camera_GetChaseParams` `0x178968` / `Camera_SetChaseParams` `0x178a28` / `Camera_AdjustChase` `0x178be8` read/write
+  `"replay cam"`'s heading, pitch (`±1`), distance (`200..=1200`), and height ratio (`>= 300/dist`, `0.5..=1.9`). In
+  `cBxCamera::vf1` `0x177078` (`camera_ctl::frame`), `REPLAY_MODE != 0` skips the wipe-out blend ramp (`+0x20`) and
+  evaluates `"replay cam"` for modes `1..=6` and `8` (`"chase far"` for `7` when idle).
+- Wired all of these onto `ExactCam` (`camera_host.rs`: `set_replay_mode`, `select_preset`, `next_preset`, `preset`,
+  `chase_params`, `set_chase_params`, `adjust_chase`, `replay_mode`, `chase_rider`, plus `step_tick` focus, wipeout
+  gate, and `"replay cam"` selection).
+- Added `ReplayCamTracks` (`camera_host.rs`) bridging `replaymgr::CamEnv` (`Replay_GenerateCameraTracks` `0x190d40`,
+  `ReplayCamTrack_Generate` `0x194d18`, `ReplayCam_InsertCut` `0x190c40`, `Replay_UpdateCamTrack` `0x190c70`,
+  `ReplayCamTrack_SeekFrame` `0x1952d8`, `ReplayCamTrack_Advance` `0x195340`, `Replay_ApplyCameraCut` `0x190c28`,
+  `ReplayCam_NextCut` `0x190cb8`) directly to `ExactCam`, and added `ReplayCamRes` in `tricky-rs/src/main.rs`
+  regenerating the 4 rider tracks once `COMMONOB.CML` is loaded.
+- **Verified**: `camera_host::tests::exact_cam_replay_mode_presets_chase_params_and_tracks` (9/9 passing with
+  `TRICKY_DISC`), `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`.
