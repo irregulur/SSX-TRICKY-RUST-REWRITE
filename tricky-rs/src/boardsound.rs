@@ -99,10 +99,12 @@ struct Voice {
     playing: bool,
     /// azimuth and elevation halfwords from `cBXAudio::ListenerLocate` 0x20e730 (`(0, 0)` when career +0x1670 is mono)
     pan: (i16, i16),
+    /// the pan its source plays at (`BankInstance_SetPan` 0x20ac50, row X6h5)
+    panner: crate::panned::Pan,
 }
 
 /// Convert a Bevy world vector (x right, y up, -z ahead) into the game's right-handed space (x, -z, y; z up).
-fn game_vec(v: Vec3) -> [f32; 3] {
+pub fn game_vec(v: Vec3) -> [f32; 3] {
     [v.x, -v.z, v.y]
 }
 
@@ -235,7 +237,11 @@ impl RiderLoops {
     /// `BankMonitor_FindFreeInstance` 0x20bce8 (`BankMonitor_AddInstance` 0x20bd68: fall-off and cull distances from
     /// the entry, distance known at once since the entry has a position, `d`).
     // STANDIN: the sound driver, for the bank's exported loop sample (tools/bnk/bnk2wav.py), silent until updated
-    fn take_played(&mut self, played: Vec<(u32, (f32, f32))>, owner: usize, d: F, pan: (i16, i16), bs: &BoardSounds, commands: &mut Commands) {
+    #[allow(clippy::too_many_arguments)]
+    fn take_played(
+        &mut self, played: Vec<(u32, (f32, f32))>, owner: usize, d: F, pan: (i16, i16), bs: &BoardSounds, commands: &mut Commands,
+        (sources, panned): (&Assets<AudioSource>, &mut Assets<crate::panned::PannedSound>),
+    ) {
         self.ensure_slots();
         let q = self.q.as_mut().expect("the queue");
         for (h, (cull, far)) in played.into_iter().rev() {
@@ -247,12 +253,13 @@ impl RiderLoops {
             let (id, update) = (q.id[i], q.a44[i][1]);
             let Some(slot) = find_free_slot(&self.slots) else { continue };
             let name = format!("board_{id}");
-            if let Some(src) = bs.get_loop(&name) {
-                let e = commands.spawn((AudioPlayer::new(src), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, RiderLoop)).id();
+            let midi_pan = bs.pans.get(&name).copied().unwrap_or(64);
+            if let Some((src, panner)) = bs.get_loop(&name).and_then(|h| crate::panned::play(sources, &h, midi_pan, panned)) {
+                let e = commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, RiderLoop)).id();
                 if std::env::var("TRICKY_BOARDLOG").is_ok() {
                     println!("board loop {name}: slot {slot} handle {h}, update {update:#x}");
                 }
-                self.slots[slot] = Some(Voice { owner, inst: LoopInstance { addr: h, volume: 0 }, update, name, e, bend: 0x40, far, cull, last: d, playing: true, pan });
+                self.slots[slot] = Some(Voice { owner, inst: LoopInstance { addr: h, volume: 0 }, update, name, e, bend: 0x40, far, cull, last: d, playing: true, pan, panner });
             }
         }
     }
@@ -282,6 +289,7 @@ impl RiderLoops {
                 pitch = bankmon::doppler_pitch(v.last - d, F(dt));
             }
             v.pan = pan;
+            v.panner.set(pan.0);
             let far = if v.far.ee() == 0.0 { F(30.0) } else { v.far };
             vol = bankmon::instance_distance_volume(v.inst.volume as u32, d, far).min(0x7f);
         }
@@ -291,7 +299,6 @@ impl RiderLoops {
         if let Ok(mut sink) = sinks.get_mut(v.e) {
             // the volume (0..127) on the bank program's own level; the bend as the driver bends the voice
             // (`SndHandle_SetPitchBend` 0x2d6a18 → `SNDVoice_CalcPitchMult`) on the monitor's pitch (4096 = 1).
-            // STANDIN: Bevy's `AudioSink` has no stereo pan API yet; `v.pan` holds the exact `ListenerLocate` angles.
             sink.set_volume(Volume::Linear(vol as f32 / 127.0 * bs.level(&v.name) * fx));
             let p = tricky_game::sndlib::cvt_w((pitch * F(4096.0)).ee()).clamp(0, 0x3fff) as f32 / 4096.0;
             sink.set_speed((bs.pitch(&v.name, v.bend as f32) * p).clamp(0.25, 4.0));
@@ -310,6 +317,7 @@ impl RiderLoops {
     fn frame(
         &mut self, ride: Option<usize>, riders: &[&Rider], view: Option<[[f32; 4]; 4]>, pan_on: bool, dt: f32, bs: &BoardSounds, fx: f32, scale: f32,
         pm: &mut crate::pathmusic::PathMusic, commands: &mut Commands, sinks: &mut Query<&mut AudioSink, With<RiderLoop>>,
+        (sources, panned): (&Assets<AudioSource>, &mut Assets<crate::panned::PannedSound>),
     ) {
         // a new ride, or a field of another size (a new heat), starts them again
         if ride != self.ride || (self.q.is_some() && riders.len() != self.riders.len()) {
@@ -367,7 +375,7 @@ impl RiderLoops {
                 sndqueue::start_rider_loops(q, &mut self.riders[k], &mut env);
                 let played = env.played;
                 let (d, pan) = located[k];
-                self.take_played(played, k, d, pan, bs, commands);
+                self.take_played(played, k, d, pan, bs, commands, (sources, panned));
             }
             for slot in self.slots.iter_mut().flatten() {
                 let (d, pan) = located[slot.owner];
@@ -406,7 +414,7 @@ impl RiderLoops {
                     }
                 }
                 let (d, pan) = located[owner];
-                self.take_played(played, owner, d, pan, bs, commands);
+                self.take_played(played, owner, d, pan, bs, commands, (sources, panned));
                 if let Some(v) = self.slots[k].as_mut() {
                     let (vd, vpan) = located[v.owner];
                     Self::update_positional(v, vd, vpan, dt, bs, fx, scale, self.riders[v.owner].motion, sinks);
@@ -436,7 +444,9 @@ pub enum BoardLoop { Wind, Boost }
 #[derive(Resource, Default)]
 pub struct BoardSounds { pub on: bool, files: HashMap<String, Handle<AudioSource>>, programs: Programs,
     /// per program (bank tags): root note, bend range (semitones), volume, detune (cents)
-    meta: HashMap<String, (f32, f32, f32, f32)> }
+    meta: HashMap<String, (f32, f32, f32, f32)>,
+    /// per program: its first layer's pan byte (64 the middle; row X6h5)
+    pans: HashMap<String, u8> }
 
 impl BoardSounds {
     pub fn get(&self, name: &str) -> Option<Handle<AudioSource>> { self.files.get(name).cloned() }
@@ -458,14 +468,14 @@ impl BoardSounds {
 /// 0x211098, `tricky_data::audiocfg::ingame_banks`), its first layer's sample cut after the loop end
 /// (`<prefix>_<program>`), the loop alone (`<prefix>_<program>_loop`), and its root note, bend range, volume and
 /// detune; and `DATA/CONFIG/SNOW.INF`'s text.
-pub struct DiscSounds { pub wavs: Vec<(String, Vec<u8>)>, pub meta: HashMap<String, (f32, f32, f32, f32)>, pub snow_inf: String }
+pub struct DiscSounds { pub wavs: Vec<(String, Vec<u8>)>, pub meta: HashMap<String, (f32, f32, f32, f32)>, pub pans: HashMap<String, u8>, pub snow_inf: String }
 
 pub fn disc_sounds(disc: &str, course_key: &[u8]) -> Option<DiscSounds> {
     let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(disc).ok()?);
     files.mount_game_archives().ok()?;
     let inf = files.load("data/config/banks.inf").ok().flatten()?;
     let cfg = tricky_data::audiocfg::ingame_banks(&inf, course_key);
-    let mut out = DiscSounds { wavs: Vec::new(), meta: HashMap::new(), snow_inf: String::new() };
+    let mut out = DiscSounds { wavs: Vec::new(), meta: HashMap::new(), pans: HashMap::new(), snow_inf: String::new() };
     for (slot, prefix) in [(0u32, "sfx"), (1, "board")] {
         // the slot's last load wins, as `BankManager_LoadIfChanged` 0x20a460 leaves it
         let load = cfg.loads.iter().rfind(|l| l.slot == slot)?;
@@ -476,6 +486,7 @@ pub fn disc_sounds(disc: &str, course_key: &[u8]) -> Option<DiscSounds> {
             out.wavs.push((format!("{prefix}_{i}"), l.wav()));
             if let Some(w) = l.loop_wav() { out.wavs.push((format!("{prefix}_{i}_loop"), w)); }
             out.meta.insert(format!("{prefix}_{i}"), (l.root as f32, l.bend_range as f32, l.vol as f32, l.detune as f32));
+            out.pans.insert(format!("{prefix}_{i}"), l.pan);
         }
     }
     out.snow_inf = String::from_utf8_lossy(&files.load("data/config/snow.inf").ok().flatten()?).into_owned();
@@ -495,6 +506,7 @@ pub fn setup_board_sound(mut commands: Commands, level: Res<LevelRes>, mut asset
         if let Some(d) = std::env::var("TRICKY_DISC").ok().and_then(|p| disc_sounds(&p, key.as_bytes())) {
             for (name, bytes) in d.wavs { s.files.insert(name, assets.add(AudioSource { bytes: bytes.into() })); }
             s.meta = d.meta;
+            s.pans = d.pans;
             s.programs = Programs::parse(&d.snow_inf);
             s.on = s.files.contains_key("board_4") && s.programs.0.iter().any(|m| !m.is_empty());
             println!("board sounds: {} samples, {} snow programs from the disc{}", s.files.len(), s.programs.0.iter().map(Vec::len).sum::<usize>(), if s.on { "" } else { " (not used)" });
@@ -519,6 +531,7 @@ pub fn setup_board_sound(mut commands: Commands, level: Res<LevelRes>, mut asset
         for (k, m) in v {
             let g = |n: &str, d: f64| m.get(n).and_then(|x| x.as_f64()).unwrap_or(d) as f32;
             s.meta.insert(format!("{prefix}_{k}"), (g("root", 60.0), g("bend", 0.0), g("vol", 127.0), g("detune", 0.0)));
+            s.pans.insert(format!("{prefix}_{k}"), g("pan", 64.0) as u8);
         }
     }
     s.on = s.files.contains_key("board_4") && s.programs.0.iter().any(|m| !m.is_empty());
@@ -536,6 +549,7 @@ pub fn board_sound(
     list: Res<crate::LevelList>, mut rl: ResMut<RiderLoops>, mut pm: ResMut<crate::pathmusic::PathMusic>,
     mut commands: Commands, mut loops: Query<(Entity, &BoardLoop, &mut AudioSink), Without<RiderLoop>>, mut sinks: Query<&mut AudioSink, With<RiderLoop>>, mut last: Local<Last>,
     (cam, exact_cam, opponents, levels, tick, career): (Query<&GlobalTransform, With<Camera3d>>, Res<crate::CamRes>, Res<crate::Opponents>, Res<ui::AudioLevels>, Res<crate::GameTick>, Res<ui::CareerRes>),
+    (sources, mut panned): (Res<Assets<AudioSource>>, ResMut<Assets<crate::panned::PannedSound>>),
 ) {
     if !bs.on { return; }
     let r: &Rider = &rider.0;
@@ -557,7 +571,7 @@ pub fn board_sound(
     if tick.n > 0 {
         let pan_on = career.0.sound_mode() != 0;
         let view = listener_view(*mode == Mode::Ride && exact_cam.1, &exact_cam.0, cam.single().ok());
-        rl.frame(ride, &riders, view, pan_on, tick.dt(), &bs, fx, levels.slot(4), &mut pm, &mut commands, &mut sinks);
+        rl.frame(ride, &riders, view, pan_on, tick.dt(), &bs, fx, levels.slot(4), &mut pm, &mut commands, &mut sinks, (&sources, &mut panned));
     }
     // the game values, in cm/s
     let fwd = r.forward();

@@ -29,6 +29,7 @@ mod worldsound;
 mod sfnfont;
 mod coursemusic;
 mod pathmusic;
+mod panned;
 mod racespeech;
 mod padhost;
 mod tutorial;
@@ -656,6 +657,7 @@ fn main() {
     .init_resource::<sfnfont::SfnFonts>()
     .init_resource::<coursemusic::CourseMusic>()
     .add_plugins(pathmusic::plugin)
+    .add_plugins(panned::plugin)
     .add_plugins(patchmat::plugin)
     .add_plugins(racespeech::plugin)
     .insert_resource({

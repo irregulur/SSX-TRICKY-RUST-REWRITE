@@ -76,7 +76,30 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   scales it by `SndVoice_DistanceVolume` 0x20aab8 (full within 0.5 m, then ((far − d)/far)², none at 31 m; 30 m when
   +0x88 is 0); `worldsound.rs`'s `falloff_over` runs the ported one, each tick from where the listener is (row X6h3: the
   `Placed` one-shots, knocks at 30 m, script sounds at 31 m), with `SndVoice_DopplerPitch` 0x20ab48's pitch of
-  the distance closed (row X6h4). STANDIN: no pan, and no restart from the beginning after a cull (row X6h5).
+  the distance closed (row X6h4).
+- **Pan and the cull of placed sounds (row X6h5).** Proven: `BankInstance_UpdatePositional` 0x20b700 runs
+  `BankInstance_CullByDistance` 0x20b688 first: with a cull distance (+0x8c, not 0), a playing instance (+8) past it
+  is stopped (`SndVoice_Stop` 0x20b0b8, a fade over 25) and one not playing is started again from its beginning
+  (`BankInstance_Start` 0x20b158) once within it; the distance (+0x5c) is kept either way. A playing one gets its
+  pan: `BankInstance_SetPan` 0x20ac50 sends `ListenerLocate`'s angle (atan2(x, z) of the place in the view, 0x10000
+  to a turn; 0 with the career's sound mode mono) only when it moved more than 0x1ff from the last sent (+0xac,
+  0xffff after `BankInstance_Reset`); `SndHandle_SetPan` 0x2d3480 puts the voice's angle (+0x1c) at the program's
+  pan (+0x4a, `Snd_MidiPanToPan` 0x2d6910 of the layer's pan byte) + it, and `SndVoice_UpdatePan` 0x2dd560 (one
+  channel) takes `SND_GetPanLevels` 0x2d68a8 of it from the table `SND_BuildPanTable` 0x2d6618 made: with the
+  library's defaults (`SND_SetDefaultConfig` 0x2dad58: speaker mode 2, the speakers at 0x4000 and 0xc000), all of
+  it on the speaker the angle sits on, 95/127 on both straight ahead or behind (`Snd_PanCurve` of half).
+  `tricky_game::libsnd_alloc::stereo_pan_levels` builds that table with the ported functions. Channel 0 (0x4000)
+  is the right: `ListenerLocate`'s +x is the camera's right, MIDI pan 0 (hard left) is 0xc000 in the
+  `Snd_MidiPanToPan` table, and `SndVoice_UpdateVolume` 0x2dc8e8 writes a hardware voice's channel 1 then channel 0
+  (+0x16, +0x17: the SPU2's left then right, inferred). Port: Bevy's `AudioSink` has no pan, so `src/panned.rs`'s
+  `PannedSound` (our source, one asset per play) plays the sample with two levels `panned::Pan::set` changes as the
+  game would. `worldsound.rs`'s `Placed` one-shots now take distance and angle from `sfxcalc::listener_locate` on
+  `boardsound::listener_view` (the camera's place only without a view), pan each tick, and the script sounds (cull
+  31; knocks have none) stop past 31 m and start again within it; `boardsound.rs`'s loops pan the same way (their
+  cull already silenced them). `TRICKY_WORLDSOUNDLOG=1` prints the pans sent and the culls; in a 60 s Elysium
+  autoplay 109 pans and 3 culls. STANDIN: a culled sound stops at once (no fade), is kept until the level ends (the
+  game frees it when `BankMonitor_FindFreeInstance` 0x20bce8 next passes it), and one that ended is gone at once;
+  the program's random pan (layer +0x12) is not read and a premixed many-layer program plays at the middle.
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

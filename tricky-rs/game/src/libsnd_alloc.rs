@@ -915,3 +915,47 @@ pub fn snd_get_pan_levels<M: SndMem>(mem: &mut M, angle: u32, dst: u32) {
         mem.w16(dst.wrapping_add((k << 1) as u32), (b.wrapping_mul(0x102)) as u16);
     }
 }
+
+/// The two levels a one-channel voice panned to `angle` (0x10000 to a turn) gets with the library's default stereo
+/// speakers: `SND_SetDefaultConfig` 0x2dad58 (speaker mode 2, the speakers at 0x4000 and 0xc000), `SND_BuildPanTable`
+/// 0x2d6618, then `SndVoice_UpdatePan` 0x2dd560's one-channel case: `SND_GetPanLevels` 0x2d68a8 of the voice's
+/// angle (+0x1c, `SndHandle_SetPan` 0x2d3480's program pan + angle). Channel 0 first (the speaker at 0x4000), each
+/// the table's byte × 0x102 (0x7f · 0x102 at most; 95 · 0x102 for both at angle 0).
+pub fn stereo_pan_levels(angle: u32) -> [i16; 2] {
+    static TABLE: std::sync::OnceLock<Vec<[i16; 2]>> = std::sync::OnceLock::new();
+    let t = TABLE.get_or_init(|| {
+        struct Flat(std::collections::HashMap<u32, u8>);
+        impl SndMem for Flat {
+            fn r8(&self, a: u32) -> u8 { self.0.get(&a).copied().unwrap_or(0) }
+            fn w8(&mut self, a: u32, v: u8) { self.0.insert(a, v); }
+        }
+        let mut m = Flat(Default::default());
+        crate::libsnd_iop::snd_set_default_config(&mut m);
+        snd_build_pan_table(&mut m);
+        const DST: u32 = 0x0010_0000;
+        (0..256u32)
+            .map(|i| {
+                snd_get_pan_levels(&mut m, i << 8, DST);
+                [m.r16(DST) as i16, m.r16(DST + 2) as i16]
+            })
+            .collect()
+    });
+    t[((angle & 0xffff) >> 8) as usize]
+}
+
+#[cfg(test)]
+mod pan_tests {
+    use super::*;
+
+    #[test]
+    fn stereo_pan_levels_follow_the_two_speakers() {
+        // ahead: both from the curve of half way (63 → 95)
+        assert_eq!(stereo_pan_levels(0), [95 * 0x102, 95 * 0x102]);
+        // on a speaker: all of it there
+        assert_eq!(stereo_pan_levels(0x4000), [0x7f * 0x102, 0]);
+        assert_eq!(stereo_pan_levels(0xc000), [0, 0x7f * 0x102]);
+        // only the high byte of the angle counts
+        assert_eq!(stereo_pan_levels(0x40ff), stereo_pan_levels(0x4000));
+        assert_eq!(snd_pan_curve(63), 95);
+    }
+}
