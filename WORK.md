@@ -84,7 +84,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h8 | The bank monitor's last users: the crowd (`MidiSys_PlayPending` 0x222358, `CrowdBox_StartSound` 0x21fc98), the board's other one-shots and the boost (`boardsound.rs`) and the wind (`Audio_PlayBigAirWind` 0x20f630) take `src/panned.rs` `Monitor` instances; a looping program of several layers loops from its loop points; see a placed sound restart after a cull | any | X6h7 | | Gap of X6h7 |
+| X6h8 | The bank monitor's last users: the crowd (`MidiSys_PlayPending` 0x222358, `CrowdBox_StartSound` 0x21fc98), the board's other one-shots and the boost (`boardsound.rs`) and the wind (`Audio_PlayBigAirWind` 0x20f630) take `src/panned.rs` `Monitor` instances; a looping program of several layers loops from its loop points; see a placed sound restart after a cull | any | X6h7 | irregulur/lynx (2026-12-07) | Gap of X6h7 |
 
 ## P5 Later
 
@@ -2351,3 +2351,4 @@ matches the original.
 - 2026-12-06 irregulur/lynx: X6h6 done (0071872); added X6h7.
 - 2026-12-07 irregulur/lynx: claimed X6h7.
 - 2026-12-07 irregulur/lynx: X6h7 done (c5a9f4e); added X6h8.
+- 2026-12-07 irregulur/lynx: claimed X6h8.
