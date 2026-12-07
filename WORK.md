@@ -41,7 +41,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | E8a | Air: `Air_IntegrateRK4` 0x12b340, `AirPredict_AtTakeoff` 0x123b10, landing `Air_MotionUpdate` 0x108378, `Landing_CheckAngles` 0x12ba78, `Landing_ChooseState` 0x109308 | any | F4a | | [repo] Ported, unchecked Split: E8a1, E8a2 |
 | E9 | Script machine: `TriggerScript_Run`, `TriggerScript_ExecOp` 0x13bfd0 with every op, controllers (`TriggerScript_Op0_SpawnController` 0x13c600), persistent cell scripts, run at runtime instead of read statically | unowned | E3c | | [repo] `logic.rs` reads SSFLogic.json statically today |
 | E11 | (umbrella: E11m, E11n, E11o) Camera: named cameras `cBxCamera_EvalNamedCam` 0x174888 (ported), director scripts `cBxCamera_RunDirectorScript`, replay and finish cameras, camera collision. Every `camera` function is checked (E11a–E11k); camera collision and director scripts run in the app (E11c1, E11c2, E11d, E11d1, E11l); what is left is the app running the game's scenes, the riders' scripts and the replay's cameras | any | | | [repo] Chase cam ported in `rider.rs`; free camera is ours (keep, tag) |
-| E11m | The director's scenes as the game plays them: `CamScript_StartScene` 0x176850 with `FindRiders` 0x176720, `RaceScene_UpdateCastClips` 0x177020, `IsRiderAnimDone` 0x16db88, `CamScript_ResetActorAnims` 0x176f38 driving the app's riders, replacing `intro::SceneState` / `scene_clips` / `post_scene` and the scene stand-in E11l leaves | any | E11l | | Of E11 |
+| E11m | The director's scenes as the game plays them: `CamScript_StartScene` 0x176850 with `FindRiders` 0x176720, `RaceScene_UpdateCastClips` 0x177020, `IsRiderAnimDone` 0x16db88, `CamScript_ResetActorAnims` 0x176f38 driving the app's riders, replacing `intro::SceneState` / `scene_clips` / `post_scene` and the scene stand-in E11l leaves | any | E11l | irregulur/neon (2026-12-06) | Of E11 |
 | E11o | The replay's cameras in the app: `Camera_SetReplayMode`, the camera tracks (`ReplayCamTrack_Generate`, `Replay_UpdateCamTrack`) and "replay cam" / presets on `ExactCam` | any | E11l | | Of E11. Needs a replay in the app |
 
 ## P2 Gameplay systems
@@ -2304,3 +2304,4 @@ matches the original.
 - 2026-12-06 irregulur/lynx: E11p done (6312b8f).
 - 2026-12-06 irregulur/lynx: moved the E11n and E11p Done rows from P1 to the Done table (put there by mistake).
 - 2026-12-06 irregulur/neon: E9q done (f12e097: live `.ssf` op 2 `TriggerOp_SpawnEffect` particle bursts, op 23 `Cam_Shake`, and `Pickup_Time` `race.0.bonus`).
+- 2026-12-06 irregulur/neon: claimed E11m (director scenes `CamScript_StartScene` 0x176850 / `FindRiders` 0x176720 / `RaceScene_UpdateCastClips` 0x177020 / `IsRiderAnimDone` 0x16db88 / `CamScript_ResetActorAnims` 0x176f38 driving the app's riders).
