@@ -3216,3 +3216,15 @@ textures were doubled and lit by our sun (0.58 + 0.6 n · sun): the same everywh
   disappearing pickups both spawn as dynamic rotating props and activate on touch.
 - **Verified**: `tricky-data` `logic::tests::from_ssf_populates_disc_course_pickups_anims_movers_and_world_anims` on
   `TRICKY_DISC` (`gari`, `megaple`), `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`.
+
+## Mode-switched dynamic props (`Kind::Touch` / `Kind::Knock` / `Kind::Mover`) in `trick_only_ramps` (row E9t)
+
+- **Proven**: `trick_only_ramps` (`src/main.rs`) previously applied `world.0.off` / `world.0.mode_off[k]` (`cDeadNode`,
+  spawned by `RaceMode` / `ShowoffMode` / `FreerideMode` via `cAI::vf12` `0x112550`) only to `props::Kind::Static` props.
+  Show-Off multiplier snowflakes (`MultiplierYellow`, `OrangeX3`, `RedX5`) are both `switchable` and `is_dynamic`, so
+  `spawn_props` spawns them as `props::Kind::Touch`; in Race mode `RaceMode` killed their `cAnimObjectNode` spin
+  controllers in `CellHost` and added their instance IDs to `world.0.off`, leaving them visible and frozen instead of
+  hidden.
+- Updated `trick_only_ramps` (`src/main.rs`) to also hide `Kind::Mover`, `Kind::Touch`, and `Kind::Knock` props whose
+  instance ID is in `world.0.off` (or `mode_off[k]`), resetting their `hidden` flag to `is_off` on event-mode changes
+  while never un-hiding `Kind::Touch` pickups already collected during the current run.

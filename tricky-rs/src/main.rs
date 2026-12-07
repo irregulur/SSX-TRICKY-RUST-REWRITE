@@ -1480,7 +1480,8 @@ fn trick_only_ramps(game: Res<ui::Game>, mut world: ResMut<World>, mut rails: Re
     // objects, the start gate in free ride, and the rails each event switches
     let k = match game.event { ui::Event::Race => 0, ui::Event::ShowOff => 1, ui::Event::FreeRide | ui::Event::Tutorial => 2 };
     let key = (game.event, world.0.len());
-    if *last != Some(key) {
+    let changed = *last != Some(key);
+    if changed {
         *last = Some(key);
         if let Some(course) = world.0.course.clone() {
             world.0.off.clear();
@@ -1522,10 +1523,19 @@ fn trick_only_ramps(game: Res<ui::Game>, mut world: ResMut<World>, mut rails: Re
             for r in rails.0.0.iter_mut() { r.on = sw.get(&r.spline).copied().unwrap_or(true); }
         }
     }
-    if world.0.course.is_some() {
-        for p in props.0.iter_mut().filter(|p| p.kind == props::Kind::Static) { p.hidden = world.0.off.contains(&(p.inst as u32)); }
-    } else {
-        for p in props.0.iter_mut().filter(|p| p.kind == props::Kind::Static) { p.hidden = world.0.mode_off[k].contains(&(p.inst as u32)); }
+    // `cDeadNode` (`world.0.off` / `mode_off`) kills both static mode props and dynamic ones
+    // (e.g. Show-Off multiplier snowflakes in Race mode, which are `Kind::Touch`). Hide them
+    // without un-hiding `Kind::Touch` pickups already collected during the current run.
+    let off = if world.0.course.is_some() { &world.0.off } else { &world.0.mode_off[k] };
+    for p in props.0.iter_mut() {
+        let is_off = off.contains(&(p.inst as u32));
+        match p.kind {
+            props::Kind::Static | props::Kind::Mover(_, _) => p.hidden = is_off,
+            props::Kind::Touch { .. } | props::Kind::Knock => {
+                if changed { p.hidden = is_off; } else if is_off { p.hidden = true; }
+            }
+            props::Kind::Piece => {}
+        }
     }
     for mut v in &mut q { let want = if on { Visibility::Inherited } else { Visibility::Hidden }; if *v != want { *v = want; } }
 }
