@@ -3201,3 +3201,18 @@ textures were doubled and lit by our sun (0.58 + 0.6 n · sun): the same everywh
 - Drained `WorldAnim::cam_shakes` in `chase_camera()` (`src/main.rs`) for the player handle (`rider.0.slot + 1`),
   applying a decaying shake offset (STANDIN until `ExactCam::set_shake` is wired into `camera_host.rs` after E11p).
 - Wired `ScriptEvent::PickupTime` (`0x11e8a0`) in `ride()` (`src/main.rs`) to also add `secs` to `race.0.bonus`.
+
+## Disc `.ssf` `LevelLogic` & `touch_effects_from_ssf` (row E9r)
+
+- **Proven**: `Level::from_disc` (`data/src/level.rs`) previously left `LevelLogic` and `touch` empty unless a folder's
+  `SSFLogic.json` stand-in was present, so disc courses loaded with `0` keyframed objects, `0` pickups/breakables, `0`
+  spline movers, `0` world animations (flipbooks, UV scrolls, flags, crowd boxes, cracked glass), and `0` mode-hidden
+  objects (baking rotating multiplier snowflakes & pickups into static draw batches).
+- Added `LevelLogic::from_ssf(&ssf, &slot_of)` (`data/src/logic.rs`, sharing `world_scripts_from_wops` with
+  `LevelLogic::load`) and `touch_effects_from_ssf(&instances, &ssf)` (`data/src/level.rs`) to populate all of them
+  directly from the disc's parsed `.ssf`, removing the `SSFLogic.json` stand-in from `Level::from_disc`.
+- Included `self.logic.pickups.contains_key(&i)` in `Level::is_dynamic` and `spawn_props` (`src/main.rs`, reading
+  `level.logic.pickups` for `Pickup::{Multiplier,SpeedBoost,TrickBoost}`) so staying multiplier snowflakes and
+  disappearing pickups both spawn as dynamic rotating props and activate on touch.
+- **Verified**: `tricky-data` `logic::tests::from_ssf_populates_disc_course_pickups_anims_movers_and_world_anims` on
+  `TRICKY_DISC` (`gari`, `megaple`), `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`.

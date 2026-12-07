@@ -55,6 +55,18 @@ impl EmitterDef {
             origin: v3(9), area_a: v3(12), area_b: v3(15), vel: v3(18), vs: [v3(21), v3(24), v3(27)], accel: v3(30),
             c: [col(33), col(37), col(41), col(45)], texture: u(49).max(0.0) as u32, blend: u(50).max(0.0) as u32 }
     }
+    /// From raw `.ssf` op 2 sub-type 0 words (`args[1..52]`, `Emitter_InitFromRecord` 0x13d890).
+    fn from_ssf(args: &[u32]) -> Self {
+        let w = |i: usize| args.get(i + 1).copied().unwrap_or(0);
+        let f = |i: usize| f32::from_bits(w(i));
+        let v3 = |i: usize| [f(i), f(i + 1), f(i + 2)];
+        let col = |a: usize| [f(a + 1), f(a + 2), f(a + 3), f(a)];
+        Self {
+            n: w(0), trail: w(1).max(1), dur: f(2), k: f(3), size: f(4), life: f(5), size_sp: f(6), life_sp: f(7), trail_dt: f(8),
+            origin: v3(9), area_a: v3(12), area_b: v3(15), vel: v3(18), vs: [v3(21), v3(24), v3(27)], accel: v3(30),
+            c: [col(33), col(37), col(41), col(45)], texture: w(49), blend: w(50),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -255,6 +267,164 @@ impl Script {
 }
 
 impl LevelLogic {
+    /// Build `LevelLogic` directly from a disc course's parsed `.ssf` (`tricky_data::ssf::Ssf`, row E9r),
+    /// replacing the `SSFLogic.json` stand-in in `Level::from_disc`.
+    pub fn from_ssf(ssf: &crate::ssf::Ssf, slot_of: &[i32]) -> Self {
+        let mut l = LevelLogic::default();
+        let n = slot_of.len();
+        fn anim_ssf(args: &[u32]) -> AnimDef {
+            let w = |k: usize| args.get(k).copied().unwrap_or(0);
+            let f = |k: usize| f32::from_bits(w(k));
+            AnimDef {
+                mode: w(1) as i32, start: f(2), end: f(3), rate: f(4), rate2: f(5),
+                random_start: w(7) != 0, reverse: w(8) == 4,
+            }
+        }
+        fn wops_ssf(ops: &[crate::ssf::Op], n_inst: usize) -> Vec<WOp> {
+            let mut out = Vec::new();
+            for op in ops {
+                let w = |k: usize| op.args.get(k).copied().unwrap_or(0);
+                let f = |k: usize| f32::from_bits(w(k));
+                match op.op {
+                    0 => match w(0) {
+                        2 => out.push(WOp::Debounce(f(1))),
+                        5 => if (2..=4).contains(&(w(1) as i32)) { out.push(WOp::Dead); },
+                        6 => out.push(WOp::Counter(CounterDef { count: w(1) as i32, life: f(2) })),
+                        10 => out.push(WOp::Scroll(ScrollDef { mode: w(1) as i32, du: f(2), dv: f(3), run: f(4), pause: f(5), life: f(6) })),
+                        11 => out.push(WOp::Flip(FlipDef { start: w(1) as i32, back: w(2) != 0, speed: f(3), life: f(4), mode: w(5) as i32 })),
+                        13 => out.push(WOp::Flag(FlagDef { mirror: w(1) == 1, rate: f(2), amp: f(3), life: f(4) })),
+                        14 => out.push(WOp::Crack(CrackDef { life: f(1), health: f(2) })),
+                        17 => out.push(WOp::Crowd(CrowdDef { rows: w(2) as i32, cols: w(3) as i32 })),
+                        19 => {
+                            out.push(WOp::Scroll(ScrollDef { mode: w(1) as i32, du: f(2), dv: f(3), run: f(4), pause: f(5), life: f(6) }));
+                            out.push(WOp::Flip(FlipDef { start: w(7) as i32, back: w(8) != 0, speed: f(9), life: f(10), mode: w(11) as i32 }));
+                        }
+                        257 => out.push(WOp::Delta(anim_ssf(&op.args))),
+                        256 | 258 | 259 => out.push(WOp::Anim(anim_ssf(&op.args))),
+                        _ => {}
+                    },
+                    3 | 9 => out.push(WOp::Param(w(0) as i32, f(1))),
+                    4 => out.push(WOp::Wait(f(0))),
+                    7 => {
+                        let i = w(0) as usize;
+                        if i < n_inst {
+                            out.push(WOp::Run(i, w(1) as usize));
+                        }
+                    }
+                    21 | 26 => out.push(WOp::Call(w(0) as usize)),
+                    _ => {}
+                }
+            }
+            out
+        }
+        fn walk_ssf(ssf: &crate::ssf::Ssf, ops: &[crate::ssf::Op], inst: Option<usize>, n_inst: usize, out: &mut Found, depth: u32) {
+            if depth > 12 { return; }
+            for op in ops {
+                let w = |k: usize| op.args.get(k).copied().unwrap_or(0);
+                let f = |k: usize| f32::from_bits(w(k));
+                match op.op {
+                    0 => match w(0) {
+                        5 => if let Some(i) = inst {
+                            let m = w(1) as i32;
+                            if m == 2 || m == 3 { out.hide.insert(i); }
+                        },
+                        256 | 258 | 259 => if let Some(i) = inst {
+                            out.anims.push((i, anim_ssf(&op.args)));
+                        },
+                        20 => if let Some(i) = inst {
+                            out.debris.push((i, DebrisDef {
+                                gravity: f(2), life: f(3),
+                                base: [f(4), f(5), f(6)], spread: [f(7), f(8), f(9)], mult: f(10),
+                            }));
+                        },
+                        7 => {
+                            out.boost = Some(BoostDef { dir: [f(5), f(6), f(7)], target: f(4), gain: f(3) });
+                        }
+                        _ => {}
+                    },
+                    2 => if let Some(i) = inst {
+                        match w(0) {
+                            0 if op.args.len() >= 52 => out.emitters.push((i, EmitterDef::from_ssf(&op.args))),
+                            1 => out.movers.push((i, MoverDef {
+                                spline: w(1) as usize, mode: w(2) as i32, orient: w(3) as i32,
+                                count: (w(4) as usize).max(1), speed: f(5), yaw: f(6),
+                                cable: (w(7) != 0).then(|| [f(8), f(9), f(10)]),
+                            })),
+                            _ => {}
+                        }
+                    },
+                    7 => {
+                        let i = w(0) as usize;
+                        let h = w(1) as usize;
+                        if i < n_inst {
+                            if let Some(sub) = ssf.effects.get(h) {
+                                walk_ssf(ssf, sub, Some(i), n_inst, out, depth + 1);
+                            }
+                        }
+                    }
+                    13 => out.reset = true,
+                    14 => out.mult = Some(f(0)),
+                    17 => out.speed = Some(f(0)),
+                    18 => out.spin = Some(f(0)),
+                    21 | 26 => {
+                        if let Some(fun) = ssf.functions.get(w(0) as usize) {
+                            walk_ssf(ssf, &fun.ops, None, n_inst, out, depth + 1);
+                        }
+                    }
+                    24 => {
+                        let t = w(0) as usize;
+                        if t < n_inst { out.teleport = Some(t); }
+                    }
+                    25 => { out.rails.insert(w(0) as usize, w(1) != 0); }
+                    _ => {}
+                }
+            }
+        }
+        let walk_fn = |name: &str, out: &mut Found| {
+            if let Some(fun) = ssf.functions.iter().find(|fun| fun.name.eq_ignore_ascii_case(name)) {
+                walk_ssf(ssf, &fun.ops, None, n, out, 0);
+            }
+        };
+        for (k, names) in [["RaceMode", "StartCountDown"], ["ShowoffMode", "StartCountDown"], ["FreerideMode", "NoCountDown"]].iter().enumerate() {
+            let mut out = Found::default();
+            for name in names { walk_fn(name, &mut out); }
+            l.hide[k] = out.hide;
+            l.rails[k] = out.rails;
+        }
+        let header_ops = |h: i32| -> &[crate::ssf::Op] {
+            usize::try_from(h).ok().and_then(|h| ssf.effects.get(h)).map_or(&[], |v| v.as_slice())
+        };
+        for (i, slot) in slot_of.iter().enumerate() {
+            let Some(sl) = usize::try_from(*slot).ok().and_then(|x| ssf.slots.get(x)) else { continue };
+            let mut touch = Found::default();
+            walk_ssf(ssf, header_ops(sl[1]), Some(i), n, &mut touch, 0);
+            let mut wake = Found::default();
+            walk_ssf(ssf, header_ops(sl[0]), Some(i), n, &mut wake, 0);
+            if touch.reset { l.resets.insert(i); }
+            if touch.hide.contains(&i) { l.self_hide.insert(i); }
+            if touch.mult.is_some() || touch.speed.is_some() || touch.spin.is_some() {
+                l.pickups.insert(i, (touch.mult, touch.speed, touch.spin));
+            }
+            if let Some(t) = touch.teleport { l.teleports.insert(i, t); }
+            if let Some(b) = touch.boost.or(wake.boost) { l.boosts.insert(i, b); }
+            for (k, m) in wake.movers { l.movers.insert(k, m); }
+            for (k, d) in touch.debris.into_iter().chain(wake.debris) { l.debris.insert(k, d); }
+            for (k, a) in wake.anims { l.anims.insert(k, a); }
+            for (k, a) in touch.anims { l.anim_on.entry(k).or_insert(a); l.anim_triggers.push((i, k)); }
+            l.emit_wake.extend(wake.emitters);
+            if !touch.emitters.is_empty() { l.emit_touch.insert(i, touch.emitters); }
+        }
+        let headers = ssf.effects.iter().map(|h| wops_ssf(h, n)).collect();
+        let functions = ssf.functions.iter().map(|fun| (fun.name.clone(), wops_ssf(&fun.ops, n))).collect();
+        let slots5: Vec<[i32; 5]> = ssf.slots.iter().map(|s| [s[0], s[1], s[2], s[3], s[4]]).collect();
+        l.world_scripts_from_wops(headers, functions, &slots5, slot_of);
+        for name in ["RaceMode", "ShowoffMode", "FreerideMode", "StartCountDown", "NoCountDown"] {
+            let mut out = Found::default();
+            walk_fn(name, &mut out);
+            for (k, m) in out.movers { l.movers.insert(k, m); }
+        }
+        l
+    }
     /// `slot_of`: each instance's EffectSlotIndex (-1 none).
     pub fn load(dir: &Path, slot_of: &[i32]) -> Self {
         let mut l = LevelLogic::default();
@@ -299,8 +469,12 @@ impl LevelLogic {
     /// and every function).
     fn world_scripts(&mut self, s: &Script, slot_of: &[i32]) {
         let n = slot_of.len();
-        let mut w = WorldScript { headers: s.headers.iter().map(|h| Script::wops(h, n)).collect(),
-            functions: s.functions.iter().map(|(name, ops)| (name.clone(), Script::wops(ops, n))).collect(), ..Default::default() };
+        let headers = s.headers.iter().map(|h| Script::wops(h, n)).collect();
+        let functions = s.functions.iter().map(|(name, ops)| (name.clone(), Script::wops(ops, n))).collect();
+        self.world_scripts_from_wops(headers, functions, &s.slots, slot_of);
+    }
+    fn world_scripts_from_wops(&mut self, headers: Vec<Vec<WOp>>, functions: Vec<(String, Vec<WOp>)>, slots: &[[i32; 5]], slot_of: &[i32]) {
+        let mut w = WorldScript { headers, functions, ..Default::default() };
         let (mut wake, mut touch, mut trigger) = (Vec::new(), HashMap::new(), HashMap::new());
         // does a script (through its calls) start an animation?
         fn animates(w: &WorldScript, ops: &[WOp], depth: u32) -> bool {
@@ -313,7 +487,7 @@ impl LevelLogic {
         }
         let mut roots: Vec<(Option<usize>, &[WOp])> = Vec::new();
         for (i, slot) in slot_of.iter().enumerate() {
-            let Some(sl) = usize::try_from(*slot).ok().and_then(|x| s.slots.get(x)) else { continue };
+            let Some(sl) = usize::try_from(*slot).ok().and_then(|x| slots.get(x)) else { continue };
             for (k, h) in [(0, sl[0]), (1, sl[1]), (4, sl[4])] {
                 let Some(ops) = usize::try_from(h).ok().and_then(|h| w.headers.get(h)) else { continue };
                 // a trigger script counts whatever it does (glass: hide itself, break its neighbours)
@@ -352,7 +526,7 @@ impl LevelLogic {
             })
         }
         for (i, slot) in slot_of.iter().enumerate() {
-            let Some(sl) = usize::try_from(*slot).ok().and_then(|x| s.slots.get(x)) else { continue };
+            let Some(sl) = usize::try_from(*slot).ok().and_then(|x| slots.get(x)) else { continue };
             let Some(ops) = usize::try_from(sl[1]).ok().and_then(|h| w.headers.get(h)) else { continue };
             if !touch.contains_key(&i) && reaches(&w, ops, &self.cracks, 0) { touch.insert(i, sl[1] as usize); }
         }
@@ -363,4 +537,32 @@ impl LevelLogic {
     }
     /// Objects some event hides (drawn and collided one by one so they can be switched).
     pub fn switchable(&self) -> HashSet<usize> { self.hide.iter().flatten().copied().collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn from_ssf_populates_disc_course_pickups_anims_movers_and_world_anims() {
+        let Ok(disc) = std::env::var("TRICKY_DISC") else { return };
+        let mut files = crate::big::Files::new(crate::disc::Disc::open(&disc).unwrap());
+        let load_logic = |files: &mut crate::big::Files, name: &str| {
+            files.mount(&format!("data/models/{name}.big")).unwrap();
+            let ssf_bytes = files.load(&format!("|data/models/{name}.ssf")).unwrap().unwrap();
+            let objects = u32::from_le_bytes(ssf_bytes[0x3c..0x40].try_into().unwrap());
+            let ssf = crate::ssf::Ssf::parse(&ssf_bytes, objects).unwrap();
+            let slot_of: Vec<i32> = ssf.object_physics.iter().map(|&p| ssf.physics[p as usize].slot() as i32).collect();
+            LevelLogic::from_ssf(&ssf, &slot_of)
+        };
+        let gari = load_logic(&mut files, "gari");
+        assert!(!gari.hide[0].is_empty() && !gari.hide[1].is_empty(), "gari should have mode-hidden objects");
+        assert!(!gari.anims.is_empty(), "gari should have keyframed animated objects (snowflakes/pickups/props)");
+        assert!(!gari.pickups.is_empty(), "gari should have pickups (multiplier/speed/spin)");
+        assert!(!gari.flips.is_empty() || !gari.scrolls.is_empty() || !gari.flags.is_empty(), "gari should have world animations");
+
+        let tokyo = load_logic(&mut files, "megaple");
+        assert!(!tokyo.boosts.is_empty(), "megaple should have boost pads");
+        assert!(!tokyo.cracks.is_empty() || !tokyo.flips.is_empty(), "megaple should have cracked glass / flipbooks");
+    }
 }

@@ -452,11 +452,12 @@ impl Level {
             }
         }
 
-        // the scripts' part, as `load` does it (STANDIN: from the folder's SSFLogic.json, see above)
-        let logic_file = scripts.and_then(|d| read::<LogicFile>(&d.join("SSFLogic.json")).ok()).unwrap_or_default();
-        let touch = touch_effects(&instances, &logic_file);
+        // Scripts directly from the disc's `.ssf` (`LevelLogic::from_ssf` + `touch_effects_from_ssf`, row E9r),
+        // replacing the `SSFLogic.json` stand-in.
+        let _ = scripts;
+        let touch = touch_effects_from_ssf(&instances, &ssf);
         let slot_of: Vec<i32> = instances.iter().map(|i| i.effect_slot_index).collect();
-        let logic = scripts.map(|d| crate::logic::LevelLogic::load(d, &slot_of)).unwrap_or_default();
+        let logic = crate::logic::LevelLogic::from_ssf(&ssf, &slot_of);
         let switchable = logic.switchable();
         Ok(Self {
             pieces: touch.values().flatten().copied().filter(|i| !instances[*i].visable).collect(),
@@ -465,7 +466,11 @@ impl Level {
     }
     /// Instances that move, break or get picked up: handled one by one, not as static scenery.
     pub fn is_dynamic(&self, i: usize) -> bool {
-        self.instances[i].knockable() || self.touch.contains_key(&i) || self.pieces.contains(&i) || self.logic.movers.contains_key(&i)
+        self.instances[i].knockable()
+            || self.touch.contains_key(&i)
+            || self.logic.pickups.contains_key(&i)
+            || self.pieces.contains(&i)
+            || self.logic.movers.contains_key(&i)
     }
     /// Cracked glass and what breaks with it (megaplex's glass floors): the pane, the invisible
     /// surface riders ride on and the underside. Solid until the scripts break them.
@@ -558,6 +563,28 @@ impl Level {
         let p = self.patches.first().map(|p| Vec3::from(p.points[0])).unwrap_or(Vec3::ZERO);
         (p + Vec3::Z * 500.0, Vec3::Y)
     }
+}
+
+/// Same as [`touch_effects`], directly from the disc's parsed `.ssf` (row E9r).
+fn touch_effects_from_ssf(instances: &[Instance], ssf: &crate::ssf::Ssf) -> std::collections::HashMap<usize, Vec<usize>> {
+    let mut touch = std::collections::HashMap::new();
+    for (i, inst) in instances.iter().enumerate() {
+        let Some(slot) = usize::try_from(inst.effect_slot_index).ok().and_then(|s| ssf.slots.get(s)) else { continue };
+        let effects: Vec<&crate::ssf::Op> = [slot[1], slot[4]].iter()
+            .filter_map(|&h| usize::try_from(h).ok().and_then(|h| ssf.effects.get(h)))
+            .flat_map(|ops| ops.iter())
+            .collect();
+        if effects.iter().any(|op| op.op == 0 && op.args.first() == Some(&5)) {
+            let linked = effects.iter()
+                .filter(|op| op.op == 7)
+                .filter_map(|op| op.args.first().copied())
+                .map(|r| r as usize)
+                .filter(|&r| r < instances.len() && r != i)
+                .collect();
+            touch.insert(i, linked);
+        }
+    }
+    touch
 }
 
 /// An object "dies" on contact when its collision script (or the trigger it fires) contains effect type 0 / sub-type

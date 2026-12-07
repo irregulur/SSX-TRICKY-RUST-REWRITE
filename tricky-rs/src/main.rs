@@ -1212,8 +1212,13 @@ fn spawn_props(
         let piece = level.pieces.contains(&inst_index);
         if !inst.visable && !piece { continue; }
         let name = &inst.instance_name;
-        let kind = if switchable { Kind::Static } else if piece { Kind::Piece } else if level.touch.contains_key(&inst_index) {
-            let pickup = if name.contains("MultiplierYellow") || name.contains("YellowX2") { Pickup::Multiplier(2) }
+        let kind = if switchable { Kind::Static } else if piece { Kind::Piece } else if level.touch.contains_key(&inst_index) || level.logic.pickups.contains_key(&inst_index) {
+            let pickup = if let Some(&(mult, speed, spin)) = level.logic.pickups.get(&inst_index) {
+                if let Some(m) = mult { Pickup::Multiplier(m.round().max(1.0) as u32) }
+                else if speed.is_some() { Pickup::SpeedBoost }
+                else if spin.is_some() { Pickup::TrickBoost }
+                else { Pickup::None }
+            } else if name.contains("MultiplierYellow") || name.contains("YellowX2") { Pickup::Multiplier(2) }
                 else if name.contains("OrangeX3") { Pickup::Multiplier(3) }
                 else if name.contains("RedX5") { Pickup::Multiplier(5) }
                 else if name.contains("SpeedBoost") { Pickup::SpeedBoost }
