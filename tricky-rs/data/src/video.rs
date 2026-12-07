@@ -198,6 +198,179 @@ pub fn demux_mpc(film: &[u8]) -> MpcFilm {
     MpcFilm { seq, mpeg, mpch_chunks, picture_count, audio }
 }
 
+/// One decoded `.MPC` video frame in tightly-packed RGBA8 (`width * height * 4` bytes, row G11a2b).
+#[derive(Clone, Debug)]
+pub struct MpcFrame {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// Convert a planar MPEG-2 YCbCr [`oxideav_mpeg12video::frame_assembly::FrameBuffer`] into tightly-packed RGBA8
+/// using BT.601 studio-swing coefficients (matching PS2 IPU CSC).
+fn frame_buffer_to_rgba(fb: &oxideav_mpeg12video::frame_assembly::FrameBuffer) -> MpcFrame {
+    let w = fb.width;
+    let h = fb.height;
+    let (cw, ch) = fb.visible_chroma_dims();
+    let y_stride = fb.y.width();
+    let c_stride = fb.cb.width();
+    let y_buf = fb.y.samples();
+    let cb_buf = fb.cb.samples();
+    let cr_buf = fb.cr.samples();
+    let (sx, sy) = oxideav_mpeg12video::frame_assembly::chroma_shift(fb.chroma_format);
+    let mut rgba = vec![255u8; w * h * 4];
+    for row in 0..h {
+        let cy = (row >> sy).min(ch.saturating_sub(1));
+        let y_row = row * y_stride;
+        let c_row = cy * c_stride;
+        let dst_row = row * w * 4;
+        for col in 0..w {
+            let cx = (col >> sx).min(cw.saturating_sub(1));
+            let y = (y_buf[y_row + col] as i32 - 16).max(0);
+            let cb = cb_buf[c_row + cx] as i32 - 128;
+            let cr = cr_buf[c_row + cx] as i32 - 128;
+            let c = 298 * y;
+            let r = ((c + 409 * cr + 128) >> 8).clamp(0, 255) as u8;
+            let g = ((c - 100 * cb - 208 * cr + 128) >> 8).clamp(0, 255) as u8;
+            let b = ((c + 516 * cb + 128) >> 8).clamp(0, 255) as u8;
+            let o = dst_row + col * 4;
+            rgba[o] = r;
+            rgba[o + 1] = g;
+            rgba[o + 2] = b;
+            rgba[o + 3] = 255;
+        }
+    }
+    MpcFrame { width: w, height: h, rgba }
+}
+
+/// Downmix an `.MPC` audio track to interleaved stereo `i16` PCM (1ch -> duplicate, 2ch -> copy, 6ch -> ITU-R BS.775
+/// stereo fold-down for surround films like `SSXINTRO.MPC`).
+pub fn downmix_mpc_audio_stereo(audio: &MpcAudio) -> Vec<i16> {
+    let ch = audio.channels.max(1);
+    let frames = audio.pcm.len() / ch;
+    let mut out = Vec::with_capacity(frames * 2);
+    match ch {
+        1 => {
+            for &s in &audio.pcm {
+                out.push(s);
+                out.push(s);
+            }
+        }
+        2 => out.extend_from_slice(&audio.pcm),
+        6 => {
+            for f in audio.pcm.chunks_exact(6) {
+                let l = f[0] as f32 + 0.7071 * f[2] as f32 + 0.7071 * f[4] as f32;
+                let r = f[1] as f32 + 0.7071 * f[2] as f32 + 0.7071 * f[5] as f32;
+                out.push(l.clamp(i16::MIN as f32, i16::MAX as f32) as i16);
+                out.push(r.clamp(i16::MIN as f32, i16::MAX as f32) as i16);
+            }
+        }
+        _ => {
+            for f in audio.pcm.chunks_exact(ch) {
+                out.push(f[0]);
+                out.push(f[1.min(ch - 1)]);
+            }
+        }
+    }
+    out
+}
+
+/// Streaming `.MPC` movie decoder (`cPS2VideoPlayer` `0x2ba560` / `VideoPlayer_FeedMpeg` `0x2ba300`, row G11a2b):
+/// feeds `MPCh` chunks incrementally into pure-Rust `oxideav_mpeg12video::SequenceDecoder` and exposes the decoded
+/// `SCHl`/`SCDl` audio track.
+pub struct MpcDecoder {
+    raw: Vec<u8>,
+    mpch_ranges: Vec<(usize, usize)>,
+    next_chunk: usize,
+    finished: bool,
+    seq: Option<Mpeg2SeqHeader>,
+    decoder: oxideav_mpeg12video::SequenceDecoder,
+    audio: Option<MpcAudio>,
+}
+
+impl MpcDecoder {
+    /// Open an `.MPC` file buffer for streaming MPEG-2 video + EA-XA audio playback.
+    pub fn open(raw: Vec<u8>) -> Self {
+        let mut mpch_ranges = Vec::new();
+        let mut schl_off: Option<usize> = None;
+        let mut scc_count: Option<u32> = None;
+        let mut seq: Option<Mpeg2SeqHeader> = None;
+        let mut pos = 0usize;
+        while pos + 8 <= raw.len() {
+            let tag = &raw[pos..pos + 4];
+            let size = u32::from_le_bytes([raw[pos + 4], raw[pos + 5], raw[pos + 6], raw[pos + 7]]) as usize;
+            if size < 8 || pos + size > raw.len() {
+                break;
+            }
+            let start = pos + 8;
+            let end = pos + size;
+            match tag {
+                b"MPCh" => {
+                    if seq.is_none() {
+                        seq = parse_mpeg2_seq_header(&raw[start..end]);
+                    }
+                    mpch_ranges.push((start, end));
+                }
+                b"SCHl" if schl_off.is_none() => schl_off = Some(pos),
+                b"SCCl" if end - start >= 4 => {
+                    scc_count = Some(u32::from_le_bytes([raw[start], raw[start + 1], raw[start + 2], raw[start + 3]]));
+                }
+                _ => {}
+            }
+            pos = end;
+        }
+        let audio = schl_off
+            .and_then(|off| crate::pfsong::decode_stream(&raw, off))
+            .map(|(rate, channels, pcm)| MpcAudio { rate, channels, pcm, scc_count });
+        Self {
+            raw,
+            mpch_ranges,
+            next_chunk: 0,
+            finished: false,
+            seq,
+            decoder: oxideav_mpeg12video::SequenceDecoder::with_concealment(),
+            audio,
+        }
+    }
+
+    /// Nominal frame rate from the MPEG-2 sequence header (defaults to 29.97 fps NTSC).
+    pub fn fps(&self) -> f32 {
+        self.seq.map(|s| s.fps()).filter(|&f| f > 0.0).unwrap_or(30000.0 / 1001.0)
+    }
+
+    /// Nominal frame dimensions `(width, height)` from the MPEG-2 sequence header.
+    pub fn dimensions(&self) -> (usize, usize) {
+        self.seq.map_or((512, 448), |s| (s.width as usize, s.height as usize))
+    }
+
+    /// Take the decoded audio track (once, to hand to the audio sink when playback begins).
+    pub fn take_audio(&mut self) -> Option<MpcAudio> {
+        self.audio.take()
+    }
+
+    /// Decode and return the next display-order RGBA8 frame, or `None` at end-of-stream.
+    pub fn next_frame(&mut self) -> Option<MpcFrame> {
+        loop {
+            match self.decoder.next_frame() {
+                Ok(Some(decoded)) => return Some(frame_buffer_to_rgba(&decoded.frame)),
+                Ok(None) => {
+                    if let Some(&(s, e)) = self.mpch_ranges.get(self.next_chunk) {
+                        self.decoder.push(&self.raw[s..e]);
+                        self.next_chunk += 1;
+                    } else if !self.finished {
+                        self.decoder.push(&[0x00, 0x00, 0x01, 0xb7]);
+                        self.decoder.finish();
+                        self.finished = true;
+                    } else {
+                        return None;
+                    }
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,5 +481,33 @@ mod tests {
             checked += 1;
         }
         assert!(checked >= 2);
+    }
+
+    #[test]
+    fn decode_disc_eabig_mpc_frames() {
+        let Ok(disc_path) = std::env::var("TRICKY_DISC") else { return };
+        let mut disc = crate::disc::Disc::open(&disc_path).expect("open disc");
+        let f = disc.find("DATA/VIDEO/EABIG.MPC").expect("EABIG.MPC").clone();
+        let bytes = disc.read(&f).expect("read EABIG.MPC");
+        let mut dec = MpcDecoder::open(bytes);
+        assert_eq!(dec.dimensions(), (512, 448));
+        assert!((dec.fps() - 29.97).abs() < 0.01);
+        let aud = dec.take_audio().expect("EABIG audio");
+        assert_eq!((aud.rate, aud.channels), (48000, 2));
+        assert!(!downmix_mpc_audio_stereo(&aud).is_empty());
+
+        let mut count = 0usize;
+        let mut non_black = 0usize;
+        while let Some(frame) = dec.next_frame() {
+            assert_eq!((frame.width, frame.height), (512, 448));
+            assert_eq!(frame.rgba.len(), 512 * 448 * 4);
+            if frame.rgba.chunks_exact(4).any(|px| px[0] > 32 || px[1] > 32 || px[2] > 32) {
+                non_black += 1;
+            }
+            count += 1;
+        }
+        eprintln!("EABIG.MPC decoded {count} frames ({non_black} non-black)");
+        assert!(count >= 70, "expected ~77 frames from EABIG.MPC, got {count}");
+        assert!(non_black > 20, "expected visible non-black frames, got {non_black}");
     }
 }

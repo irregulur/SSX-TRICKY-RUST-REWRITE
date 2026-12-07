@@ -639,7 +639,15 @@ decoder treats alike.
   - `AUDIO.MPC`: `512×448 @ 29.97 fps`, `6426` `MPCh` chunks / `6426` pics, `48000 Hz` 2ch `10,274,293` samples
   - `SSXINTRO.MPC`: `512×448 @ 29.97 fps`, `2085` `MPCh` chunks / `2085` pics, `48000 Hz` 6ch `3,332,780` samples
   - `MUSIC.MPC`: `512×448 @ 29.97 fps`, `6731` `MPCh` chunks / `6731` pics, `48000 Hz` 2ch `10,699,628` samples
-- MPEG-2 video frame decoding & in-app playback for `cVideoModule` remain in `G11a2b`.
+- MPEG-2 video frame decoding & in-app playback for `cVideoModule` (`G11a2b`):
+  - Added pure-Rust MIT-licensed `oxideav-mpeg12video` (`0.0.14`) to `tricky-rs/data/Cargo.toml` and implemented
+    `MpcFrame`, `MpcDecoder`, BT.601 studio-swing YCbCr -> RGBA8 conversion (`frame_buffer_to_rgba`, matching PS2
+    IPU CSC), and stereo/5.1 fold-down (`downmix_mpc_audio_stereo`) in `tricky-rs/data/src/video.rs`.
+  - Verified on real `TRICKY_DISC` (`video::tests::decode_disc_eabig_mpc_frames`): `EABIG.MPC` decodes all `77`
+    `512×448` RGBA8 frames (`75` non-black) in `~1.0 s` release (~75 fps) plus `48000 Hz` stereo PCM.
+  - Added `tricky-rs/src/movie.rs` (`movie::plugin`, `MoviePlayer`) wired into `tricky-rs/src/main.rs` implementing
+    `cVideoModule` (`0x1864a0`) / `cPS2VideoPlayer` (`0x2ba560`, `"DATA/VIDEO/EABIG.MPC"` fallback, `TRICKY_MOVIE=<path>`
+    trigger, 29.97 fps texture upload, dedicated `rodio` stereo audio thread, skip on Space/Esc/Enter/Start/South).
 
 
 ### The stream manager (row G11a3; `tricky_game::videoman`, checked: `tests/videoman.rs`)
