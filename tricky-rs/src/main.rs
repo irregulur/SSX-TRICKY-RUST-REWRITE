@@ -154,6 +154,8 @@ struct Opponent { rider: Rider, driver: AiDriver, character: usize,
     gate: usize,
     /// board index (0..12), from `Career_SetupAIRider` (`0x16ae68`, row E1b2r1)
     board: usize,
+    /// outfit index (0..6), from `Career_SetupAIRider` (`0x16ae68`, row X1a)
+    outfit: usize,
     /// exact 16 stat bytes from `Career_SetupAIRider` (`0x16ae68`, row E1b2r1) when prepared from `SLUS_203.26`
     stat_bytes: Option<[u8; 16]>,
     /// starting attitude byte against the player from `Rivals_InitPairs` (`0x167ea0`) / `Rivals_InitPairsCircuit`
@@ -181,7 +183,7 @@ fn make_opponents(start: Vec3, yaw: f32, player_char: usize, n_chars: usize, cou
             driver: AiDriver::new(lane * 1.5, skill),
             character: (player_char + 1 + i * if n_chars > 6 { 2 } else { 1 }) % n_chars,
             gate: i + 1,
-            board: 0, stat_bytes: None, init_attitude: None,
+            board: 0, outfit: 0, stat_bytes: None, init_attitude: None,
             grudge: None, port: Default::default(), draw: DrawLerp::default(),
         }
     }).collect())
@@ -230,6 +232,7 @@ fn prepare_lineup(
             character,
             gate,
             board: row.board_index(),
+            outfit: row.outfit_index(),
             stat_bytes: Some(row.stat_bytes),
             init_attitude: Some(row.relations[player_gate.min(5)].0),
             grudge: None, port: Default::default(), draw: DrawLerp::default(),
@@ -297,7 +300,10 @@ fn standings(race: &Race, opponents: &[Opponent], lib: &CharLib, me: &str) -> Ve
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Who { Player, Ai(usize) }
 /// One character: model plus a material per texture.
-struct CharEntry { name: String, model: CharModel, mats: HashMap<String, Handle<StandardMaterial>>, /// the uber tricks for each board type: BX, freestyle, alpine (each has its own, and the
+struct CharEntry { name: String, model: CharModel, mats: HashMap<String, Handle<StandardMaterial>>,
+    /// per-outfit (`0..6` = disc `1..=6`) `suit` and `boot` materials (row X1a)
+    outfits: Vec<HashMap<String, Handle<StandardMaterial>>>,
+    /// the uber tricks for each board type: BX, freestyle, alpine (each has its own, and the
     /// signature uber is in the rider's own board type's set)
     ubers: [Option<AnimSet>; 3],
     /// the twelve board graphics, and this rider's row in the game's tables
@@ -319,7 +325,7 @@ struct CharLib { chars: Vec<CharEntry>, board: Option<CharModel>,
     dir: PathBuf }
 /// Root of a rider's body. Holds the smoothed pose so it moves fluidly.
 #[derive(Component)]
-struct RiderVisual { who: Who, character: usize, board: usize, shape: usize, pose: Pose, roll: f32, base: Quat, anim: AnimState }
+struct RiderVisual { who: Who, character: usize, board: usize, outfit: usize, shape: usize, pose: Pose, roll: f32, base: Quat, anim: AnimState }
 /// Where a rider's body is in its animations.
 #[derive(Default)]
 struct AnimState { cur: Option<Sample>, cycle: f32, was_on_snow: bool, land: f32, air: f32, grab: u8, grab_frame: f32, rot: f32, tweak: f32, done: f32,
@@ -547,7 +553,7 @@ fn main() {
     if std::env::var("TRICKY_GATETEST").is_ok() {
         // line six riders up as a race does and see who gets away
         let mut field = make_opponents(loaded.start, loaded.yaw, 0, 12, 5, 0);
-        field.0.push(Opponent { rider: Rider::new(loaded.start + Vec3::Y * 0.5, loaded.yaw), driver: AiDriver::new(0.0, 0.9), character: 0, gate: 1, board: 0, stat_bytes: None, init_attitude: None, grudge: None, port: Default::default(), draw: DrawLerp::default() });
+        field.0.push(Opponent { rider: Rider::new(loaded.start + Vec3::Y * 0.5, loaded.yaw), driver: AiDriver::new(0.0, 0.9), character: 0, gate: 1, board: 0, outfit: 0, stat_bytes: None, init_attitude: None, grudge: None, port: Default::default(), draw: DrawLerp::default() });
         println!("start {:.1?} yaw {:.2} line[0] {:.1?} line[1] {:.1?}", loaded.start, loaded.yaw, loaded.line[0], loaded.line[1]);
         let from: Vec<Vec3> = field.0.iter().map(|o| o.rider.pos).collect();
         let (mut t, dt) = (0.0f32, 1.0 / 120.0);
@@ -3002,11 +3008,12 @@ fn sync_visuals(
     existing: Query<(Entity, &RiderVisual)>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     if lib.chars.is_empty() { return; }
-    // (who, which rider, which of that rider's boards)
-    let mut want: Vec<(Who, usize, usize)> = vec![(Who::Player, lib.player, game.board.min(11))];
-    want.extend(opponents.0.iter().enumerate().map(|(i, o)| (Who::Ai(i), o.character, o.board.min(11))));
-    let mut have: Vec<(Who, usize, usize)> = existing.iter().map(|(_, v)| (v.who, v.character, v.board)).collect();
-    let key = |w: &(Who, usize, usize)| (match w.0 { Who::Player => 0, Who::Ai(i) => i + 1 }, w.1, w.2);
+    // (who, which rider, which of that rider's boards, which outfit)
+    let player_outfit = (game.flow.choices.outfit[0] as usize).min(5);
+    let mut want: Vec<(Who, usize, usize, usize)> = vec![(Who::Player, lib.player, game.board.min(11), player_outfit)];
+    want.extend(opponents.0.iter().enumerate().map(|(i, o)| (Who::Ai(i), o.character, o.board.min(11), o.outfit.min(5))));
+    let mut have: Vec<(Who, usize, usize, usize)> = existing.iter().map(|(_, v)| (v.who, v.character, v.board, v.outfit)).collect();
+    let key = |w: &(Who, usize, usize, usize)| (match w.0 { Who::Player => 0, Who::Ai(i) => i + 1 }, w.1, w.2, w.3);
     want.sort_by_key(key);
     have.sort_by_key(key);
     let need_anims = lib.disc_elf.is_some() && (rider.0.anim.is_none() || opponents.0.iter().any(|o| o.rider.anim.is_none()));
@@ -3017,7 +3024,7 @@ fn sync_visuals(
         return;
     }
     for (e, _) in &existing { commands.entity(e).despawn(); }
-    for (who, character, board) in want { spawn_visual(&mut commands, who, character, board, &lib, &mut meshes, &mut materials); }
+    for (who, character, board, outfit) in want { spawn_visual(&mut commands, who, character, board, outfit, &lib, &mut meshes, &mut materials); }
     attach_rider_anims(&lib, &mut rider.0, &mut opponents, &game);
 }
 
@@ -3062,36 +3069,50 @@ fn load_chars(level_dir: &Path, images: &mut Assets<Image>, materials: &mut Asse
         let name = d.file_name().unwrap().to_string_lossy().to_string();
         let from_disc = disc.as_mut().and_then(|f| CharModel::rider_from_disc(f, &name).map_err(|e| eprintln!("{e}")).ok());
         let Some(model) = from_disc.or_else(|| CharModel::load(&d.join("model.json")).ok()) else { continue };
-        // a texture from the disc (row E4c), else the exported PNG
-        // STANDIN: outfit 1 and board 1, as the exports had them, for the outfit and board the player picks (front end)
-        let disc_tex = |disc: &mut Option<tricky_data::big::Files>, tex: &str, board: u8| -> Option<image::RgbaImage> {
+        // a texture from the disc (row E4c / X1a), else the exported PNG
+        let disc_tex = |disc: &mut Option<tricky_data::big::Files>, tex: &str, outfit: u8, board: u8| -> Option<image::RgbaImage> {
             let files = disc.as_mut()?;
             let rider = tricky_data::mpf::names::RIDERS.iter().find(|r| r.eq_ignore_ascii_case(&name))?;
-            let path = tricky_data::ssh::rider_texture_path(rider, tex, 1, board)?;
+            let path = tricky_data::ssh::rider_texture_path(rider, tex, outfit, board)?;
             let img = tricky_data::ssh::load_image(files, &path).map_err(|e| eprintln!("{e}")).ok()?;
             // modulated: the skinned draw's vertex colour carries the rest (row G8t)
             image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.rgba_modulated())
         };
         let mut mats = HashMap::new();
-        for name in model.parts.iter().map(|p| p.texture.as_str()).chain(["bord"]) {
-            let file = d.join(format!("{name}.png"));
-            let tex = disc_tex(&mut disc, name, 1).or_else(|| image::open(&file).ok().map(|i| modulated_range(i.to_rgba8()))).map(|i| images.add(make_image(i, true, true)));
-            mats.insert(name.to_string(), materials.add(StandardMaterial {
+        for tex_name in model.parts.iter().map(|p| p.texture.as_str()).chain(["bord"]) {
+            let file = d.join(format!("{tex_name}.png"));
+            let tex = disc_tex(&mut disc, tex_name, 1, 1).or_else(|| image::open(&file).ok().map(|i| modulated_range(i.to_rgba8()))).map(|i| images.add(make_image(i, true, true)));
+            mats.insert(tex_name.to_string(), materials.add(StandardMaterial {
                 base_color_texture: tex, unlit: true, cull_mode: None, double_sided: true, ..default()
             }));
         }
+        // outfits 1..=6 (`{r}{o}_suit.ssh` and `{r}{o}_boot.ssh`, row X1a; outfit 1 reuses `mats`)
+        let outfits: Vec<HashMap<String, Handle<StandardMaterial>>> = (1u8..=6).map(|o| {
+            let mut m = HashMap::new();
+            if o == 1 || name.eq_ignore_ascii_case("zz_mmm") {
+                return m;
+            }
+            for tex_name in ["suit", "boot"] {
+                if let Some(i) = disc_tex(&mut disc, tex_name, o, 1) {
+                    m.insert(tex_name.to_string(), materials.add(StandardMaterial {
+                        base_color_texture: Some(images.add(make_image(i, true, true))), unlit: true, cull_mode: None, double_sided: true, ..default()
+                    }));
+                }
+            }
+            m
+        }).collect();
         let ubers = [("bx", "uber.json"), ("fr", "uber_fr.json"), ("ex", "uber_ex.json")].map(|(kind, f)| {
             // from the disc (row E4b), else the exported clips
             disc.as_mut().and_then(|files| AnimSet::uber_from_disc(files, kind, &name).map_err(|e| eprintln!("{e}")).ok())
                 .or_else(|| AnimSet::load(&d.join(f)).ok()).filter(|a| a.len() > 0)
         });
         // bord1.png .. bord12.png, the rider's twelve boards (the plain bord.png if they are missing)
-        let boards = (1..=12).map(|n| match disc_tex(&mut disc, "bord", n).or_else(|| image::open(d.join(format!("bord{n}.png"))).ok().map(|i| modulated_range(i.to_rgba8()))) {
+        let boards = (1..=12).map(|n| match disc_tex(&mut disc, "bord", 1, n).or_else(|| image::open(d.join(format!("bord{n}.png"))).ok().map(|i| modulated_range(i.to_rgba8()))) {
             Some(i) => materials.add(StandardMaterial { base_color_texture: Some(images.add(make_image(i, true, true))), unlit: true, cull_mode: None, double_sided: true, ..default() }),
             None => mats.get("bord").cloned().unwrap_or_default(),
         }).collect();
         let data = trickdata::RIDERS.iter().position(|r| r.name.eq_ignore_ascii_case(&name)).unwrap_or(0);
-        lib.chars.push(CharEntry { name, model, mats, ubers, boards, data });
+        lib.chars.push(CharEntry { name, model, mats, outfits, ubers, boards, data });
     }
     lib.player = lib.chars.iter().position(|c| c.name == "mac").unwrap_or(0);
     // the clips from the disc (row E4b), else the exported ones
@@ -3138,14 +3159,14 @@ fn rider_fade_mode(fade: f32) -> (Visibility, AlphaMode, f32) {
     }
 }
 
-fn spawn_visual(commands: &mut Commands, who: Who, character: usize, board: usize, lib: &CharLib, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) -> Entity {
+fn spawn_visual(commands: &mut Commands, who: Who, character: usize, board: usize, outfit: usize, lib: &CharLib, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) -> Entity {
     let entry = &lib.chars[character];
     // the board's shape goes with its kind (and the rider's stance), its graphic with its number
     let info = &trickdata::BOARDS[entry.data][board.min(11)];
     // the goofy shapes for a goofy rider (`BdrLoad_BuildSkin` 0x201138, 0x2012c0: by stats+0x40 and +0x44)
     let shape = (info.kind as usize).min(2) * 2 + trickdata::RIDERS[entry.data].goofy as usize;
     let board_model = lib.shapes.get(shape).and_then(|s| s.as_ref()).or(lib.board.as_ref());
-    let mut root = commands.spawn((Name::new(format!("Rider {}", entry.name)), RiderVisual { who, character, board, shape, pose: Pose::default(), roll: 0.0, base: Quat::IDENTITY, anim: AnimState::default() },
+    let mut root = commands.spawn((Name::new(format!("Rider {}", entry.name)), RiderVisual { who, character, board, outfit, shape, pose: Pose::default(), roll: 0.0, base: Quat::IDENTITY, anim: AnimState::default() },
         Transform::default(), Visibility::default()));
     if who == Who::Player { root.insert(RiderModel); }
     root.with_children(|p| {
@@ -3161,7 +3182,11 @@ fn spawn_visual(commands: &mut Commands, who: Who, character: usize, board: usiz
                 p.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(mat), BodyPart { part, board }, bevy::render::view::NoFrustumCulling));
             }
         };
-        for (i, part) in entry.model.parts.iter().enumerate() { piece(&part.verts, entry.mats.get(&part.texture), i, false); }
+        let outfit_mats = entry.outfits.get(outfit.min(5));
+        for (i, part) in entry.model.parts.iter().enumerate() {
+            let mat = outfit_mats.and_then(|m| m.get(&part.texture)).or_else(|| entry.mats.get(&part.texture));
+            piece(&part.verts, mat, i, false);
+        }
         if let Some(model) = board_model {
             for (i, part) in model.parts.iter().enumerate() { piece(&part.verts, entry.boards.get(board).or(entry.mats.get("bord")), i, true); }
         }
