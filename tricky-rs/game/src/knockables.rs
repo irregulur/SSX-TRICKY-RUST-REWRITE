@@ -256,8 +256,8 @@ impl ScriptEnv for ThreadEnv<'_> {
     fn instance(&self, index: u32) -> u32 {
         if (index as usize) < self.course.ssf.object_physics.len() { index + 1 } else { 0 }
     }
-    fn camera(&self, _: u32) -> u32 {
-        0
+    fn camera(&self, rider: u32) -> u32 {
+        if rider != 0 && self.rider_x41c(rider) != 0 { rider } else { 0 }
     }
     /// STANDIN: only the rollers' spawn and new threads, for the rest of the ops' calls (row E9b2: the port's own
     /// `logic.rs` does pickups, boosts, sounds and the rest).
@@ -380,6 +380,36 @@ impl ScriptEnv for ThreadEnv<'_> {
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .record_event(crate::cellhost::ScriptEvent::SpinBoost { rider, value });
+            }
+            ScriptCall::SpawnEffect(at) => {
+                let Some((s, object, ..)) = self.cur else { return };
+                if object == 0 { return; }
+                let o = (object - 1) as usize;
+                let mut off = 0u32;
+                let op = self.ops(s).iter().find(|op| {
+                    let here = off == at;
+                    off += op.size;
+                    here
+                });
+                if let Some(op) = op.cloned() {
+                    let p2 = op.args.first().copied().unwrap_or(0) as i32;
+                    let p3 = op.args.get(1).copied().unwrap_or(0) as i32;
+                    let mut cells = self.course.cells.lock().unwrap_or_else(|e| e.into_inner());
+                    let ctrl = cells.controller(o);
+                    if crate::worldops::spawn_effect(ctrl, p2, p3, true).is_some() {
+                        cells.record_event(crate::cellhost::ScriptEvent::SpawnEffect {
+                            object: o,
+                            args: op.args,
+                        });
+                    }
+                }
+            }
+            ScriptCall::CamShake { camera, p3, p2 } => {
+                self.course
+                    .cells
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_event(crate::cellhost::ScriptEvent::CamShake { rider: camera, p3, p2 });
             }
             _ => {}
         }

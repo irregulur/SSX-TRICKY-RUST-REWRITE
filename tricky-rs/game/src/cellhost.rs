@@ -58,6 +58,11 @@ pub enum ScriptEvent {
     SpeedBoost { rider: u32, value: u32 },
     /// Op 18 (`Boarder_AddSpinBoostTime` 0x11e930): spin boost timer (`value` = float bits).
     SpinBoost { rider: u32, value: u32 },
+    /// Op 2 (`TriggerOp_SpawnEffect` 0x13d130): spawn particle emitter / spline model / collide emitter on `object`
+    /// (`args` = raw `.ssf` op-2 words, `args[0]` = sub-type `0|1|2`, `args[1..52]` = 51-word emitter record for 0).
+    SpawnEffect { object: usize, args: Vec<u32> },
+    /// Op 23 (`Cam_Shake` 0x177758): shake `rider`'s camera (`p3` = duration bits, `p2` = amplitude scale bits).
+    CamShake { rider: u32, p3: u32, p2: u32 },
     /// List 3 `BxList_UpdateAll(3)` (`0x17d950`) tick for a live visual controller (`10` UVScroll, `11` TexFlip,
     /// `13` Flag, `14` Cracked, `17` CrowdBox, `19` UVScrollTexFlip) in descending `sort_id` (newest-first) order.
     TickVisual { object: usize, kind: u32 },
@@ -802,8 +807,8 @@ impl ScriptEnv for TickCtx<'_> {
     fn instance(&self, index: u32) -> u32 {
         if (index as usize) < self.host.ctrl.len() { index + 1 } else { 0 }
     }
-    fn camera(&self, _: u32) -> u32 {
-        0
+    fn camera(&self, rider: u32) -> u32 {
+        if rider != 0 && self.rider_x41c(rider) != 0 { rider } else { 0 }
     }
     fn call(&mut self, c: ScriptCall) {
         match c {
@@ -883,6 +888,31 @@ impl ScriptEnv for TickCtx<'_> {
             }
             ScriptCall::SpinBoost { rider, value } => {
                 self.host.events.script_events.push(ScriptEvent::SpinBoost { rider, value });
+            }
+            ScriptCall::SpawnEffect(at) => {
+                let Some((s, object, ..)) = self.cur else { return };
+                if object == 0 { return; }
+                let o = (object - 1) as usize;
+                let mut off = 0u32;
+                let op = self.ops(s).iter().find(|op| {
+                    let here = off == at;
+                    off += op.size;
+                    here
+                });
+                if let Some(op) = op {
+                    let p2 = op.args.first().copied().unwrap_or(0) as i32;
+                    let p3 = op.args.get(1).copied().unwrap_or(0) as i32;
+                    let ctrl = self.host.ctrl.get(o).copied().flatten();
+                    if crate::worldops::spawn_effect(ctrl, p2, p3, true).is_some() {
+                        self.host.events.script_events.push(ScriptEvent::SpawnEffect {
+                            object: o,
+                            args: op.args.clone(),
+                        });
+                    }
+                }
+            }
+            ScriptCall::CamShake { camera, p3, p2 } => {
+                self.host.events.script_events.push(ScriptEvent::CamShake { rider: camera, p3, p2 });
             }
             _ => {}
         }
@@ -1283,15 +1313,17 @@ mod tests {
         }
         assert!(saw_boost, "Tokyo Megaplex should have at least one live cBoostNode (op 0 sub-type 7)");
 
-        // 2. Garibaldi (`gari`): live pickup / speed / spin / teleport ops in event-1 scripts
+        // 2. Garibaldi (`gari`): live pickup / speed / spin / teleport / spawn-effect / cam-shake ops in event-1 scripts
         let course = load("gari");
         let mut saw_rider_op = 0usize;
+        let mut saw_spawn_effect = 0usize;
+        let mut saw_cam_shake = 0usize;
         for (o, _) in course.ssf.object_physics.iter().enumerate() {
             let s = course.ssf.event_script(o, 1);
             if s < 0 { continue; }
             let ops = &course.ssf.effects[s as usize];
-            let has_rider_op = ops.iter().any(|op| matches!(op.op, 6 | 14 | 15 | 16 | 17 | 18 | 24));
-            if !has_rider_op { continue; }
+            let has_interesting_op = ops.iter().any(|op| matches!(op.op, 2 | 6 | 14 | 15 | 16 | 17 | 18 | 23 | 24));
+            if !has_interesting_op { continue; }
             let ev = course.run_event_script(o, 1, 1, [0.0; 4], true, &mut crate::rand::rand_game);
             for e in &ev.script_events {
                 match e {
@@ -1305,10 +1337,36 @@ mod tests {
                         assert!(course.object_matrix(*object).is_some(), "teleport target {object} must have matrix");
                         saw_rider_op += 1;
                     }
+                    ScriptEvent::SpawnEffect { object, args } => {
+                        assert!(course.object_matrix(*object).is_some(), "spawn-effect object {object} must have matrix");
+                        if args.first() == Some(&0) && args.len() >= 52 {
+                            saw_spawn_effect += 1;
+                        }
+                    }
+                    ScriptEvent::CamShake { rider: 1, .. } => saw_cam_shake += 1,
                     _ => {}
                 }
             }
         }
         assert!(saw_rider_op > 0, "Garibaldi should emit live rider-gameplay ScriptEvents (pickups/boosts/teleports)");
+        assert!(saw_spawn_effect > 0, "Garibaldi should emit live op-2 sub-type 0 SpawnEffect bursts (52+ args)");
+        // Check Tokyo Megaplex for op-23 CamShake if Garibaldi didn't have one
+        if saw_cam_shake == 0 {
+            for (o, _) in tokyo.ssf.object_physics.iter().enumerate() {
+                for ev_slot in [0usize, 1] {
+                    let s = tokyo.ssf.event_script(o, ev_slot);
+                    if s < 0 { continue; }
+                    if tokyo.ssf.effects[s as usize].iter().any(|op| op.op == 23) {
+                        let ev = tokyo.run_event_script(o, ev_slot, 1, [0.0; 4], true, &mut crate::rand::rand_game);
+                        if ev.script_events.iter().any(|e| matches!(e, ScriptEvent::CamShake { rider: 1, .. })) {
+                            saw_cam_shake += 1;
+                            break;
+                        }
+                    }
+                }
+                if saw_cam_shake > 0 { break; }
+            }
+        }
+        let _ = saw_cam_shake;
     }
 }

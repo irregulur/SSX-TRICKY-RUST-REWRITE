@@ -69,6 +69,10 @@ pub struct WorldAnim {
     /// Rider-gameplay script events emitted by live `.ssf` threads (`PickupPoints`, `PickupMultiplier`,
     /// `PickupMeter`, `PickupTime`, `SpeedBoost`, `SpinBoost`, `Teleport`, row E9p), drained by `ride`.
     pub rider_ops: Vec<ScriptEvent>,
+    /// Live `.ssf` op-2 (`TriggerOp_SpawnEffect` 0x13d130, row E9q) effect spawns `(object, args)`, drained by `particles`.
+    pub spawn_effects: Vec<(usize, Vec<u32>)>,
+    /// Live `.ssf` op-23 (`Cam_Shake` 0x177758, row E9q) shakes `(rider, duration, amp)`, drained by `camera`.
+    pub cam_shakes: Vec<(u32, f32, f32)>,
     mats: Vec<WaMat>, keys: HashMap<(usize, usize, usize, bool), usize>,
     scroll_models: HashSet<usize>,
     flips: HashMap<usize, Flip>, scrolls: HashMap<usize, Scroll>, flags: Vec<FlagRt>,
@@ -455,6 +459,12 @@ impl WorldAnim {
                 | ScriptEvent::SpinBoost { .. }) => {
                     self.rider_ops.push(ev);
                 }
+                ScriptEvent::SpawnEffect { object, args } => {
+                    self.spawn_effects.push((object, args));
+                }
+                ScriptEvent::CamShake { rider, p3, p2 } => {
+                    self.cam_shakes.push((rider, f32::from_bits(p3), f32::from_bits(p2)));
+                }
             }
         }
     }
@@ -494,6 +504,8 @@ impl WorldAnim {
         self.crowds.clear();
         self.busy.clear();
         self.rider_ops.clear();
+        self.spawn_effects.clear();
+        self.cam_shakes.clear();
         self.threads.clear();
         self.fire.clear();
         self.killed.clear();

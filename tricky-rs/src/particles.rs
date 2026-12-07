@@ -195,6 +195,15 @@ fn create_node(def: &EmitterDef, m: Mat4) -> Node {
     Node { sys, origin: g2b(m.w_axis.truncate()), one_shot: def.dur >= 0.0 }
 }
 
+/// Spawn a live `cEmitterNode` directly from a raw `.ssf` op-2 sub-type 0 record (`args[1..52]`, row E9q).
+fn create_node_raw(rec: &[u32; 51], mat: &[[f32; 4]; 4]) -> Node {
+    let mut sys = [0u32; SYS_WORDS];
+    emitter::create(&mut sys, mat, rec, &mut rand_fx);
+    let origin = g2b(Vec3::new(mat[3][0], mat[3][1], mat[3][2]));
+    let dur = f32::from_bits(rec[2]);
+    Node { sys, origin, one_shot: dur >= 0.0 }
+}
+
 /// GS ALPHA mode (`drawlist.rs` `GsPkt_SetAlpha` 0x1c03e8): 5/8 = `0x48` additive (`Cs*As + Cd`),
 /// 4 = `0x46` darken/multiply, 3 = `0x44` standard alpha blend.
 fn blend_bucket(blend: u32) -> u8 {
@@ -363,6 +372,7 @@ pub fn particles(
     lib: Res<crate::CharLib>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
+    mut wa: Option<ResMut<crate::worldanim::WorldAnim>>,
     cam: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut holders: Query<&mut Transform, With<ParticleMesh>>,
 ) {
@@ -434,6 +444,29 @@ pub fn particles(
             for (owner, def) in list.clone() {
                 let Some(oi) = level.instances.get(owner) else { continue };
                 ps.nodes.push(create_node(&def, inst_matrix(oi)));
+            }
+        }
+        // Live `.ssf` op-2 sub-type 0 (`TriggerOp_SpawnEffect` 0x13d130 -> `cEmitterNode`, row E9q) on disc courses
+        if let Some(wa) = wa.as_deref_mut() {
+            for (object, args) in std::mem::take(&mut wa.spawn_effects) {
+                if args.first() != Some(&0) || args.len() < 52 {
+                    continue;
+                }
+                let mut rec = [0u32; 51];
+                rec.copy_from_slice(&args[1..52]);
+                let mat = world
+                    .0
+                    .course
+                    .as_ref()
+                    .and_then(|c| c.object_matrix(object))
+                    .or_else(|| level.instances.get(object).map(|i| inst_matrix(i).to_cols_array_2d()));
+                if let Some(mat) = mat {
+                    ps.nodes.push(create_node_raw(&rec, &mat));
+                    ps.fired.push(object);
+                    if ps.fired.len() > 64 {
+                        ps.fired.remove(0);
+                    }
+                }
             }
         }
         for _ in 0..tick.n {

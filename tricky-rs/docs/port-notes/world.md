@@ -3186,3 +3186,18 @@ textures were doubled and lit by our sun (0.58 + 0.6 n · sun): the same everywh
   and remove `PadKind::Boost` entries on `CollisionWorld::pads` (cleared on `DeadObject`, `KillVisual`, and restart).
 - **Verified**: `cellhost::tests::disc_courses_emit_live_boost_nodes_and_rider_gameplay_script_events` (Tokyo Megaplex
   `cBoostNode` + Garibaldi live rider-gameplay ops), `tests/cellhost.rs` (5/5), and `cargo check --bin tricky-rs`.
+
+## Live `.ssf` op 2 (`TriggerOp_SpawnEffect`), op 23 (`Cam_Shake`), and `Pickup_Time` clock bonus (row E9q)
+
+- **Proven**: `CellHost` (`cellhost.rs`) and `Knockables` (`knockables.rs`) previously ignored `ScriptCall::SpawnEffect`
+  (op 2, `TriggerOp_SpawnEffect` `0x13d130`) and `ScriptCall::CamShake` (op 23, `Cam_Shake` `0x177758`, gated by
+  `env.camera(rider)` returning non-zero for human riders where `rider+0x41c != 0`).
+- Wired `ScriptEvent::SpawnEffect { object, args }` (gated by `worldops::spawn_effect`) and `ScriptEvent::CamShake { rider,
+  p3, p2 }` out of both `cellhost.rs` and `knockables.rs`, queued into `WorldAnim::spawn_effects` and `WorldAnim::cam_shakes`
+  (`worldanim.rs`, cleared on restart).
+- Drained `WorldAnim::spawn_effects` in `particles()` (`src/particles.rs`), creating `cEmitterNode` bursts via
+  `emitter::create` (`0x13d890`) on raw 51-word op-2 sub-type 0 records (`args[1..52]`) positioned at
+  `CourseGround::object_matrix(object)` (fallback `inst_matrix`).
+- Drained `WorldAnim::cam_shakes` in `chase_camera()` (`src/main.rs`) for the player handle (`rider.0.slot + 1`),
+  applying a decaying shake offset (STANDIN until `ExactCam::set_shake` is wired into `camera_host.rs` after E11p).
+- Wired `ScriptEvent::PickupTime` (`0x11e8a0`) in `ride()` (`src/main.rs`) to also add `secs` to `race.0.bonus`.

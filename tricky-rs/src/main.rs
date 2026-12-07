@@ -2124,6 +2124,7 @@ fn ride(
                     let secs = f32::from_bits(value);
                     if target.showoff {
                         let _ = target.sc.add_pickup_time(secs);
+                        race.0.bonus += secs;
                         target.last_trick = format!("+{secs:.0}s");
                         target.trick_timer = 2.0;
                     }
@@ -3568,8 +3569,9 @@ fn chase_camera(
     (game, mut career, mut roster, lib): (Res<ui::Game>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>, Res<CharLib>),
     mut cam: Single<(&mut Transform, &mut Projection), (With<FlyCam>, Without<RiderModel>)>,
     keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut flash: Local<f32>, mut label: Query<&mut Text, With<CamLabel>>,
-    mut race: ResMut<RaceRes>, mut fallback_director: Local<bool>, mut started: Local<bool>, opponents: Res<Opponents>,
-    mut scene_files: Local<bool>,
+    mut race: ResMut<RaceRes>, (mut fallback_director, mut started, mut scene_files): (Local<bool>, Local<bool>, Local<bool>),
+    opponents: Res<Opponents>,
+    (mut wa, mut shake_st): (Option<ResMut<worldanim::WorldAnim>>, Local<(f32, f32, f32)>),
 ) {
     if let Some(cml) = race.0.cml.clone() {
         chase.0.set_cml(cml);
@@ -3770,6 +3772,35 @@ fn chase_camera(
     if !chase.0.script_active() {
         let shift = rider.1.at(rider.0.pos) - rider.0.pos;
         (pos, look) = (pos + shift, look + shift);
+    }
+    // Live `.ssf` op 23 (`Cam_Shake` 0x177758 -> `Cam_SetShakeParams` 0x1762c8): drain script shake events for the
+    // player's camera and apply a decaying shake offset while playing.
+    // STANDIN: host-side decaying shake offset until `ExactCam::set_shake` is wired into `camera_host.rs` (after E11p).
+    if let Some(wa) = wa.as_deref_mut() {
+        let player_handle = rider.0.slot as u32 + 1;
+        for (who, dur, amp) in wa.cam_shakes.drain(..) {
+            if who == player_handle && dur > 0.0 && amp.abs() > 0.0 {
+                shake_st.0 = shake_st.0.max(dur);
+                shake_st.1 = shake_st.1.max(amp.abs().min(50.0) * WORLD_SCALE);
+            }
+        }
+    }
+    if game.screen == ui::Screen::Playing && shake_st.0 > 0.0 {
+        let dt = tick.dt();
+        shake_st.0 = (shake_st.0 - dt).max(0.0);
+        shake_st.2 += dt * 42.0;
+        let mag = shake_st.1 * (shake_st.0 * 4.0).clamp(0.0, 1.0);
+        let jitter = Vec3::new(
+            (shake_st.2 * 1.13).sin() * mag,
+            (shake_st.2 * 1.71).cos() * mag * 0.7,
+            (shake_st.2 * 0.89).sin() * mag * 0.5,
+        );
+        pos += jitter;
+        if shake_st.0 == 0.0 {
+            shake_st.1 = 0.0;
+        }
+    } else if game.screen != ui::Screen::Playing {
+        *shake_st = (0.0, 0.0, 0.0);
     }
     let mut use_exact_basis = true;
     let mut roll = chase.0.roll;
