@@ -84,7 +84,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h7 | The bank monitor's other users: the game's menu, HUD and crowd sounds (`SndSys_PlayPending` 0x20c948) take instances of `src/panned.rs`'s `Monitor` too; a restarted one-shot draws its pitch again (`BankInstance_Start` 0x20b158 plays the program anew); the landing sound (X6j) plays all its program's layers and loops a looping one | any | X6h6 | | Gap of X6h6 |
+| X6h7 | The bank monitor's other users: the game's menu, HUD and crowd sounds (`SndSys_PlayPending` 0x20c948) take instances of `src/panned.rs`'s `Monitor` too; a restarted one-shot draws its pitch again (`BankInstance_Start` 0x20b158 plays the program anew); the landing sound (X6j) plays all its program's layers and loops a looping one | any | X6h6 | irregulur/lynx (2026-12-07) | Gap of X6h6 |
 
 ## P5 Later
 
@@ -2348,3 +2348,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: split and claimed X3t (all 8 remaining `ported` `hud` functions + all 3 remaining `ported` `lib-eamem` functions checked bit-for-bit against `SLUS_203.26`).
 - 2026-12-06 irregulur/neon: X3t done (9b503e47: all 8 remaining `hud` functions + all 3 remaining `lib-eamem` functions checked bit-for-bit in `tests/hud_eamem_x3t_tail.rs`, bringing `hud` 82/82 and `lib-eamem` 37+48 to 100% checked/host; total `ported` 368 -> 357, `checked` 5,862 -> 5,873).
 - 2026-12-06 irregulur/lynx: X6h6 done (0071872); added X6h7.
+- 2026-12-07 irregulur/lynx: claimed X6h7.
