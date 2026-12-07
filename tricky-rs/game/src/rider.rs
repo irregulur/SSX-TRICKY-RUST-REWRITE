@@ -1774,7 +1774,7 @@ impl Rider {
             2 => {
                 let lvl = if self.speed_timer > 0.0 { 1.0 } else { self.boost_lvl };
                 self.boosting = 0.0 < lvl;
-                if let Some(off) = self.ground_tick(world, dt, lvl) {
+                if let Some(off) = self.ground_tick(world, rails, dt, lvl) {
                     // off the snow (`Boarder_TakeOff` 0x128470 ran inside the tick, with `Jump_ApplyImpulse`):
                     // `AirMotion_Enter`, the chain `Jump_ApplyImpulse` starts (`Score_StartTrickChain` 0x1289d8), then
                     // out of the jump state 0xa `Takeoff_SetSpinRates` (state 0x10), out of any other `NATURAL_AIR` 0xd

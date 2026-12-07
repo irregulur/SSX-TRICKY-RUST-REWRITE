@@ -2629,3 +2629,11 @@ Test: `take_off_jumps_only_out_of_the_jump_state` (`rider/ground_tick.rs`): the 
 - Updated `props::shove_push` (`props.rs`) to use `from.board_frame()` (`rider+0x4aa0..+0x4ac0`), `pivot_frame_pos()` (`rider+0x4ad0`), `ground_tick::to_game` / `port_dir`, and `AnimHost::shove_heading()` (fallback `∓π/2` matching `hit::shove`'s `-atan2(d_right, d_fwd)`).
 - Wired `Boarder_RiderCollisions` `0x123fc8`'s active shove hit window (`a.clip_type(1) == 0x15 && a.test_flag(1, 1) && !a.test_flag(2, 1)`, 3-tick per-opponent cooldown) in `ride()`'s 60 Hz tick loop (`src/main.rs`), calling `props::shove_push`, `take_hit`, `Rider::knocked_someone()` (`Boarder_ScoreKnockdown` `0x11e9a0`), grudge, and speech; kept the fallback (including right-stick flicks) when `AnimHost` is absent.
 - Verified by `props::draw_tests::shove_push_hits_rider_in_right_and_left_shove_cones`, `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`.
+
+
+## G1d: disc-course rail capture in `GroundMotion_Update` & `AirMotion_Update` (irregulur/neon, 2026-12-06)
+
+- **Proven**: `GroundEnv::rail_try_capture` (`rider/ground_tick.rs`) was an empty stub (`{}`), so riding onto a rail on the ground always phased through it. In `AirGlue::rail_try_capture` (`rider/air_tick.rs`), `rails.nearest(self.pos, 0.9)` could drop valid `Rail_TryCapture` (`0x125cb8`) hits when `self.pos` was > 0.9 m from the rail while `board_pos` caught it, and `clip_type`/`clip_flag4` ignored `AnimHost` when loaded.
+- Wired `GroundEnv::rail_try_capture` (`ground_tick.rs`) to call `Rider::try_rail_capture(&course, self.rails)` and return early from `Rider::ground_tick` when a rail is caught (`self.rail.is_some()`), clearing `self.gm` so ground state does not overwrite the rail capture.
+- Updated `Capture` (`ground_tick.rs`) to carry `point: V4` (`RailHit::point`) and `Rider::try_rail_capture` (`air_tick.rs`) to look up the matching rail at `to_port(cap.point, 0.01)` (within 1.5 m), pass `AnimHost`'s real `clip_type(0)` and `test_flag(4, 0)` when loaded, guard `rail_cooldown <= 0.0`, and clear `self.grounded = false`.
+- Verified by `rider::ground_tick::tests::disc_rail_capture_catches_in_air_and_on_ground` (with `TRICKY_DISC` on Garibaldi), `cargo check --bin tricky-rs`, `function_index.py names`, and `check_no_game_files.py`.

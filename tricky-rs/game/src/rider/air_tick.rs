@@ -363,7 +363,7 @@ impl AirEnv for AirGlue<'_> {
 
     fn rail_try_capture(&mut self, r: &mut AirRider) {
         self.sync_in(r);
-        self.s.air_rail_capture(self.course, self.rails);
+        self.s.try_rail_capture(self.course, self.rails);
         self.sync_out(r);
     }
 
@@ -443,27 +443,39 @@ impl Rider {
         }
     }
 
-    /// `Rail_TryCapture` 0x125cb8 (`ground_tick::rail_try_capture`, called at 0x1089f0) on the course's rails; a
-    /// capture puts the rider on the port's nearest rail (STANDIN: the port's rails for the grid's, row G20c2c).
-    pub(super) fn air_rail_capture(&mut self, course: &CourseGround, rails: &Rails) {
-        if self.grounded || self.crashed > 0.0 {
+    /// `Rail_TryCapture` 0x125cb8 (`ground_tick::rail_try_capture`, called from both `AirMotion_Update` 0x108378 at
+    /// 0x1089f0 and `GroundMotion_Update` 0x10a0d8, row G1d) on the course's rails; a capture puts the rider on the
+    /// matching rail at `cap.point`.
+    pub(super) fn try_rail_capture(&mut self, course: &CourseGround, rails: &Rails) {
+        if self.crashed > 0.0 || self.rail.is_some() || self.rail_cooldown > 0.0 {
             return;
         }
         let f = self.board_bone_frame();
         let ci = ground_tick::CaptureIn { vel: ground_tick::to_game(self.vel, 100.0, 0.0), board_pos: f[3], frame: [f[0], f[1], f[2]], blend: self.rail_blend };
         let gated = self.capture_gated();
+        let anim = self.anim.clone();
         let cap = {
             let rw = course.rails.lock().unwrap_or_else(|e| e.into_inner());
-            ground_tick::rail_try_capture(&rw, &ci, &mut || if gated { 0xe } else { 0 }, &mut || false)
+            let mut clip_type = || match &anim {
+                Some(a) => a.clip_type(0),
+                None => if gated { 0xe } else { 0 },
+            };
+            let mut clip_flag4 = || match &anim {
+                Some(a) => a.test_flag(4, 0),
+                None => false,
+            };
+            ground_tick::rail_try_capture(&rw, &ci, &mut clip_type, &mut clip_flag4)
         };
         let Some(cap) = cap else { return };
-        let Some((ri, d, _)) = rails.nearest(self.pos, super::RAIL_REACH) else { return };
+        let hit_pos = ground_tick::to_port(cap.point, 0.01);
+        let Some((ri, d, _)) = rails.nearest(hit_pos, 1.5).or_else(|| rails.nearest(self.pos, super::RAIL_REACH)) else { return };
         let (rp, tan) = rails.0[ri].at(d);
         self.vel = ground_tick::port_dir(cap.vel) * 0.01;
         let along = self.vel.dot(tan);
         let travel = tan * if along < 0.0 { -1.0 } else { 1.0 };
         let tw = wrap(f32::atan2(-travel.x, -travel.z) - self.facing());
         self.pos = rp;
+        self.grounded = false;
         self.rail = Some((ri, d, along));
         self.set_motion(3);
         self.rail_grid = true;

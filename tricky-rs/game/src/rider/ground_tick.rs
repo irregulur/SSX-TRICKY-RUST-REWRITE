@@ -669,14 +669,21 @@ impl Rider {
     /// One tick on the snow: `GroundMotion_Update` 0x10a0d8 (`crate::ground_motion::update`). `boost_level` is
     /// rider+0x130. Returns the take-off when the rider left the snow (`Boarder_TakeOff` ran). The port's position,
     /// velocity, yaw, normal, height, surface, switch and steer are written back.
-    pub fn ground_tick(&mut self, world: &CollisionWorld, dt: f32, boost_level: f32) -> Option<TakeOff> {
+    pub fn ground_tick(&mut self, world: &CollisionWorld, rails: &crate::rails::Rails, dt: f32, boost_level: f32) -> Option<TakeOff> {
         let mut g = self.ground_input(dt, boost_level);
         let state_in = g.state;
         let st = &self.stats;
         let jump_stat = st.bytes[stats::JUMP];
-        let mut env = GroundEnv { r: self, world, left: None, jump_stat };
+        let mut env = GroundEnv { r: self, world, rails, left: None, jump_stat };
         gm::update(&mut g, &SURFACE_TABLE, &mut env);
         let left = env.left;
+
+        // If `Rail_TryCapture` 0x125cb8 put the rider onto a rail during this ground tick, keep the rail state
+        // instead of overwriting `pos`/`vel` with the pre-capture ground state.
+        if self.rail.is_some() {
+            self.gm = None;
+            return None;
+        }
 
         // back to the port
         self.pos = to_port(g.p.pos, 0.01);
@@ -1257,6 +1264,7 @@ pub struct TakeOff {
 struct GroundEnv<'a> {
     r: &'a mut Rider,
     world: &'a CollisionWorld,
+    rails: &'a crate::rails::Rails,
     /// `Boarder_TakeOff` ran
     left: Option<TakeOff>,
     /// the jump stat byte (stats+0x17)
@@ -1411,8 +1419,16 @@ impl gm::Env for GroundEnv<'_> {
 
     fn add_meter(&mut self, _g: &mut gm::Rider, _amount: f32) {}
 
-    /// STANDIN: nothing while riding, for `Rail_TryCapture` 0x125cb8 (row G1b); the port captures a rail from the air.
-    fn rail_try_capture(&mut self, _g: &mut gm::Rider) {}
+    /// `Rail_TryCapture` 0x125cb8 while riding (`GroundMotion_Update` 0x10a0d8, row G1d).
+    fn rail_try_capture(&mut self, g: &mut gm::Rider) {
+        let Some(course) = self.world.course.clone() else { return };
+        self.give(g);
+        self.r.try_rail_capture(&course, self.rails);
+        if self.r.rail.is_some() {
+            g.p.pos = to_game(self.r.pos, 100.0, 1.0);
+            g.vel = to_game(self.r.vel, 100.0, 0.0);
+        }
+    }
 
     /// `Boarder_InstanceCollisions` 0x125088 on the course (row E8c3): the touch objects (`walls::instance_collisions`),
     /// then the rider's rollers (`roller::rider_kick`).
@@ -1646,6 +1662,8 @@ pub struct Capture {
     pub vel: V4,
     pub kind: u32,
     pub word: u32,
+    /// Closest point on the rail in game cm (`RailHit::point`, for locating the matching spline in `Rails`).
+    pub point: V4,
 }
 
 /// `Rail_TryCapture` 0x125cb8: the rail's closest point to the board ([`RailWorld::closest_point`]); the board must
@@ -1696,7 +1714,7 @@ pub fn rail_try_capture(world: &RailWorld, i: &CaptureIn, clip_type: &mut dyn Fn
     } else {
         1
     };
-    Some(Capture { vel, kind, word: hit.word })
+    Some(Capture { vel, kind, word: hit.word, point: hit.point })
 }
 
 /// `Boarder_AccumulateImpact` 0x125c48: +0x2e4 += 1 − max(n · +0x2f0, 0), +0x2f0 = n.
@@ -1754,14 +1772,15 @@ mod tests {
     #[test]
     fn take_off_jumps_only_out_of_the_jump_state() {
         let world = CollisionWorld::default();
+        let rails = Rails::default();
         let mut plain = at_the_edge(CRUISE, 0.8, 0.3);
-        let off = plain.ground_tick(&world, 1.0 / 60.0, 0.0).expect("off the snow");
+        let off = plain.ground_tick(&world, &rails, 1.0 / 60.0, 0.0).expect("off the snow");
         assert_eq!(off, TakeOff { jump: false, steep: false });
         assert_eq!(plain.jump_c, 0.3, "+0x1c8 := +0x208");
         let g = plain.gm.as_ref().unwrap().g;
 
         let mut jumping = at_the_edge(JUMP, 0.8, 0.3);
-        let off = jumping.ground_tick(&world, 1.0 / 60.0, 0.0).expect("off the snow");
+        let off = jumping.ground_tick(&world, &rails, 1.0 / 60.0, 0.0).expect("off the snow");
         assert_eq!(off, TakeOff { jump: true, steep: false });
         assert_eq!(jumping.jump_c, 0.8, "the jump state keeps +0x1c8");
         let js = JumpState {
@@ -1791,5 +1810,65 @@ mod tests {
         let up = r.vel.y;
         r.step(&world, &rails, Input::default(), 1.0 / 60.0);
         assert!(r.ctl == NATURAL_AIR && r.vel.y <= up, "no jump in the air: ctl {:#x}, {} -> {}", r.ctl, up, r.vel.y);
+    }
+
+    #[test]
+    fn disc_rail_capture_catches_in_air_and_on_ground() {
+        let Ok(disc) = std::env::var("TRICKY_DISC") else { return };
+        let mut files = tricky_data::big::Files::new(tricky_data::disc::Disc::open(&disc).unwrap());
+        files.mount("data/models/gari.big").unwrap();
+        let pbd_bytes = files.load("|data/models/gari.pbd").unwrap().unwrap();
+        let ltg_bytes = files.load("|data/models/gari.ltg").unwrap().unwrap();
+        let ssf_bytes = files.load("|data/models/gari.ssf").unwrap().unwrap();
+        let course = std::sync::Arc::new(crate::course_ground::CourseGround::new(&pbd_bytes, &ltg_bytes, &ssf_bytes).unwrap());
+        let pbd = tricky_data::pbd::Pbd::parse(&pbd_bytes).unwrap();
+        let cubic = |p: &[[f32; 3]], t: f32| -> glam::Vec3 {
+            let u = 1.0 - t;
+            glam::Vec3::from(p[0]) * (u * u * u) + glam::Vec3::from(p[1]) * (3.0 * u * u * t) + glam::Vec3::from(p[2]) * (3.0 * u * t * t) + glam::Vec3::from(p[3]) * (t * t * t)
+        };
+        let g2b = |v: glam::Vec3| glam::Vec3::new(v.x, v.z, -v.y) * 0.01;
+        let rails = Rails(
+            pbd.splines
+                .iter()
+                .enumerate()
+                .filter_map(|(si, w)| {
+                    let s = tricky_data::pbd::SplineRec(*w);
+                    let mut pts = Vec::new();
+                    for n in 0..s.segments() as usize {
+                        let bez = tricky_data::pbd::SegmentRec(pbd.segments[s.first() as usize + n]).bezier();
+                        for i in 0..=8 {
+                            let p = g2b(cubic(&bez, i as f32 / 8.0));
+                            if pts.last().is_none_or(|l: &glam::Vec3| l.distance(p) > 0.01) {
+                                pts.push(p);
+                            }
+                        }
+                    }
+                    crate::rails::Rail::new(pts).map(|mut r| { r.spline = si; r })
+                })
+                .collect(),
+            Default::default(),
+        );
+        // Pick a real rail on Garibaldi, travelling downhill along it
+        let rail = &rails.0[0];
+        let (rp, raw_tan) = rail.at(rail.len() * 0.5);
+        let tan = if raw_tan.y > 0.0 { -raw_tan } else { raw_tan };
+        let yaw = f32::atan2(-tan.x, -tan.z);
+
+        // 1. Airborne rider falling across the rail catches cleanly (inside Rail_TryCapture's [-75..+15 cm] window)
+        let mut r_air = Rider::new(rp + glam::Vec3::Y * 0.05, yaw);
+        r_air.grounded = false;
+        r_air.motion = 1;
+        r_air.vel = tan * 12.0 - glam::Vec3::Y * 3.0;
+        r_air.try_rail_capture(&course, &rails);
+        assert!(r_air.rail.is_some() && r_air.motion == 3 && !r_air.grounded, "airborne rider should catch disc rail");
+
+        // 2. Grounded rider riding across the rail catches cleanly through `GroundEnv::rail_try_capture`
+        //    (was a no-op stub before G1d)
+        let mut r_gnd = Rider::new(rp + glam::Vec3::Y * 0.05, yaw);
+        r_gnd.grounded = true;
+        r_gnd.motion = 2;
+        r_gnd.vel = tan * 12.0;
+        r_gnd.try_rail_capture(&course, &rails);
+        assert!(r_gnd.rail.is_some() && r_gnd.motion == 3 && !r_gnd.grounded, "grounded rider should catch disc rail");
     }
 }
