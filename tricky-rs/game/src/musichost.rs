@@ -300,6 +300,86 @@ impl EventEnv for HostEnv<'_> {
 }
 
 /// The music system and what it runs on
+/// Where the big-air duck finds the listened rider (`Audio_GetListenerRider` 0x20ed20): its +0x424 and its flight
+/// prediction's +0x44..+0x50 (+0x57f4..+0x5800) only
+const DUCK_RIDER: u32 = 0x0130_0000;
+
+/// What `Audio_BigAirMusicDuck` 0x21b828 reads of the listened rider: +0x424 its motion (1 in the air) and its flight
+/// prediction (`cAirPredict` +0x57b0, `air::Predict`): +0x57f4 the landing time predicted at the take-off, +0x57fc
+/// the time flown since, +0x5800 the time left to the top of the arc
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct DuckRider {
+    pub motion: u32,
+    pub t_land: f32,
+    pub x4c: f32,
+    pub x50: f32,
+}
+
+/// What the duck did to the big-air wind (zbxsfx sound 0x20): started it (`Audio_PlayBigAirWind` 0x20f630, when not
+/// already on, +0x38a4) or stopped it (`Audio_CancelMusicDuck` 0x20f8c0)
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wind {
+    #[default]
+    Same,
+    Start,
+    Stop,
+}
+
+/// The duck's calls, answered on the host's memory
+struct DuckEnv {
+    replay: bool,
+    song_volume: Option<u8>,
+    wind: Wind,
+}
+
+/// `pf::Mem` as the sound code's memory
+struct SndOn<'a>(&'a mut Mem);
+
+impl crate::libsnd_dsp::SndMem for SndOn<'_> {
+    fn r8(&self, addr: u32) -> u8 {
+        self.0.r8(addr)
+    }
+    fn w8(&mut self, addr: u32, val: u8) {
+        self.0.w8(addr, val)
+    }
+}
+
+impl crate::audio_sfx_check::AudioSfxEnv for DuckEnv {
+    fn call(&mut self, mem: &mut dyn crate::libsnd_dsp::SndMem, target: u32, a: &[u32]) -> u32 {
+        match target {
+            // `Audio_GetListenerRider` 0x20ed20
+            0x0020_ed20 => DUCK_RIDER,
+            // `SndMgr_GetSlot` 0x211f38: channel a1's float
+            0x0021_1f38 => SYS + 0x3848 + 0xc * a[1] + 8,
+            // `Replay_IsPlaying` 0x21bfd0
+            0x0021_bfd0 => self.replay as u32,
+            // `Audio_SetSongVolume` 0x225428 (set on the song after the duck returns: nothing it reads)
+            0x0022_5428 => {
+                self.song_volume = Some(a[1] as u8);
+                0
+            }
+            // `Audio_CancelMusicDuck` 0x20f8c0: the wind stopped by its callback (the virtual +0x3c), +0x38a4 and
+            // +0x38a0 cleared
+            0x0020_f8c0 => {
+                self.wind = Wind::Stop;
+                mem.w32(SYS + 0x38a4, 0);
+                mem.w32(SYS + 0x38a0, 0);
+                0
+            }
+            // `Audio_PlayBigAirWind` 0x20f630: unless on (+0x38a4), sound (0, 0x20) queued with its volume slot at
+            // +0x38a0 and played (`SndSys_PlayPending`, by the app), +0x38a4 set
+            0x0020_f630 => {
+                if mem.r32(SYS + 0x38a4) == 0 {
+                    self.wind = Wind::Start;
+                    mem.w32(SYS + 0x38a4, 1);
+                }
+                0
+            }
+            other => panic!("big-air duck: unexpected call {other:#x}"),
+        }
+    }
+}
+
 pub struct MusicHost {
     pub mem: Mem,
     /// each song's PATHDATA (MUSIC.INF), by its index
@@ -322,6 +402,10 @@ impl MusicHost {
         let mut mem = Mem::default();
         mem.regions.push((GLOBALS_AT, vec![0; 0xb00]));
         mem.regions.push((0x343050, vec![0; 0x700]));
+        // the course number (0x32de88) and the rider the big-air duck reads
+        mem.regions.push((crate::audio_sfx_check::GLOBAL_COURSE_ID & !0xf, vec![0; 0x10]));
+        mem.regions.push((DUCK_RIDER + 0x420, vec![0; 8]));
+        mem.regions.push((DUCK_RIDER + 0x57f0, vec![0; 0x20]));
         mem.regions.push((CONSTANTS, vec![0; 0x200]));
         // `gAudio` and the echo's event
         mem.regions.push((0x342c40, vec![0; 0x10]));
@@ -499,6 +583,30 @@ impl MusicHost {
     /// +0x3848 + 0xc·ch, its float at +8): the music's (1) is the slot `Song_UpdateVolume` scales the song by
     pub fn set_channel_slot(&mut self, ch: u32, v: f32) {
         self.mem.w32(SYS + 0x3848 + 0xc * ch + 8, v.to_bits());
+    }
+
+    /// `Audio_BigAirMusicDuck` 0x21b828, once a frame (`Audio_InGameUpdate` 0x20ee58 at 0x20ef14), for the listened
+    /// rider on course `course`: the song's volume (`Audio_SetSongVolume`, applied by the next [`MusicHost::frame`]),
+    /// the air loop's sounds' slot (+0x389c) and the wind's (+0x38a0, [`MusicHost::wind_volume`]); and whether the
+    /// wind started or stopped. `replay`: `Replay_IsPlaying`
+    pub fn big_air_duck(&mut self, rider: &DuckRider, course: u32, replay: bool) -> Wind {
+        let m = &mut self.mem;
+        m.w32(DUCK_RIDER + 0x424, rider.motion);
+        m.w32(DUCK_RIDER + 0x57f4, rider.t_land.to_bits());
+        m.w32(DUCK_RIDER + 0x57fc, rider.x4c.to_bits());
+        m.w32(DUCK_RIDER + 0x5800, rider.x50.to_bits());
+        m.w32(crate::audio_sfx_check::GLOBAL_COURSE_ID, course);
+        let mut env = DuckEnv { replay, song_volume: None, wind: Wind::Same };
+        crate::audio_sfx_check::audio_big_air_music_duck(&mut SndOn(m), &mut env, SYS);
+        if let Some(v) = env.song_volume {
+            sys::set_song_volume(m, SYS, v);
+        }
+        env.wind
+    }
+
+    /// The wind's volume slot (+0x38a0): what its instance's volume is scaled by
+    pub fn wind_volume(&self) -> f32 {
+        f32::from_bits(self.mem.r32(SYS + 0x38a4 - 4))
     }
 
     /// `MusicSys_StopSong`

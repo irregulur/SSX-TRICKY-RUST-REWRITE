@@ -346,7 +346,20 @@ impl Pitch {
 /// A placed one-shot's bank instance (+8 playing, +0x54 stopping, +0x5c the last distance), its voice and the volume
 /// last sent to it (the voice's +0xa8, −1 none yet).
 #[derive(Component)]
-pub struct Placed { spec: PlacedSpec, speed: f32, slot: usize, playing: bool, stopping: bool, last: Option<f32>, pan: Pan, voice: Option<Entity>, sent: i32 }
+pub struct Placed { spec: PlacedSpec, speed: f32, slot: usize, playing: bool, stopping: bool, last: Option<f32>, pan: Pan, voice: Option<Entity>, sent: i32, stop: Option<i32> }
+
+impl Placed {
+    /// The place it follows (+0x68 points at it) and its volume (+0x64), as its owner moves them
+    pub fn follow(&mut self, at: At, vol0: u32) {
+        self.spec.at = at;
+        self.spec.vol0 = vol0;
+    }
+    /// `SndSys_StopBankSound` 0x20c2a0 with a fade of `ticks` driver ticks (`BankInstance_Stop` 0x20ba00: +0x98 and
+    /// +0x58 set, the voice faded to −1, `(int)(fade · 100)`), done by the next update
+    pub fn stop(&mut self, ticks: i32) {
+        self.stop = Some(ticks);
+    }
+}
 
 /// A placed sound's voice (what plays), and its fade once stopped.
 #[derive(Component)]
@@ -359,8 +372,12 @@ struct Fade { acc: f32, raw: i32, step: i32, gain: f32 }
 impl Fade {
     /// From the volume `v` (0..127) toward −1 over 25 ticks (`SndHandle_Fade`'s step: (target − now) / ticks).
     fn from(v: i32, gain: f32) -> Fade {
+        Fade::over(v, gain, 25)
+    }
+    /// The same over `ticks`
+    fn over(v: i32, gain: f32, ticks: i32) -> Fade {
         let cur = v.max(0) << 16;
-        Fade { acc: 0.0, raw: cur, step: ((-1i32) << 16).wrapping_sub(cur) / 25, gain }
+        Fade { acc: 0.0, raw: cur, step: ((-1i32) << 16).wrapping_sub(cur) / ticks.max(1), gain }
     }
     /// One driver tick (`SND_Tick` 0x2d0698): the step added, held at the target; whether the voice is stopped
     /// (its volume below 0).
@@ -394,7 +411,7 @@ pub fn spawn(commands: &mut Commands, monitor: &mut Monitor, panned: &mut Assets
     let (src, pan) = play_layers(&spec.layers, panned);
     let speed = spec.pitch.draw();
     let voice = spawn_voice(commands, src, speed, spec.looped);
-    commands.entity(inst).insert(Placed { spec, speed, slot, playing: true, stopping: false, last: None, pan, voice: Some(voice), sent: -1 });
+    commands.entity(inst).insert(Placed { spec, speed, slot, playing: true, stopping: false, last: None, pan, voice: Some(voice), sent: -1, stop: None });
     Some((inst, voice))
 }
 
@@ -447,6 +464,26 @@ pub fn update_placed(
         };
         let (d, angle) = locate(view, pan_on, cam.translation(), pos);
         let before = pl.voice;
+        // `SndSys_StopBankSound`: with no fade the instance reset at once (`BankInstance_Reset` 0x20a9d8: its voice
+        // stopped, the instance free); else faded and freed once done
+        if let Some(ticks) = pl.stop.take() {
+            if ticks <= 0 {
+                if let Some(v) = pl.voice.take() { commands.entity(v).try_despawn(); }
+                pl.playing = false;
+                pl.spec.cull = -1.0;
+                monitor.set_done(pl.slot, e, true);
+                continue;
+            }
+            if pl.playing && !pl.stopping {
+                pl.stopping = true;
+                if let Some(Ok((mut v, _))) = pl.voice.map(|v| voices.get_mut(v)) {
+                    v.fade = Some(Fade::over(pl.sent, pl.spec.gain, ticks));
+                }
+            }
+            pl.playing = false;
+            // never started again (no cull distance it could come back within)
+            pl.spec.cull = -1.0;
+        }
         let cull = pl.spec.cull;
         // `BankInstance_CullByDistance`
         let plays = if cull == 0.0 {

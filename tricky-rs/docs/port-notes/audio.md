@@ -153,7 +153,7 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   (`CrowdHost::voice_alive`: `SndMidi_Validate`, or for a bank sound the app does not play, until it is stopped).
   `boardsound.rs`: every one-shot (`play`), the boost and the wind take shots; the wind now starts when the duck
   starts and stops when it ends (it was a loop always on at volume 0). STANDIN left: the duck's start, end and level
-  are still ours (`audio_big_air_music_duck` is ported in `audio_sfx_check` but not run). An SPU voice plays its
+  were still ours then (row X6h9 runs the game's). An SPU voice plays its
   sample from the start and then loops between the sample's loop points by itself, each layer's voice apart:
   `panned::Layer::loop_at` (frames of the part, moved to the first layer's rate by `worldsound::premix_layers`)
   and the decoder now plays decoded PCM, turning back at the loop's end, so a program of several layers loops each
@@ -161,6 +161,33 @@ Part of the port notes (index: [README.md](README.md)); units and wording as des
   `TRICKY_ORBIT=30,135,0` (a camera swinging 30 m out) two placed sounds were culled and `started again` at 30.9 m
   and 22.3 m; 60 s autoplays hold Garibaldi 9–15, Elysium 9–22 (the crowd's PlaySound/StopVoice included),
   Merqury 9–15, Megaplex 8–20, Aloha 10–18 instances, never full.
+- **The game's big-air duck, the crowd boxes' bank sounds (row X6h9).** Proven: `Audio_BigAirMusicDuck` 0x21b828 is
+  called once a frame from `Audio_InGameUpdate` 0x20ee58 (0x20ef14, its only caller). It reads the listened rider's
+  +0x424 (1: in the air) and its flight prediction (`cAirPredict` +0x57b0, `air::Predict`): +0x57f4 the landing
+  time predicted at the take-off, +0x57fc the time flown (`AirPredict_Tick` 0x123ec8 adds 1/60), +0x5800 the time
+  left to the top; the course number 0x32de88 (7, Untracked: floor 0x32, else 0x10); `Replay_IsPlaying` 0x21bfd0;
+  channels 1, 4 and 6 (`SndMgr_GetSlot` 0x211f38). It sets the song's volume (`Audio_SetSongVolume` 0x225428,
+  song +0x10, which `Song_UpdateVolume` sends to the stream), the air loops' slot +0x389c and the wind's +0x38a0,
+  starts the wind when the duck starts and cancels it (`Audio_CancelMusicDuck` 0x20f8c0: the wind stopped, +0x38a4
+  and +0x38a0 cleared) when it ends. Port: `MusicHost::big_air_duck` runs `audio_sfx_check::audio_big_air_music_duck`
+  on the host's memory (the rider's four words at a place of their own, `DuckRider`) and answers its calls, returning
+  `Wind::Start`/`Stop`; `pathmusic.rs` runs it each frame of a race on the game's music system, before the frame
+  that sends the song's volume (the app's own duck is now only the STANDIN without the disc), and `PathMusic::wind`
+  gives `boardsound.rs` the wind's state and its slot (the wind's volume: the slot × the sound's level, no
+  smoothing). Test: `tests/musichost.rs` `the_big_air_duck_starts_and_stops_the_wind`. The crowd boxes' bank sounds
+  (`CrowdBox_StartSound` 0x21fc98 → `SndSys_PlayPending`, `Crowd.bnk` programs 0..2): their queue entry has +0x28
+  the box's sound's place (box entry +0x10, which `CrowdBox_Update` 0x21efb0 moves to the volume-weighted average of
+  its emitters each frame), +0x78 1, +0x7c 0, +0x40 the box's +0x17c (0: `WorldEmitter_Update` pushes its entry with
+  0x2210e8's defaults), no cull or far distance; `CrowdBox_Update` re-levels a playing one through `BankMonitor_Find`
+  (+0x64). Port: `CrowdHost` keeps a monitor record per bank voice (+0 engine, +4 voice, +0x64, +0x68 the place;
+  `CrowdHost::bank_voice`), and `PlaySound` now carries the record's bend, note, velocity and pitch;
+  `racespeech.rs` plays each as a placed sound (`panned::spawn`, `At::Place`, volume +0x64, fall-off over the
+  default 30 m, no channel slot), follows its place and volume each frame (`Placed::follow`) and stops it on
+  `StopVoice` with the box's fade (`Placed::stop`: `BankInstance_Stop` 0x20ba00, `(int)(fade · 100)` ticks; none
+  restarts it). Inferred: the average's 0 / 0 when every emitter is at volume 0 gives the PS2 the largest float,
+  not a NaN; the app takes such a place as far away. Seen: Elysium and Garibaldi start three bed sounds each at the
+  start and stop or re-request them as the rider moves; the wind starts on take-offs predicted over 1.5 s and
+  stops on landing.
 - Course music BIGs (DATA/AUDIO/GARI.BIG etc., per INTROMUS.INF): EA-XA stereo 22050 Hz segments A1-A4, B1-B4, C1-C8, end; start A1, A[2-4], B twice, then random C segments; `end` at the finish.
 
 ## Music (Audio_RaceInit 0x2116d8, Audio_InGameUpdate 0x20ee58, Audio_OnRaceGo 0x215288)

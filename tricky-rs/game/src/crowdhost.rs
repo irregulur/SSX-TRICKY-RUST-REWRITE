@@ -67,6 +67,11 @@ const MAX_BOXES: usize = 4;
 const STR_SCRATCH: u32 = TABLES + 0x1000;
 const MON_SCRATCH: u32 = TABLES + 0x2000;
 const EMITTERS: u32 = TABLES + 0x2200;
+/// The bank monitor's instances of the boxes' bank sounds (engine 1), one per voice: +0 the engine, +4 the voice, +0x64
+/// the volume the box gives it, +0x68 the place it follows (`BankMonitor_AddInstance` 0x20bd68's fields)
+const BANK_RECS: u32 = TABLES + 0x2800;
+const BANK_REC_SIZE: u32 = 0x70;
+const BANK_RECS_N: u32 = 24;
 const MAX_EMITTERS: usize = 64;
 
 /// High-level crowd box events (`CrowdBox_*` -> `MidiSys_*` / `SndSys_*`), kept for diagnostics and tests.
@@ -74,8 +79,9 @@ const MAX_EMITTERS: usize = 64;
 pub enum CrowdAction {
     /// `MidiSys_PushEvent` 0x222160 + `MidiSys_PlayPending` 0x222358: play cheer MIDI file `file` on `bank_kind`.
     PlayCheer { bank_kind: u32, file: String, volume: u32, voice: i32 },
-    /// `SndSys_PlayPending` 0x20c948: start a crowd bed sound (`id` in `bank_kind`).
-    PlaySound { bank_kind: u32, id: u32, volume: u32, voice: u32 },
+    /// `SndSys_PlayPending` 0x20c948: start a crowd bed sound (`id` in `bank_kind`), with its record's bend (+1),
+    /// note (+3), velocity (+4) and pitch scale (+0xc) as `SND_PlayBankSound` 0x2d1718 reads them.
+    PlaySound { bank_kind: u32, id: u32, volume: u32, voice: u32, bend: u8, note: u8, velocity: u8, pitch: u16 },
     /// `SndSys_StopBankSound` 0x20c2a0: stop `voice` on `engine` (1 bank sound, 2 MIDI) with `fade`.
     StopVoice { voice: i32, engine: u32, fade: f32 },
     /// `BankInstance_SetPitch` 0x20ad38: update playing cheer pitch scale (`0x1000` = 1.0).
@@ -159,6 +165,8 @@ struct CrowdState {
     next_synth_file: u32,
     /// Active engine-1 (bank bed sound) voice handles.
     active_bank: HashSet<u32>,
+    /// the boxes' bank sounds' monitor instances (`BANK_RECS`) by voice
+    bank_recs: HashMap<u32, u32>,
     next_bank_voice: u32,
     /// Active `lib-snd` voice handles allocated by `SndMidi_NoteOn` -> `SND_PlayBankSound`.
     live_midi_voices: HashSet<i32>,
@@ -358,6 +366,7 @@ impl<F: FnMut(u32) -> u32, L: FnMut(&str) -> Option<Vec<u8>>> LoadEnv for HostEn
                 let (voice, engine, fade) = (args[1] as i32, args[2], f32::from_bits(args[3]));
                 if engine == 1 {
                     self.st.active_bank.remove(&(voice as u32));
+                    self.st.bank_recs.remove(&(voice as u32));
                 } else if engine == 2 {
                     let slot = midi_validate_lib(m, voice);
                     if slot >= 0 {
@@ -375,6 +384,11 @@ impl<F: FnMut(u32) -> u32, L: FnMut(&str) -> Option<Vec<u8>>> LoadEnv for HostEn
             // `BankMonitor_Find` 0x20c200(audio, voice, engine)
             MONITOR_FIND => {
                 let (voice, engine) = (args[1] as i32, args[2]);
+                if engine == 1 && self.st.active_bank.contains(&(voice as u32)) {
+                    if let Some(&rec) = self.st.bank_recs.get(&(voice as u32)) {
+                        return rec;
+                    }
+                }
                 let found = if engine == 1 {
                     self.st.active_bank.contains(&(voice as u32))
                 } else if engine == 2 {
@@ -464,11 +478,24 @@ impl<F: FnMut(u32) -> u32, L: FnMut(&str) -> Option<Vec<u8>>> LoadEnv for HostEn
                 let bank_kind = m.r32(m.r32(a + 0xa40).wrapping_add(i.wrapping_mul(4)));
                 let id = m.r32(m.r32(a + 0xa44).wrapping_add(i.wrapping_mul(4)));
                 let volume = m.r32(m.r32(a + 0x3c).wrapping_add(i.wrapping_mul(4)));
+                let place = m.r32(a + 0x28 + i.wrapping_mul(4));
+                let rec = m.r32(a + 0x24).wrapping_add(i.wrapping_mul(0x18));
+                let (bend, note, velocity, pitch) = (m.r8(rec + 1), m.r8(rec + 3), m.r8(rec + 4), m.r16(rec + 0xc));
                 m.w32(a + 0x20, i.wrapping_sub(1));
                 self.st.next_bank_voice += 1;
                 let voice = self.st.next_bank_voice;
                 self.st.active_bank.insert(voice);
-                self.st.actions.push(CrowdAction::PlaySound { bank_kind, id, volume, voice });
+                // its monitor instance: the volume (+0x64) and the place it follows (+0x68, the box's sound's
+                // position, which `CrowdBox_Update` 0x21efb0 moves and re-levels each frame)
+                let used: HashSet<u32> = self.st.bank_recs.values().copied().collect();
+                if let Some(rec) = (0..BANK_RECS_N).map(|k| BANK_RECS + k * BANK_REC_SIZE).find(|r| !used.contains(r)) {
+                    m.w32(rec, 1);
+                    m.w32(rec + 4, voice);
+                    m.w32(rec + 0x64, volume);
+                    m.w32(rec + 0x68, place);
+                    self.st.bank_recs.insert(voice, rec);
+                }
+                self.st.actions.push(CrowdAction::PlaySound { bank_kind, id, volume, voice, bend, note, velocity, pitch });
                 voice
             }
             BOX_UPDATE => {
@@ -673,6 +700,7 @@ impl CrowdHost {
         self.st.eam_bump = 0;
         self.st.next_synth_file = 0;
         self.st.active_bank.clear();
+        self.st.bank_recs.clear();
         self.st.live_midi_voices.clear();
         self.next_emitter = 0;
         self.mem.w32(AUDIO_AT + 0x20, u32::MAX);
@@ -784,7 +812,20 @@ impl CrowdHost {
         }
         if voice > 0 {
             self.st.active_bank.remove(&(voice as u32));
+            self.st.bank_recs.remove(&(voice as u32));
         }
+    }
+
+    /// A box's bank sound (engine 1) as its monitor instance has it: the volume the box gives it (+0x64, 0..127) and
+    /// the place it follows (cm, game axes)
+    pub fn bank_voice(&self, voice: i32) -> Option<(u32, [f32; 3])> {
+        let rec = *self.st.bank_recs.get(&(voice as u32))?;
+        let place = self.mem.r32(rec + 0x68);
+        if place == 0 {
+            return None;
+        }
+        let f = |k: u32| f32::from_bits(self.mem.r32(place + 4 * k));
+        Some((self.mem.r32(rec + 0x64), [f(0), f(1), f(2)]))
     }
 
     /// `CrowdBox_StopAll` 0x220338 + `SndMidi_StopAll` 0x2d4308 on every box (when a run ends or restarts).

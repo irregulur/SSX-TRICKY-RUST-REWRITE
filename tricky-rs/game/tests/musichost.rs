@@ -195,3 +195,41 @@ fn the_air_loop_echoes_as_its_song_says() {
         v = (v * 90 / 100).clamp(0, 0x7f);
     }
 }
+
+/// `Audio_BigAirMusicDuck` 0x21b828 on the host (row X6h9): a flight predicted over 1.5 s starts the wind
+/// (`Audio_PlayBigAirWind` 0x20f630) once, at the volume slot the duck gives (+0x38a0: (127 − m) / 127 × channel 4),
+/// rising as the flight goes on; on the ground it stops (`Audio_CancelMusicDuck` 0x20f8c0, +0x38a0 cleared)
+#[test]
+fn the_big_air_duck_starts_and_stops_the_wind() {
+    use tricky_game::musichost::{DuckRider, Wind};
+    let Some(mut files) = disc_files() else { return };
+    let inf = files.load("data/config/music.inf").ok().flatten().expect("MUSIC.INF");
+    let mut host = MusicHost::new(&inf, Box::new(move |p: &str| files.load(p).ok().flatten()));
+    host.set_channel_slot(4, 1.0);
+    let ground = DuckRider { motion: 2, ..Default::default() };
+    assert_eq!(host.big_air_duck(&ground, 0, false), Wind::Same);
+    // a short flight: nothing
+    let short = DuckRider { motion: 1, t_land: 1.2, x4c: 0.0, x50: 0.6 };
+    assert_eq!(host.big_air_duck(&short, 0, false), Wind::Same);
+    // a long one: the wind starts once, quiet at first (m 127 at the take-off) and louder toward the top
+    let mut r = DuckRider { motion: 1, t_land: 3.0, x4c: 0.0, x50: 1.0 };
+    assert_eq!(host.big_air_duck(&r, 0, false), Wind::Start);
+    assert_eq!(host.wind_volume(), 0.0);
+    r.x4c = 0.5;
+    r.x50 = 0.5;
+    assert_eq!(host.big_air_duck(&r, 0, false), Wind::Same);
+    let mid = host.wind_volume();
+    // f5 0.5 < f2 0.75: ratio 2/3, f21 = 0.5·(1 − 111/127·3) clamped to 16 → m = 127 − 111·2/3 = 53
+    assert_eq!(mid, (127 - 53) as f32 / 127.0);
+    r.x4c = 1.0;
+    r.x50 = 0.0;
+    assert_eq!(host.big_air_duck(&r, 0, false), Wind::Same);
+    assert_eq!(host.wind_volume(), (127.0 - 16.0) / 127.0);
+    // on Untracked (course 7) the floor is 0x32
+    assert_eq!(host.big_air_duck(&r, 7, false), Wind::Same);
+    assert_eq!(host.wind_volume(), (127.0 - 50.0) / 127.0);
+    // landed: stopped, the slot cleared; a replay never ducks
+    assert_eq!(host.big_air_duck(&ground, 0, false), Wind::Stop);
+    assert_eq!(host.wind_volume(), 0.0);
+    assert_eq!(host.big_air_duck(&r, 0, true), Wind::Same);
+}

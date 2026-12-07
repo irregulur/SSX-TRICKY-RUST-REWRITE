@@ -90,6 +90,9 @@ pub struct RaceSpeech {
     crowd_voices: HashMap<i32, CrowdVoice>,
     /// 100 Hz tick accumulator for `SndMidi_Tick` 0x2d4108 (`SND_RunTicks` 0x2d05a0)
     crowd_midi_acc: f32,
+    /// the crowd boxes' bank sounds playing (`CrowdBox_StartSound` 0x21fc98, `Crowd.bnk` programs 0..2): voice →
+    /// its placed instance
+    crowd_beds: HashMap<i32, Entity>,
     /// course `.adl`/`.pbd` world crowd emitters (`WorldEmitter_Update` 0x22bf60 keys `0x61..=0x63`, row E1b2g7d3b7c)
     crowd_emitters: crowdhost::WorldCrowdTrack,
     /// the course the banks are for
@@ -284,6 +287,15 @@ fn place_bank_play(
     let (_, voice) = crate::panned::spawn(commands, monitor, panned, spec)?;
     commands.entity(voice).insert(PlacingSound);
     Some(voice)
+}
+
+/// A crowd box's place (cm, game axes) in the app's axes (metres). `CrowdBox_Update` 0x21efb0 averages its sounds'
+/// places weighted by their volumes, 0 / 0 when they are all 0: the PS2's FPU answers the largest float there (no
+/// NaN), so the place goes far off (inferred: or stays, where the sounds' places agree); here such a place is taken as
+/// far away, where the fall-off silences it.
+fn crowd_place(p: [f32; 3]) -> Vec3 {
+    let v = Vec3::new(p[0], p[2], -p[1]) * 0.01;
+    if v.is_finite() { v } else { Vec3::splat(1.0e6) }
 }
 
 /// What `Sfx_OnPlacingChange` asks of the audio system, with the announcer's passing line behind it.
@@ -668,7 +680,7 @@ pub fn race_speech(
     mut rider: ResMut<crate::RiderRes>, mut opponents: ResMut<crate::Opponents>,
     cam: Query<&GlobalTransform, With<Camera3d>>, music: Res<crate::pathmusic::PathMusic>,
     (list, mut levels, career): (Res<crate::LevelList>, ResMut<ui::AudioLevels>, Res<ui::CareerRes>),
-    (mut monitor, mut panned): (ResMut<crate::panned::Monitor>, ResMut<Assets<crate::panned::PannedSound>>),
+    (mut monitor, mut panned, mut placed_q): (ResMut<crate::panned::Monitor>, ResMut<Assets<crate::panned::PannedSound>>, Query<&mut crate::panned::Placed>),
 ) {
     // what the riders asked of the audio object this frame, taken whatever happens (rider `k` of the race: the player, then the others)
     let mut asks = vec![(0, std::mem::take(&mut rider.0.speech))];
@@ -1052,7 +1064,46 @@ pub fn race_speech(
         }
         let (engine, voice) = match act {
             crowdhost::CrowdAction::PlayCheer { voice, .. } => (2, voice),
-            crowdhost::CrowdAction::PlaySound { voice, .. } => (1, voice as i32),
+            // a box's bank sound (`SndSys_PlayPending` 0x20c948 → `SND_PlayBankSound` 0x2d1718 on `Crowd.bnk`): a
+            // placed sound of the bank monitor (`BankMonitor_AddInstance` 0x20bd68: +0x68 the box's sound's place,
+            // +0x64 its volume, no cull, no volume slot (+0x60 0: the box's +0x17c, from the emitter's entry, which
+            // `WorldEmitter_Update` 0x22bf60 leaves 0), +0x94 1, not freed when done (+0x7c 0))
+            crowdhost::CrowdAction::PlaySound { bank_kind, id, volume, voice, bend, note, velocity, pitch } => {
+                let voice = voice as i32;
+                let key = (u32::MAX - bank_kind, id);
+                if !rs.placed_progs.contains_key(&key) {
+                    let p = rs.banks.bank_in_slot(bank_kind).and_then(|b| b.programs.get(&(id as usize))).and_then(PlacedProg::new);
+                    if let Some(p) = p { rs.placed_progs.insert(key, p); }
+                }
+                let at = rs.crowd.bank_voice(voice).map(|(_, p)| crowd_place(p));
+                let spawned = match (rs.placed_progs.get(&key).cloned(), at) {
+                    (Some(p), Some(at)) => {
+                        let gain = vol * (velocity as f32 / 127.0) * (p.vol as f32 / 127.0);
+                        let cents = (note as i32 - p.root as i32) * 100 + p.detune + (((bend as i32 - 64) * (p.bend_range as i32) * 100) >> 6);
+                        let pitch = crate::panned::Pitch::Scaled(cents, p.pitch_rand, pitch);
+                        let spec = crate::panned::PlacedSpec { vol0: volume, scale: None, gain, at: crate::panned::At::Place(at), far: 0.0, cull: 0.0, pitch, layers: p.layers, looped: p.looped };
+                        crate::panned::spawn(&mut commands, &mut monitor, &mut panned, spec)
+                    }
+                    _ => None,
+                };
+                match spawned {
+                    Some((inst, _)) => {
+                        if std::env::var("TRICKY_SPEECHLOG").is_ok() { println!("crowd: bank sound {id} placed at {at:?}"); }
+                        rs.crowd_beds.insert(voice, inst);
+                    }
+                    // none free (or nothing to play): the sound stopped
+                    None => rs.crowd.stop_voice(1, voice),
+                }
+                continue;
+            }
+            crowdhost::CrowdAction::StopVoice { voice, engine: 1, fade } => {
+                if let Some(inst) = rs.crowd_beds.remove(&voice) {
+                    if let Ok(mut pl) = placed_q.get_mut(inst) {
+                        pl.stop(tricky_game::sndlib::cvt_w(fade * 100.0));
+                    }
+                }
+                continue;
+            }
             crowdhost::CrowdAction::StopVoice { voice, engine, .. } => {
                 monitor.release_voice(engine, voice);
                 continue;
@@ -1061,6 +1112,16 @@ pub fn race_speech(
         };
         if !monitor.add_voice(engine, voice, &mut commands) {
             rs.crowd.stop_voice(engine, voice);
+        }
+    }
+    // the boxes move and re-level their bank sounds each frame (`CrowdBox_Update` 0x21efb0: the sound's place, the
+    // instance's +0x64)
+    let beds: Vec<(i32, Entity)> = rs.crowd_beds.iter().map(|(&v, &e)| (v, e)).collect();
+    for (v, inst) in beds {
+        match (rs.crowd.bank_voice(v), placed_q.get_mut(inst)) {
+            (Some((vol0, p)), Ok(mut pl)) => pl.follow(crate::panned::At::Place(crowd_place(p)), vol0),
+            // gone with the level (`panned::clear`) or no longer the crowd's
+            _ => { rs.crowd_beds.remove(&v); }
         }
     }
     let dt = time.delta_secs();

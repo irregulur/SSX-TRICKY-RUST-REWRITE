@@ -586,19 +586,29 @@ pub fn board_sound(
     let load = r.vel.dot(fwd).abs() * 100.0;
     // the surface's sound group (`Sfx_SurfaceSoundType` 0x20f908) for the one-shots below
     let g = tricky_game::sfxcalc::surface_sound_type(r.motion, r.rail_word, r.surface as u32);
-    // big air: the wind comes up as the music ducks (`Audio_BigAirMusicDuck` 0x21b828): started when the duck
-    // starts (`Audio_PlayBigAirWind` 0x20f630, sound (0, 0x20) of zbxsfx, taking a bank-monitor instance not freed
-    // when done: queue +0x7c 0) and stopped when it ends (`Audio_CancelMusicDuck` 0x20f8c0, which frees it)
-    // STANDIN: the duck's start and end by our air time, its level and our smoothing, for `Audio_BigAirMusicDuck`
-    // itself (ported in `audio_sfx_check`, not run)
-    let t_air = if !r.grounded && r.rail.is_none() { r.air_time } else { 0.0 };
-    let ducking = t_air > 1.5 && r.crashed <= 0.0;
-    let duck = if ducking { (1.0 - (1.0 - 16.0 / 127.0) * 0.5 * t_air).clamp(16.0 / 127.0, 1.0) } else { 1.0 };
+    // big air: the wind comes up as the music ducks (`Audio_BigAirMusicDuck` 0x21b828, run by `pathmusic` on the
+    // game's music system): started when the duck starts (`Audio_PlayBigAirWind` 0x20f630, sound (0, 0x20) of
+    // zbxsfx, taking a bank-monitor instance not freed when done: queue +0x7c 0) and stopped when it ends
+    // (`Audio_CancelMusicDuck` 0x20f8c0, which frees it); the bank monitor scales it by its volume slot +0x38a0 each
+    // tick (`BankInstance_UpdatePositional` 0x20b700, +0x60)
+    let (ducking, want) = match pm.wind() {
+        crate::pathmusic::Wind::On(v) => (true, v * bs.level("sfx_32")),
+        crate::pathmusic::Wind::Off => (false, 0.0),
+        // STANDIN: without the game's music system, the duck's start and end by our air time, its level and our
+        // smoothing
+        crate::pathmusic::Wind::NoEngine => {
+            let t_air = if !r.grounded && r.rail.is_none() { r.air_time } else { 0.0 };
+            let ducking = t_air > 1.5 && r.crashed <= 0.0;
+            let duck = if ducking { (1.0 - (1.0 - 16.0 / 127.0) * 0.5 * t_air).clamp(16.0 / 127.0, 1.0) } else { 1.0 };
+            (ducking, (1.0 - duck) * bs.level("sfx_32") * 0.8)
+        }
+    };
+    let exact = pm.wind() != crate::pathmusic::Wind::NoEngine;
     let wind = loops.iter().find(|l| *l.1 == BoardLoop::Wind).map(|l| l.0);
     match wind {
         None if ducking && fx > 0.0 => {
             if let Some(h) = bs.get_loop("sfx_32") {
-                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, BoardLoop::Wind)).id();
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(if exact { want * fx } else { 0.0 }), ..default() }, BoardLoop::Wind)).id();
                 monitor.add_shot(e, &mut commands);
             }
         }
@@ -610,9 +620,12 @@ pub fn board_sound(
     }
     for (_, kind, mut sink) in &mut loops {
         if *kind == BoardLoop::Wind {
-            let want = (1.0 - duck) * bs.level("sfx_32") * fx * 0.8;
-            let now = sink.volume().to_linear();
-            sink.set_volume(Volume::Linear(now + (want - now) * (1.0 - (-dt * 30.0).exp())));
+            if exact {
+                sink.set_volume(Volume::Linear(want * fx));
+            } else {
+                let now = sink.volume().to_linear();
+                sink.set_volume(Volume::Linear(now + (want * fx - now) * (1.0 - (-dt * 30.0).exp())));
+            }
         }
     }
     // one-shots

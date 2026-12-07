@@ -471,6 +471,31 @@ pub struct PathMusic {
     engine: Option<(tricky_game::musichost::MusicHost, Arc<Mutex<tricky_game::pfplay::Driver>>)>,
     /// music zone state (`+0x6e50`, `Audio_SetEventBitSound` 0x21c0a0) for the folder walk when `engine` is `None`
     walk_zones: WalkZones,
+    /// the big-air wind as the game's duck runs it (`Audio_PlayBigAirWind` 0x20f630 on, `Audio_CancelMusicDuck`
+    /// 0x20f8c0 off) and its volume slot (+0x38a0); `None` without the game's music system
+    wind_on: bool,
+    wind_volume: f32,
+}
+
+impl PathMusic {
+    /// The big-air wind on the game's music system
+    pub fn wind(&self) -> Wind {
+        match (&self.engine, self.wind_on) {
+            (None, _) => Wind::NoEngine,
+            (Some(_), false) => Wind::Off,
+            (Some(_), true) => Wind::On(self.wind_volume),
+        }
+    }
+}
+
+/// The big-air wind as `Audio_BigAirMusicDuck` 0x21b828 leaves it
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wind {
+    /// no game music system (no disc): the app's own duck
+    NoEngine,
+    Off,
+    /// on, at its volume slot (+0x38a0: the duck's level × the sound channel 4's)
+    On(f32),
 }
 
 #[derive(Component)]
@@ -538,6 +563,7 @@ pub fn path_music(
     if want != pm.want || new_run {
         if let Some(e) = pm.playing.take() { commands.entity(e).try_despawn(); }
         pm.engine = None;
+        pm.wind_on = false;
         pm.walk_zones.reset();
         pm.music_sent = race.0.music.len();
         pm.air = None;
@@ -636,13 +662,35 @@ pub fn path_music(
     }
     // the game's music system: the path variable (`Music_SetPathVar`), then the frame (the song's volume, the
     // scheduler's ticks, Pathfinder's update)
+    let mut duck_out = None;
     if let Some((h, d)) = &mut pm.engine {
         let mut d = d.lock().unwrap();
-        h.set_channel_slot(1, levels.slot(1));
+        for ch in [1, 4, 6] {
+            h.set_channel_slot(ch, levels.slot(ch as usize));
+        }
+        // `Audio_BigAirMusicDuck` 0x21b828, run by `Audio_InGameUpdate` 0x20ee58 each frame of a race: the song's
+        // volume (`Song_UpdateVolume`, in the frame below), the air loops' slot and the wind
+        // STANDIN: `Replay_IsPlaying` false (the app has no replays)
+        if !menu {
+            let duck = tricky_game::musichost::DuckRider { motion: r.motion, t_land: r.predict.t_land, x4c: r.predict.x4c, x50: r.predict.x50 };
+            duck_out = Some((h.big_air_duck(&duck, race.0.course_no, false), h.wind_volume()));
+        }
         h.set_path_var(&mut d, var);
         h.frame(&mut d, time.delta_secs());
     }
+    if let Some((w, v)) = duck_out {
+        if w != tricky_game::musichost::Wind::Same && std::env::var("TRICKY_LOOPLOG").is_ok() {
+            println!("big-air duck: wind {w:?} (volume slot {v:.2}) at race time {:.2}", race.0.time);
+        }
+        match w {
+            tricky_game::musichost::Wind::Start => pm.wind_on = true,
+            tricky_game::musichost::Wind::Stop => pm.wind_on = false,
+            tricky_game::musichost::Wind::Same => {}
+        }
+        pm.wind_volume = v;
+    }
     // volume: the music level, PathLevel, and the big-air duck (Audio_BigAirMusicDuck)
+    // STANDIN: without the game's music system, our duck by the air time (the game's runs above)
     let air = if !r.grounded && r.rail.is_none() && r.crashed <= 0.0 { r.air_time } else { 0.0 };
     let floor = if track == "untracked" { 50.0 / 127.0 } else { 16.0 / 127.0 };
     let duck = if air > 1.5 && !menu { (1.0 - (1.0 - floor) * air * 0.5).clamp(floor, 1.0) } else { 1.0 };
@@ -651,7 +699,7 @@ pub fn path_music(
     let base = if !sounds.music { 0.0 } else if pm.engine.is_some() { if game.screen == ui::Screen::Paused { 0.375 } else { 1.0 } }
         else if menu { 0.5 } else if game.screen == ui::Screen::Paused { 0.15 } else { 0.4 };
     let level = if pm.engine.is_some() { 1.0 } else { params.path_level };
-    let vol = base * level * duck;
+    let vol = base * level * if pm.engine.is_some() { 1.0 } else { duck };
     for mut s in &mut sinks {
         let now = s.volume().to_linear();
         s.set_volume(Volume::Linear(now + (vol - now) * (1.0 - (-10.0 * time.delta_secs()).exp())));
