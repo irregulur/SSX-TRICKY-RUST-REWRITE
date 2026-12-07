@@ -13,6 +13,7 @@ use crate::orient::{self, Orient};
 pub mod wipeout;
 pub mod ground_tick;
 pub mod control_tick;
+mod air_tick;
 mod vf7;
 pub use wipeout::{Wipe, course_points};
 
@@ -1442,152 +1443,6 @@ impl Rider {
         if off > 25f32.to_radians() { self.land_kind = 3; }
         self.vel *= 1.0643 - 0.2454 * off.clamp(15f32.to_radians(), 50f32.to_radians());
     }
-    /// `AirMotion_Update` 0x108378 post-landing (`0x108a90..0x1092a0`, row E8r): clears `predict.t_land`, sets
-    /// `LandNormalControl` crouch (`AirMotion_SetFallScale` 0x1049a0), adds impact rumble (`virtual_6c`,
-    /// `vn * -0.00072000007`), blends out layer-1 type `0x1a` clip, runs `Landing_CheckAngles` 0x12ba78 (with
-    /// `Boarder_SetState(1)` -> `SpinControl_Exit` 0x1029d0 folding `spin`/`flip` into `att` before angle check),
-    /// then either crashes (`Boarder_Wipeout` + `Score_Crash` + `Boarder_AddMeter`) or runs `Landing_ChooseState`
-    /// 0x109308, the two landing slow-down factors directly on `vel`, `Score_LandTrick` -> `Boarder_AddMeter`,
-    /// `Speech_OnAirTime` / celebration counter, and `Boarder_SpawnLandingPuffs`.
-    fn finish_course_landing(&mut self, hit: ground_tick::CourseLanding) {
-        use std::f32::consts::{FRAC_PI_2, PI};
-        let k = |b: u32| f32::from_bits(b);
-        self.predict.t_land = 0.0;
-        self.land_time = 0.0;
-        // `AirMotion_SetFallScale` 0x1049a0
-        self.land_normal_ctl.crouch = (hit.vn * -0.000_450_000_02).clamp(0.25, 1.0);
-        // `AirMotion_Update` virtual +0x6c (`cPlayer::vf12` 0x153350 -> `Rumble_Add` 0x150be8)
-        self.rumble_add(hit.vn * k(0xba3c_be63));
-        if let Some(a) = &self.anim {
-            if a.clip_type(1) == 0x1a {
-                a.blend_out_all();
-            }
-        }
-        let (clip_type, clip_flag4) = if let Some(a) = &self.anim {
-            (a.clip_type(0) as i64, a.test_flag(4, 0))
-        } else if self.trick_ctl.clip_type != 8 {
-            (self.trick_ctl.clip_type as i64, self.trick_ctl.flag(4))
-        } else if !self.grab_safe() {
-            (0xe, false)
-        } else {
-            (0, false)
-        };
-        let early_grab = matches!(clip_type, 0xe..=0x10) && !clip_flag4;
-        let early_surface = matches!(hit.surface, 0 | 6 | 10) && self.tube_class == u8::MAX;
-        if early_grab || early_surface {
-            self.land_fall = -hit.vn;
-            self.crash_at = Some((ground_tick::port_dir(hit.down_point) * 0.01, ground_tick::port_dir(hit.down_normal)));
-            self.crash_kind = 0;
-            self.cause = if early_grab { "grab" } else { "surface" };
-            self.wipe_out();
-            return;
-        }
-        // `Landing_CheckAngles` 0x12ba78 calls `Boarder_SetState(1)` after its early outs, which invokes
-        // `SpinControl_Exit` 0x1029d0 folding any remaining `spin`/`flip` into `att` (`rider+0x170..+0x1b0`).
-        self.fold_spin_into_att();
-        let o = match self.att {
-            Some((o, _)) => o,
-            None => orient::placed_attitude(placed_heading(self.yaw), None),
-        };
-        let st = crate::landing::LandingState {
-            clip_type,
-            clip_flag4,
-            surface: if self.tube_class != u8::MAX && matches!(hit.surface, 6 | 10) { 1 } else { hit.surface as u32 },
-            board: o.fwd,
-            vel: ground_tick::to_game(self.vel, 100.0, 0.0),
-            up: o.up,
-            stability: self.stats.bytes[8],
-        };
-        let Some(l) = crate::landing::check_angles(&st, hit.probe_normal).filter(|l| l.ok) else {
-            self.land_fall = -hit.vn;
-            self.crash_at = Some((ground_tick::port_dir(hit.down_point) * 0.01, ground_tick::port_dir(hit.down_normal)));
-            self.crash_kind = 0;
-            self.cause = "landing angle";
-            self.wipe_out();
-            return;
-        };
-        self.land_fall = -hit.vn;
-        self.air_side = l.side;
-        if self.spin_used {
-            self.spin_timer = 0.0;
-            self.spin_used = false;
-        }
-        self.release_grab();
-        let mut switch_land = self.switch != self.data.goofy;
-        if FRAC_PI_2 < l.pitch.abs() {
-            switch_land = !switch_land;
-        }
-        let stance = self.data.goofy as u32;
-        let c = crate::landing::choose_state(
-            &crate::landing::ChooseState { clip_type, class: self.stats.kind as u32, switch: (self.switch != self.data.goofy) as u32, stance },
-            l.pitch,
-            l.roll,
-            hit.vn,
-        );
-        self.set_motion(2);
-        if let Some((new_sw, turn_rad)) = c.turned {
-            // Alpine board landing backwards: half turn π about board up, layers rotated, switch toggled
-            let (s, co) = crate::math::sin_cos(PI * 0.5);
-            let dq = [co, s * o.up[0], s * o.up[1], s * o.up[2]];
-            let mut o2 = o;
-            o2.q = orient::quat_multiply(dq, o.q);
-            orient::update_orientation(&mut o2);
-            self.yaw = wrap(self.yaw + PI);
-            self.att = Some((o2, self.yaw));
-            // `set_switch` turns the clip layers by π and sets the facing (rider+0x46e0) to `turn_rad`'s rule
-            let _ = turn_rad;
-            self.set_switch((new_sw != 0) != self.data.goofy);
-        }
-        // (non-alpine: no turn here, `Landing_ChooseState` plays the backward clip; the first ground tick reverts the
-        // board, state 4 `ChangeFakieControl_Enter` 0x103eb8, row G20c3f)
-        let (lo, hi) = (k(0x3e86_0a92), k(0x3f5f_66f3));
-        let g = l.roll.abs().clamp(lo, hi);
-        if lo < g {
-            self.vel *= g * k(0xbe7b_4efa) + k(0x3f88_395b);
-        }
-        let (lo, hi) = (k(0x3edf_66f3), k(0x3fb2_b8c2));
-        let g = l.pitch.abs().clamp(lo, hi);
-        if lo < g {
-            self.vel *= g * k(0xbe85_4942) + k(0x3f8e_8a0d);
-        }
-        let deg25 = 25f32.to_radians();
-        self.land_kind = if deg25 < l.roll.abs() { 3 } else if deg25 < l.pitch.abs() && l.pitch.abs() < PI - deg25 { 1 } else { 0 };
-        self.hard_land = if c.state == 0xb { crate::rider::wipeout::clip_frames(c.clip as u16, self.stats.kind as u8) / 30.0 } else { 0.0 };
-        if let Some(a) = &self.anim {
-            a.reset_trick_clips();
-            a.play_clip(c.clip, 0, 5, &mut crate::rand::rand_game);
-        }
-        if c.grab_reset {
-            self.rec.crouch = [1.0, 0.0, 1.0];
-            self.rec.brake = [0.0; 3];
-            self.rec.steer = [0.0; 3];
-            self.crouch_v = 1.0;
-            self.brake_v = 0.0;
-            self.steer = 0.0;
-        }
-        self.set_control(c.state);
-        // `Score_LandTrick` 0x155f28 -> `Boarder_AddMeter` 0x11b018 + `Speech_OnAirTime` 0x233448
-        let before = self.sc.x88;
-        let steep = (hit.probe_normal[2] < k(0x3f33_3333)) as u32;
-        let (share, calls) = self.sc.land_trick(0, switch_land as u32, steep);
-        self.show(&calls);
-        self.add_meter(share);
-        if before < self.sc.x88 {
-            // (0x10914c) a new trick landed: `Boarder_StartCelebrate`(100)
-            self.start_celebrate(100.0);
-            if self.tricky() && before < 6 {
-                self.speech.push(RiderSpeech::AirTime);
-            }
-            self.celebrate_idx = (self.celebrate_idx + 1) % 4;
-        } else if CELEBRATE_AT[(self.level as usize).min(9)] < share {
-            // (0x1091b4..0x1091dc) the landing's share past the level's threshold (0x3625c8)
-            self.start_celebrate(share);
-        }
-        self.multiplier = 1;
-        self.land_puffs_vn = Some(hit.vn);
-        self.from_rail = false;
-        self.clear_air();
-    }
     /// Shoved over by another rider: `dv` the velocity change of the shove (m/s). A knock-down is scored as
     /// `Boarder_ScoreCrash` does (the trick banked; the meter only with `lose_meter`). Returns true if it put the
     /// rider down.
@@ -1970,6 +1825,12 @@ impl Rider {
             f0[2],
             crate::pose::frame_where(f0, bone, false, 1, self.up, 0.0, self.stats.scale),
         ];
+        if let Some(course) = &world.course {
+            self.air_time += dt;
+            self.air_motion_course(world, course, rails, pre_frame, bone, dt);
+            return;
+        }
+        // STANDIN (a levels folder without the course's collision): the port's own air tick on the drawn mesh
         let mut gp = ground_tick::to_game(self.pos, 100.0, 1.0);
         let mut gv = ground_tick::to_game(self.vel, 100.0, 0.0);
         crate::air::integrate_rk4(dt, &mut gp, &mut gv, false);
@@ -1995,16 +1856,7 @@ impl Rider {
         // `AirMotion_Update` 0x108378 order (rows E8o, E8r): integration -> down ray & probe (landing) -> rail capture -> air walls
         let s = self.vel.length();
         {
-            if world.course.is_some() {
-                if let Some(hit) = self.course_landing(world, pre_frame, bone, &mut gp, gv) {
-                    p = ground_tick::port_dir(gp) * 0.01;
-                    self.pos = p;
-                    self.height = hit.height_m;
-                    self.grounded = true;
-                    self.finish_course_landing(hit);
-                    return;
-                }
-            } else if let Some(hit) = world.ground(p, 1.2, 0.02).filter(|h| self.vel.dot(h.normal) <= 0.5) {
+            if let Some(hit) = world.ground(p, 1.2, 0.02).filter(|h| self.vel.dot(h.normal) <= 0.5) {
                 // STANDIN (levels folder without course collision): mesh ground fallback
                 let vn = self.vel.dot(hit.normal);
                 p.y = hit.y;
@@ -2047,52 +1899,8 @@ impl Rider {
                 _ => {}
             }
         }
-        // `Rail_TryCapture` 0x125cb8 (call at 0x1089f0) before air walls (row E8o)
-        let game_capture = match &world.course {
-            Some(course) if !self.grounded && self.crashed <= 0.0 => {
-                let f = self.board_bone_frame();
-                let ci = ground_tick::CaptureIn { vel: ground_tick::to_game(self.vel, 100.0, 0.0), board_pos: f[3], frame: [f[0], f[1], f[2]], blend: self.rail_blend };
-                let gated = self.capture_gated();
-                let rw = course.rails.lock().unwrap_or_else(|e| e.into_inner());
-                Some(ground_tick::rail_try_capture(&rw, &ci, &mut || if gated { 0xe } else { 0 }, &mut || false))
-            }
-            _ => None,
-        };
-        if let Some(Some(cap)) = game_capture {
-            if let Some((ri, d, _)) = rails.nearest(self.pos, RAIL_REACH) {
-                let (rp, tan) = rails.0[ri].at(d);
-                self.vel = ground_tick::port_dir(cap.vel) * 0.01;
-                let along = self.vel.dot(tan);
-                let travel = tan * if along < 0.0 { -1.0 } else { 1.0 };
-                let mut tw = f32::atan2(-travel.x, -travel.z) - self.facing();
-                while tw > std::f32::consts::PI { tw -= std::f32::consts::TAU; }
-                while tw < -std::f32::consts::PI { tw += std::f32::consts::TAU; }
-                self.pos = rp;
-                self.rail = Some((ri, d, along));
-                self.set_motion(3);
-                self.rail_grid = true;
-                self.charge = 0.0;
-                self.rail_kind = cap.kind;
-                self.rail_word = cap.word;
-                self.rail_lean = 0.0;
-                self.land(Some(self.rail_kind));
-                self.set_control(control_tick::RAIL);
-                self.rail_twist = tw;
-                self.rail_goal = (tw / std::f32::consts::FRAC_PI_2).round() * std::f32::consts::FRAC_PI_2;
-                self.rail_goal0 = self.rail_goal;
-                self.rail_committed = self.rail_goal;
-                self.rail_held = true;
-                self.rail_side_signed = 0.0;
-                // the stance word stays as it was: `Rail_TryCapture` 0x125cb8 writes no rider+0x1b4
-                self.rail_entry = along.abs();
-                self.rail_spun = 0.0;
-                self.rail_side = 0.0;
-                self.rail_off = 0.0;
-                self.rail_time = 0.0;
-                self.rail_halves = 0;
-            }
-        }
-        if game_capture.is_none() && !self.grounded && self.crashed <= 0.0 && self.rail_cooldown <= 0.0 && self.air_time > 0.08 && self.vel.y < 2.5 && !self.capture_gated() {
+        // the port's own rail capture (STANDIN: the game's `Rail_TryCapture` 0x125cb8 needs the course)
+        if !self.grounded && self.crashed <= 0.0 && self.rail_cooldown <= 0.0 && self.air_time > 0.08 && self.vel.y < 2.5 && !self.capture_gated() {
             if let Some((ri, d, _)) = rails.nearest(self.pos, RAIL_REACH) {
                 let (rp, tan) = rails.0[ri].at(d);
                 let along = self.vel.dot(tan);
@@ -2131,8 +1939,7 @@ impl Rider {
         // `AirMotion_Update` 0x108378 runs the wall ray unconditionally after `Boarder_InstanceCollisions` using the
         // pre-RK4 board up (`rider+0x4ac0`, `pre_frame[2]`) and the translated collision body (`rider+0x470`, mask `0xcf`).
         if !self.grounded && self.crashed <= 0.0 {
-            let body = world.course.as_ref().map(|course| ground_tick::air_instance_collisions(self, world, course));
-            self.air_wall(world, body, pre_frame[1], pre_frame[2]);
+            self.air_wall(world, None, pre_frame[1], pre_frame[2]);
         }
     }
 
@@ -3218,8 +3025,6 @@ impl Rider {
 
 /// What the course's AI paths tell the opponents, per point of the racing line: the speed to ride
 /// at (m/s) and where to crouch for a jump (let go where the zone ends).
-/// The landing share past which a rider celebrates, by its level (stats+0x74; the table at 0x3625c8)
-const CELEBRATE_AT: [f32; 10] = [0.75, 0.68, 0.6, 0.55, 0.5, 0.45, 0.4, 0.35, 0.3, 0.25];
 
 /// An angle wrapped to −π..π.
 pub fn wrap(a: f32) -> f32 { (a + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI }

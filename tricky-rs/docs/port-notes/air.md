@@ -227,23 +227,9 @@ pushes left and push it after the prediction (rec16 6765 r0, proven against the 
   `Sfx_UpdateAir`; then virtual +0x9c.
 Checked: 20,000 predictions and 20,000 air ticks (all five outcomes) against the original.
 
-- **In the live rider (row E8r, `Rider::air_motion_update`, `Rider::course_landing`, `Rider::finish_course_landing`)**:
-  On course collision (`world.course.is_some()`), `Rider::air_motion_update` runs `Air_IntegrateRK4` (`0x12b340`),
-  `AirPredict_Tick` (`0x123ec8`, updating `surface` / `air_surface_ticks` from the predicted landing surface word),
-  the down ray `cWorldLine(0.5, piv − 100·U, piv + 200·U, 1)` from the pre-RK4 board frame pivot
-  `piv = pre_frame * [-bone, 1]` along board up `U = pre_frame[2]` (`0x108500..0x108588`), the spin/flip pivot
-  offset `air_motion::pivot_offset_of(q, spin, flip, bone)` (`0x1085c8..0x108920`), `Boarder_ProbeGround`
-  (`0x128ae8`, `cWorldLine(0.5, …, 2)`), the recomputed `vn = dot(probe.normal, vel)`, the `< surface[6] * 0.5`
-  height test, and the `height < 0` ground clamp `pos = probe.ground - off` (`0x1089b0`). On landing,
-  `finish_course_landing` clears `predict.t_land` (`AirPredict_ClearLandTime` `0x123f00`), sets crouch
-  (`AirMotion_SetFallScale` `0x1049a0`), adds landing rumble (`0xba3cbe63`), blends out layer-1 type `0x1a` clips,
-  checks `Landing_CheckAngles` (`0x12ba78`) early outs (grab/tweak/uber without flag 4, surface 0/6/10) and folds
-  `spin`/`flip` into `att` via `SpinControl_Exit` (`0x1029d0`, `Boarder_SetState(1)`) before checking pitch/roll,
-  runs `Landing_ChooseState` (`0x109308`, including alpine backwards half-turn and clip/state selection), applies
-  the two angle slow-down factors directly to `vel` without zeroing normal velocity or gating on `air_time > 0.15`,
-  runs `Score_LandTrick` -> `Boarder_AddMeter`, triggers `Speech_OnAirTime` / celebration counter, and sets
-  `land_puffs_vn`. Verified by `tests/landing_game.rs`, `tests/air_wall.rs`, `tests/air_motion.rs`, and the full
-  `tricky-game` and `tricky-rs` test suites.
+- **In the live rider (rows E8r, E8a4)**: since E8a4 the rider's air tick on course collision is
+  `air_motion::update` itself (see the next section); E8r's hand-built composition (`course_landing`,
+  `finish_course_landing`) is gone.
 
 - **Exact air wall ray (row E8p, `Rider::air_wall`, `Rider::air_wall_hit`, `CollisionWorld::air_wall_cast`)**:
   Removed the non-original air branch and `Boarder_WallCollide` (`0x126250`) bounce/gates (`vin > 1`, `n.y < 0.7`,
@@ -259,3 +245,43 @@ Checked: 20,000 predictions and 20,000 air ticks (all five outcomes) against the
   spray & `Rumble_Impact` (`0x1532c0` / `0x150a80`) and invoke `Boarder_Wipeout` (`0x11d830`) -> `Boarder_SetState(0x13)`
   -> `SpinControl_Exit` (`0x1029d0`, folding remaining `spin`/`flip` into `att` inside `Rider::set_control`).
   Verified by `tests/air_wall.rs`, `tests/air_motion.rs`, `tests/air_instances.rs`, `tests/walls.rs`, `tests/physics.rs`.
+
+## The live air tick is `AirMotion_Update` itself (row E8a4)
+
+`Rider::air_motion_update` (`tricky-rs/game/src/rider.rs`) now runs, on a course with collision, the checked
+`air_motion::update` (`AirMotion_Update` 0x108378) through `Rider::air_motion_course` in
+`tricky-rs/game/src/rider/air_tick.rs`. `AirGlue` is its `AirEnv`: it copies the rider into an `AirRider` (cm,
+game axes), runs the function, and copies back (position, velocity, normal, spin, flip, surface, landing words,
+the attitude when the function changed it). What each virtual call of the original lands on (proven from the
+vtables; gcc 2 vtables have 8-byte slots):
+
+- `AirPredict_Tick` 0x123ec8 and the down ray / `Boarder_ProbeGround` 0x128ae8: `CourseGround::ray_cast`; a probe
+  that misses now writes what the original writes (normal (0,0,1), side, kind 3), which E8r skipped.
+- `Landing_CheckAngles` 0x12ba78: its early outs (a grab/uber clip short of flag 4, surface 0/6/10; the tube's
+  glass counts as snow, row E9), `SpinControl_Exit` 0x1029d0 folding spin/flip into the attitude, then
+  `landing::check_angles`.
+- The crash on landing: virtual +0x64 = `cPlayer::vf11` 0x1532c0 (`Boarder_EmitBrakeSpray` 0x11a798 and
+  `Rumble_Impact` 0x150a80), which E8r skipped, then `Boarder_Wipeout` 0x11d830.
+- Virtual +0x6c = `cPlayer::vf12` 0x153350 (`Rumble_Add`); +0x84 = `cPlayer::vf15` 0x153608 and +0x9c =
+  `cPlayer::vf18` 0x1535b0 only pin and end the replay (`ReplayPin_End` 0x193448), and the computer riders'
+  0x122d88 / 0x122d70 are empty: our riders have no replay, so these do nothing.
+- `Landing_ChooseState` 0x109308 and the landing that follows (E8r's block, unchanged), `Score_LandTrick`.
+- `Boarder_InstanceCollisions` 0x125088 (`ground_tick::air_instance_collisions`), the wall ray
+  (`cWorldBoarder`, body +0x24 = 0xcf) and `Boarder_Translate` 0x1267a0 on the animated body.
+- Rail capture in the air: the game-capture block moved into `Rider::air_rail_capture`.
+- `Sfx_UpdateAir` 0x217d50 (crowd level and landing sound from the landing's score) is not run: the app's sound
+  does not take it yet (row X6j).
+
+Inferred: `stats+0x74` (the celebrate threshold index) is the rider's level clamped to 9, and `+0x28` the
+celebrate counter.
+
+STANDIN left: a folder level (no course collision) keeps the old path (mesh ground landing, the port's rail
+capture, `air_wall` on the folder mesh); in the tube, a square wall hit only glances (row E9).
+
+How it was checked: `tests/air_motion.rs` (20,000 ticks against the original) checks the function;
+`tests/landing_game.rs`, `TRICKY_RAILTEST=1` and `TRICKY_TRICKTEST=1` print the same results as before;
+`TRICKY_SIM` runs diverge from the old path after the first landings (the old path skipped the crash spray and
+rumble and the probe-miss writes). Running both paths on a cloned rider each tick showed the same landings and
+crashes whichever ran first: the differences seen came from the clone sharing the animation host and the
+knockables (the first run changes them for the second), not from the air tick.
+
