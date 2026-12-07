@@ -393,3 +393,29 @@ call-outs through `FeEnv`, floats as bits):
   its layer-0 clip, `AnimCtl_GetLayerPhase` 0x15fe70). No file on the disc sets +0x170 or +0x172.
 - Checked: `camera_host`'s unit test `region_scan_starts_scripts_on_its_triggers` (entering, leaving, inside, off,
   held). The scan's order and tests against the original are `camera_ctl::frame`'s (row E11h, function runner).
+
+## App integration: director scenes driving the riders (row E11m)
+
+- **Proven**: `ExactCam` (`tricky-rs/game/src/camera_host.rs`) now runs the game's checked scene machinery directly
+  inside `cBxCamera::vf1` `0x177078` (`step_tick`), replacing the `E11l` stand-in (`ExactCam::active_scene`) and
+  `tricky_data::intro::{SceneState, scene_clips, post_scene}`:
+  1. `CamScript_StartScene` `0x176850` (op 14, `HostSceneEnv`): reads raw 8 × `0x30`-byte CML type-5 scene records
+     (`Cml::raw_scene`), runs `Race_FindPlayerRiders` `0x176720` (with owner slot `0` for player 0 and `u32::MAX`
+     for AI), assigns explicit & unassigned riders to the 8 actor slots (`cBxCamera + 0x220`, stride `0x40`),
+     resolves each actor's `CamAnimation` clip-key list via `CamAnimation_InitScoped` `0x16d9d0` / `0x16d990`
+     (`Cml::anim_keys` with `scenehost::SCOPE_NAMES`), transforms stage/finish positions via `CamScene_GetActorPosition`
+     `0x172100` -> `Cam_StageAreaToWorld` `0x1777d0`, and emits `SceneCmd::PlaceRider` (`Boarder_PlaceAt` `0x11cae8`)
+     and `SceneCmd::PlayClip` (`RaceScene_StartCastClip` `0x16da10` -> `RaceScene_PlayCastClip` `0x169be8`).
+  2. `RaceScene_UpdateCastClips` `0x177020` / `RaceScene_UpdateCastClip` `0x16daa8`: runs in `step_tick` right after
+     `CamScript_UpdatePath` `0x175cb0`, holding placed actors at their scene spot and advancing/wrapping clip lists
+     when `AnimCtl_GetLayerPhase(0)` `0x15fe70` reaches `1.0`.
+  3. `IsRiderAnimDone` `0x16db88` (op 31, `HostRiderEnv`): calls `camscript::is_rider_anim_done` on actor slot 0
+     (`cBxCamera + 0x220`) reading `RiderAnim::layer_phase(0)`.
+  4. `CamScript_ResetActorAnims` `0x176f38` (op 15, `start`, `stop`, and `start_scene`): clears active actor slots
+     and emits `SceneCmd::ResetRiderAnim` (`AnimCtl_BlendOutAll` `0x15ee30`) for each rider.
+- `tricky-rs/src/main.rs` drains `ExactCam::take_scene_cmds()` in `chase_camera()` to place/hold riders, resolve and
+  play scene clips via `SceneHost::resolve_cast_clip` on `AnimHost` (`SCRIPTED` control), and restore riders on
+  `ResetRiderAnim`.
+- **Verified**: `camera_host::tests` (7/7 passing with `TRICKY_DISC`, verifying `STG_COM_1` 6-rider placement & clips,
+  `FL_WIN_1` transition reset + win clips, and `stop_script` actor reset), `tricky-data` `intro` tests (2/2), and
+  `cargo check --bin tricky-rs`.

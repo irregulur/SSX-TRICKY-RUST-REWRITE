@@ -17,7 +17,7 @@ use crate::camera::{
 use crate::camera_ctl;
 use crate::camera_update::{self, CamEntry, EntryEnv};
 use crate::campath::{self, BlendCalls, BlendEnv, BlendState, CutFade, Key, KeyEnv, OrbitEnv, Owner};
-use crate::camscript::{self, CutEnv, ScriptEnv, Step, UpdateEnv};
+use crate::camscript::{self, ActorLocal, CutEnv, RiderEnv, SceneEnv, ScenePoint, SceneRec, ScriptEnv, Step, UpdateEnv};
 use crate::collide::CollisionWorld;
 use crate::orient;
 use crate::ps2f::F;
@@ -252,6 +252,41 @@ fn fallback_presets() -> HashMap<String, CamBlock> {
     m
 }
 
+/// Commands emitted by `CamScript_StartScene` 0x176850, `RaceScene_UpdateCastClips` 0x177020, and
+/// `CamScript_ResetActorAnims` 0x176f38 for the host to apply to the race's riders (row E11m).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SceneCmd {
+    /// `Boarder_PlaceAt` 0x11cae8: place rider `rider` (index in `riders`) at game cm `pos` and `heading` (rad).
+    PlaceRider { rider: usize, pos: [f32; 3], heading: f32 },
+    /// `RaceScene_PlayCastClip` 0x169be8: play resolved clip key `clip_key` (from `CamAnimation` CML type 1) on `rider`.
+    PlayClip { rider: usize, clip_key: i32 },
+    /// `CamScript_ResetActorAnims` 0x176f38 -> `AnimCtl_BlendOutAll` 0x15ee30: reset rider `rider`'s scene animation.
+    ResetRiderAnim { rider: usize },
+}
+
+/// One of the eight actor slots on `cBxCamera` (+0x220, stride 0x40; `CamScript_StartScene` 0x176850 /
+/// `RaceScene_UpdateCastClips` 0x177020 / `IsRiderAnimDone` 0x16db88).
+#[derive(Clone, Debug, Default)]
+struct SceneActorSlot {
+    /// Clip-key list from `CamAnimation_InitScoped` 0x16d9d0 / `CamAnimation` 0x16d990 (without trailing -1).
+    keys: Vec<i32>,
+    /// +0x08: current index into `keys`.
+    clip_idx: usize,
+    /// +0x0c: rider index in the race's rider slice.
+    rider: usize,
+    /// +0x10: active flag (mirrored in `obj[(0x230 + k * 0x40) / 4]`).
+    active: bool,
+    /// +0x14: hold rider at `place`/`heading` every tick (`RaceScene_UpdateCastClip` 0x16daa8).
+    hold: bool,
+    /// +0x20..+0x2c: game-space cm position.
+    place: [f32; 3],
+    /// +0x30: game-space heading (rad).
+    heading: f32,
+    /// Set when `PlayClip` was just emitted this tick so `UpdateCastClips` / `IsRiderAnimDone` waits one tick for
+    /// the host to apply `play_clip` and reset `layer_phase(0)`.
+    just_started: bool,
+}
+
 /// The exact game chase camera (`cBxCamera` 0x3368b0 + `Game_UpdateCameras` 0x17f390), replacing `race.rs`'s
 /// `ChaseCam` stand-in (row E11d).
 pub struct ExactCam {
@@ -294,9 +329,14 @@ pub struct ExactCam {
     cut_fade: CutFade,
     /// Queued fallback director scripts (used only when `!use_game_scenes`, popped in order).
     script_queue: Vec<String>,
-    /// STANDIN: scene name started by `CamScript_Update` kind 14 (`CamScript_StartScene` 0x176850) and cleared by
-    /// `CamScript_ResetActorAnims` 0x176f38, read by `main.rs`'s app-side scene player until row E11m.
-    active_scene: Option<String>,
+    /// Eight scene actor slots (`cBxCamera + 0x220`, stride 0x40; `CamScript_StartScene` 0x176850 /
+    /// `RaceScene_UpdateCastClips` 0x177020 / `IsRiderAnimDone` 0x16db88, row E11m).
+    scene_actors: [SceneActorSlot; 8],
+    /// Scene actor commands queued for the host (`PlaceRider`, `PlayClip`, `ResetRiderAnim`).
+    scene_cmds: Vec<SceneCmd>,
+    /// Last rider count seen in `update_riders` (for `CamScript_ResetActorAnims` when `start_script`/`stop_script`
+    /// runs outside `step_tick`).
+    last_rider_count: usize,
     /// Loaded `CamPath` records referenced by `obj[PATH + 9]` (1-based handle).
     paths: Vec<PathData>,
     /// Camera shake read indices (`0x335718` / `0x33571c`).
@@ -354,7 +394,9 @@ impl Default for ExactCam {
             blend_state: BlendState::default(),
             cut_fade: CutFade::default(),
             script_queue: Vec::new(),
-            active_scene: None,
+            scene_actors: std::array::from_fn(|_| SceneActorSlot::default()),
+            scene_cmds: Vec::new(),
+            last_rider_count: 0,
             paths: Vec::new(),
             shake: Shake { i0: 0, i1: 0 },
             last_dir: LastDir { x: 0.0, y: 1.0 },
@@ -401,8 +443,11 @@ impl ExactCam {
     pub fn start_script(&mut self, name: &str) {
         self.script_queue.clear();
         self.blend_state = BlendState::default();
-        self.active_scene = None;
-        let mut env = IdleScriptEnv;
+        let mut env = ResetScriptEnv {
+            rider_count: self.last_rider_count,
+            scene_actors: &mut self.scene_actors,
+            scene_cmds: &mut self.scene_cmds,
+        };
         camscript::start(&mut self.obj, name.as_bytes(), true, &mut env);
     }
 
@@ -411,7 +456,6 @@ impl ExactCam {
     pub fn start_scripts(&mut self, names: &[&str]) {
         self.script_queue.clear();
         self.blend_state = BlendState::default();
-        self.active_scene = None;
         let present: Vec<&str> = names
             .iter()
             .copied()
@@ -421,15 +465,22 @@ impl ExactCam {
             return;
         };
         self.script_queue = rest.iter().rev().map(|s| (*s).to_string()).collect();
-        let mut env = IdleScriptEnv;
+        let mut env = ResetScriptEnv {
+            rider_count: self.last_rider_count,
+            scene_actors: &mut self.scene_actors,
+            scene_cmds: &mut self.scene_cmds,
+        };
         camscript::start(&mut self.obj, first.as_bytes(), true, &mut env);
     }
 
     /// `CamScript_Stop` 0x175eb8: stop any running director script and path, clearing its scene and cutting back.
     pub fn stop_script(&mut self) {
         self.script_queue.clear();
-        self.active_scene = None;
-        let mut env = IdleScriptEnv;
+        let mut env = ResetScriptEnv {
+            rider_count: self.last_rider_count,
+            scene_actors: &mut self.scene_actors,
+            scene_cmds: &mut self.scene_cmds,
+        };
         camscript::stop(&mut self.obj, true, &mut env);
     }
 
@@ -444,9 +495,16 @@ impl ExactCam {
         self.obj[0x34 / 4] != 0 || self.obj[0x1e4 / 4] != 0
     }
 
-    /// STANDIN (row E11m): scene name started by `CamScript_Update` kind 14, cleared by kind 15 / start / stop.
-    pub fn script_scene(&self) -> Option<&str> {
-        self.active_scene.as_deref()
+    /// Whether a camera scene (`cBxCamera + 0x210`, started by `CamScript_StartScene` 0x176850 and cleared by
+    /// `CamScript_ResetActorAnims` 0x176f38) is currently driving the riders (row E11m).
+    pub fn scene_active(&self) -> bool {
+        self.obj[0x210 / 4] != 0
+    }
+
+    /// Drain queued scene actor commands (`PlaceRider`, `PlayClip`, `ResetRiderAnim`) emitted by
+    /// `CamScript_StartScene` 0x176850, `RaceScene_UpdateCastClips` 0x177020, and `CamScript_ResetActorAnims` 0x176f38.
+    pub fn take_scene_cmds(&mut self) -> Vec<SceneCmd> {
+        std::mem::take(&mut self.scene_cmds)
     }
 
     /// Current cut fade level (`obj + 0x44c`, from `Camera_UpdateCutFade` 0x174b38).
@@ -539,6 +597,7 @@ impl ExactCam {
     /// One 60 Hz tick of `cBxCamera::vf1` 0x177078 + `CamScript_Update` 0x175f50 / `_UpdatePath` 0x175cb0 +
     /// `Camera_ChaseIfIdle` 0x174c70 + `Game_UpdateCameras` 0x17f390.
     fn step_tick(&mut self, world: &CollisionWorld, riders: &[&Rider], focus: usize) {
+        self.last_rider_count = riders.len();
         // 1. Build the 26-slot rider assignment (`Camera_SetFocusRider` 0x173c50)
         let mut slots: [Option<&Rider>; 26] = [None; 26];
         slots[0] = riders.get(focus).copied();
@@ -627,6 +686,8 @@ impl ExactCam {
             cml: self.cml.as_deref(),
             stage_area: self.stage_area,
             finish_area: self.finish_area,
+            riders,
+            focus,
             entries: &entries,
             look_entries: &look_entries,
             focus_bone,
@@ -636,24 +697,67 @@ impl ExactCam {
             collide_counter: &mut self.collide_counter,
             blend_state: &mut self.blend_state,
             cut_fade: &mut self.cut_fade,
-            active_scene: &mut self.active_scene,
+            scene_actors: &mut self.scene_actors,
+            scene_cmds: &mut self.scene_cmds,
             paths: &mut self.paths,
             pending_path: None,
             directors: Vec::new(),
         };
         camscript::update(&mut self.obj, &mut env);
         camscript::update_path(&mut self.obj, &mut env);
-        if self.obj[0x210 / 4] == 0 {
-            *env.active_scene = None;
-        }
         // Fallback multi-script queue (used only when `!use_game_scenes`)
         if camscript::is_running(&self.obj) == 0 && !self.script_queue.is_empty() {
             if let Some(next_name) = self.script_queue.pop() {
                 *env.blend_state = BlendState::default();
-                *env.active_scene = None;
                 camscript::start(&mut self.obj, next_name.as_bytes(), true, &mut env);
                 camscript::update(&mut self.obj, &mut env);
                 camscript::update_path(&mut self.obj, &mut env);
+            }
+        }
+        // 3b. `RaceScene_UpdateCastClips` 0x177020 / `RaceScene_UpdateCastClip` 0x16daa8 (row E11m):
+        //     sync cleared actor slots, hold placed actors at their scene spot, and advance clip lists when
+        //     `AnimCtl_GetLayerPhase(0) >= 1.0`.
+        if self.obj[0x210 / 4] == 0 {
+            for s in env.scene_actors.iter_mut() {
+                s.active = false;
+                s.just_started = false;
+            }
+        } else {
+            for k in 0..8 {
+                if self.obj[(0x230 + k * 0x40) / 4] == 0 {
+                    env.scene_actors[k].active = false;
+                    env.scene_actors[k].just_started = false;
+                    continue;
+                }
+                let slot = &mut env.scene_actors[k];
+                if !slot.active {
+                    continue;
+                }
+                if slot.hold {
+                    env.scene_cmds.push(SceneCmd::PlaceRider {
+                        rider: slot.rider,
+                        pos: slot.place,
+                        heading: slot.heading,
+                    });
+                }
+                if slot.just_started {
+                    slot.just_started = false;
+                } else if !slot.keys.is_empty() {
+                    let phase = riders
+                        .get(slot.rider)
+                        .and_then(|r| r.anim.as_ref())
+                        .map_or(0.0, |a| a.layer_phase(0));
+                    if 1.0 <= phase {
+                        slot.clip_idx += 1;
+                        if slot.clip_idx >= slot.keys.len() {
+                            slot.clip_idx = 0;
+                        }
+                        self.obj[(0x220 + k * 0x40 + 0x08) / 4] = slot.clip_idx as u32;
+                        let clip_key = slot.keys[slot.clip_idx];
+                        slot.just_started = true;
+                        env.scene_cmds.push(SceneCmd::PlayClip { rider: slot.rider, clip_key });
+                    }
+                }
             }
         }
 
@@ -1140,16 +1244,21 @@ fn read_name_at(obj: &[u32], byte: usize) -> Vec<u8> {
     v
 }
 
-/// Minimal `ScriptEnv` used when `CamScript_Start` / `CamScript_Stop` are invoked outside `step_tick`.
-struct IdleScriptEnv;
+/// Minimal `ScriptEnv` used when `CamScript_Start` / `CamScript_Stop` are invoked outside `step_tick`;
+/// forwards `CamScript_ResetActorAnims` 0x176f38 into `scene_cmds` and clears `scene_actors`.
+struct ResetScriptEnv<'a> {
+    rider_count: usize,
+    scene_actors: &'a mut [SceneActorSlot; 8],
+    scene_cmds: &'a mut Vec<SceneCmd>,
+}
 
-impl KeyEnv for IdleScriptEnv {
+impl KeyEnv for ResetScriptEnv<'_> {
     fn key(&mut self, _: i32) -> Key {
         campath::missing_key()
     }
 }
 
-impl ScriptEnv for IdleScriptEnv {
+impl ScriptEnv for ResetScriptEnv<'_> {
     fn owner(&mut self, _: u32) -> Owner { Owner { count: 0, speed: 0.0 } }
     fn smooth(&mut self, _: &mut [u32]) {}
     fn cut_fade(&mut self, _: &mut [u32]) {}
@@ -1157,8 +1266,16 @@ impl ScriptEnv for IdleScriptEnv {
     fn find_owner(&mut self) -> u32 { 0 }
     fn first_position(&mut self, _: u32) -> [f32; 3] { [0.0; 3] }
     fn audio_stop(&mut self) {}
-    fn entry_count(&mut self) -> i32 { 0 }
-    fn reset_rider_anim(&mut self, _: i32) {}
+    fn entry_count(&mut self) -> i32 { self.rider_count as i32 }
+    fn reset_rider_anim(&mut self, j: i32) {
+        for s in self.scene_actors.iter_mut() {
+            s.active = false;
+            s.just_started = false;
+        }
+        if j >= 0 {
+            self.scene_cmds.push(SceneCmd::ResetRiderAnim { rider: j as usize });
+        }
+    }
 }
 
 struct HostPosEnv<'a> {
@@ -1410,6 +1527,8 @@ struct HostScriptEnv<'a> {
     cml: Option<&'a tricky_data::intro::Cml>,
     stage_area: Option<(Vec3, Quat)>,
     finish_area: Option<(Vec3, Quat)>,
+    riders: &'a [&'a Rider],
+    focus: usize,
     entries: &'a [Entry],
     look_entries: &'a [LookEntry],
     focus_bone: [[f32; 4]; 4],
@@ -1419,7 +1538,8 @@ struct HostScriptEnv<'a> {
     collide_counter: &'a mut u32,
     blend_state: &'a mut BlendState,
     cut_fade: &'a mut CutFade,
-    active_scene: &'a mut Option<String>,
+    scene_actors: &'a mut [SceneActorSlot; 8],
+    scene_cmds: &'a mut Vec<SceneCmd>,
     paths: &'a mut Vec<PathData>,
     pending_path: Option<PathData>,
     directors: Vec<Option<DirectorData>>,
@@ -1532,8 +1652,198 @@ impl ScriptEnv for HostScriptEnv<'_> {
         }
     }
     fn audio_stop(&mut self) {}
-    fn entry_count(&mut self) -> i32 { 0 }
-    fn reset_rider_anim(&mut self, _: i32) {}
+    fn entry_count(&mut self) -> i32 { self.riders.len() as i32 }
+    fn reset_rider_anim(&mut self, j: i32) {
+        for s in self.scene_actors.iter_mut() {
+            s.active = false;
+            s.just_started = false;
+        }
+        if j >= 0 {
+            self.scene_cmds.push(SceneCmd::ResetRiderAnim { rider: j as usize });
+        }
+    }
+}
+
+/// `RiderEnv` bridge for `IsRiderAnimDone` 0x16db88 on actor slot 0 (`cBxCamera + 0x220`).
+struct HostRiderEnv<'a> {
+    riders: &'a [&'a Rider],
+    slot_active: bool,
+    just_started: bool,
+}
+
+impl RiderEnv for HostRiderEnv<'_> {
+    fn rider(&mut self, i: u32) -> u32 {
+        if !self.slot_active || (i as usize) >= self.riders.len() {
+            0
+        } else {
+            i + 1
+        }
+    }
+    fn anim_progress(&mut self, rider: u32) -> f32 {
+        if self.just_started {
+            return 0.0;
+        }
+        self.riders
+            .get(rider.saturating_sub(1) as usize)
+            .and_then(|r| r.anim.as_ref())
+            .map_or(1.0, |a| a.layer_phase(0))
+    }
+}
+
+/// `SceneEnv` bridge for `CamScript_StartScene` 0x176850 (`Race_FindPlayerRiders` 0x176720,
+/// `CamScene_GetActorPosition` 0x172100, `Cam_StageAreaToWorld` 0x1777d0, `RaceScene_StartCastClip` 0x16da10).
+struct HostSceneEnv<'a> {
+    cml: Option<&'a tricky_data::intro::Cml>,
+    raw_scene: Option<&'a [u8]>,
+    stage_area: Option<(Vec3, Quat)>,
+    finish_area: Option<(Vec3, Quat)>,
+    riders: &'a [&'a Rider],
+    focus: usize,
+    scene_actors: &'a mut [SceneActorSlot; 8],
+    scene_cmds: &'a mut Vec<SceneCmd>,
+    pending_keys: Vec<i32>,
+}
+
+impl HostSceneEnv<'_> {
+    fn raw_word(&self, i: usize, off: usize) -> u32 {
+        let Some(d) = self.raw_scene else { return 0xDEAD_C0ED };
+        let o = i * 0x30 + off;
+        d.get(o..o + 4).map_or(0xDEAD_C0ED, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn raw_anim_name(&self, i: usize) -> String {
+        let Some(d) = self.raw_scene else { return String::new() };
+        if self.raw_word(i, 0) == 0xDEAD_C0ED {
+            return String::new();
+        }
+        let b = d.get(i * 0x30..i * 0x30 + 16).unwrap_or(&[]);
+        let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+        String::from_utf8_lossy(&b[..end]).into_owned()
+    }
+}
+
+impl KeyEnv for HostSceneEnv<'_> {
+    fn key(&mut self, _: i32) -> Key { campath::missing_key() }
+}
+
+impl ScriptEnv for HostSceneEnv<'_> {
+    fn owner(&mut self, _: u32) -> Owner { Owner { count: 0, speed: 0.0 } }
+    fn smooth(&mut self, _: &mut [u32]) {}
+    fn cut_fade(&mut self, _: &mut [u32]) {}
+    fn audio_cut(&mut self) {}
+    fn find_owner(&mut self) -> u32 { 0 }
+    fn first_position(&mut self, _: u32) -> [f32; 3] { [0.0; 3] }
+    fn audio_stop(&mut self) {}
+    fn entry_count(&mut self) -> i32 { self.riders.len() as i32 }
+    fn reset_rider_anim(&mut self, j: i32) {
+        for s in self.scene_actors.iter_mut() {
+            s.active = false;
+            s.just_started = false;
+        }
+        if j >= 0 {
+            self.scene_cmds.push(SceneCmd::ResetRiderAnim { rider: j as usize });
+        }
+    }
+}
+
+impl SceneEnv for HostSceneEnv<'_> {
+    fn scene_open(&mut self, _step: u32) -> [u32; 2] {
+        if self.raw_scene.is_some() { [0, 1] } else { [0, 0] }
+    }
+    fn scene_rec(&mut self, ptr: u32, i: usize) -> SceneRec {
+        if ptr == 0 || i >= 8 {
+            return SceneRec::default();
+        }
+        let w = |off: usize| self.raw_word(i, off);
+        let f = |off: usize| {
+            let v = w(off);
+            if v == 0xDEAD_C0ED { 0 } else { v }
+        };
+        let in_use_w = w(0x10);
+        let in_use = u32::from(in_use_w != 0 && in_use_w != 0xDEAD_C0ED);
+        SceneRec {
+            in_use,
+            kind: w(0x14),
+            place: u32::from(w(0x18) == 1),
+            from_scene: match w(0x1c) { a @ (1 | 2) => a, _ => 0 },
+            pos: [f(0x20), f(0x24), f(0x28)],
+            heading: f(0x2c),
+        }
+    }
+    fn rider_count(&mut self) -> i32 { self.riders.len() as i32 }
+    fn rider_slot(&mut self, j: i32) -> u32 {
+        // `rider+0x38` owner slot: 0 = player 0, 1 = player 1, 0xffffffff = AI (`Race_FindPlayerRiders` 0x176720)
+        if j >= 0 && (j as usize) == self.focus { 0 } else { u32::MAX }
+    }
+    fn rider_char(&mut self, j: i32) -> u32 {
+        self.riders
+            .get(j as usize)
+            .and_then(|r| crate::trickdata::RIDERS.iter().position(|d| std::ptr::eq(d, r.data)))
+            .map_or(0, |ch| ch as u32)
+    }
+    fn actor_name(&mut self, ch: u32) -> u32 {
+        if (ch as usize) < crate::scenehost::SCOPE_NAMES.len() { ch + 1 } else { 0 }
+    }
+    fn actor_init(&mut self, name: u32, _ptr: u32, i: usize) -> ActorLocal {
+        let anim_name = self.raw_anim_name(i);
+        let scope = (name != 0).then(|| crate::scenehost::SCOPE_NAMES[(name - 1) as usize]);
+        self.pending_keys = if anim_name.is_empty() {
+            Vec::new()
+        } else {
+            self.cml.map_or_else(Vec::new, |c| c.anim_keys(&anim_name, scope))
+        };
+        ActorLocal::default()
+    }
+    fn actor_close(&mut self) {}
+    /// `CamScene_GetActorPosition` 0x172100 -> `Cam_StageAreaToWorld` 0x1777d0
+    fn scene_point(&mut self, i: i32) -> ScenePoint {
+        let idx = i.max(0) as usize;
+        let area = match self.raw_word(idx, 0x1c) { a @ (1 | 2) => a, _ => 0 };
+        let f = |off: usize| {
+            let v = self.raw_word(idx, off);
+            if v == 0xDEAD_C0ED { 0.0 } else { f32::from_bits(v) }
+        };
+        let o = stage_area_to_world(self.stage_area, self.finish_area, area as i32, [f(0x20), f(0x24), f(0x28), 1.0]);
+        if o.ret {
+            ScenePoint {
+                ok: true,
+                vec: [o.v[0].to_bits(), o.v[1].to_bits(), o.v[2].to_bits(), 1.0f32.to_bits()],
+                out: o.yaw,
+            }
+        } else {
+            ScenePoint { ok: false, vec: [0; 4], out: 0.0 }
+        }
+    }
+    fn place_rider(&mut self, j: i32, pos: [u32; 4], _zero: [u32; 4], heading: f32) {
+        if j >= 0 {
+            self.scene_cmds.push(SceneCmd::PlaceRider {
+                rider: j as usize,
+                pos: [f32::from_bits(pos[0]), f32::from_bits(pos[1]), f32::from_bits(pos[2])],
+                heading,
+            });
+        }
+    }
+    /// `RaceScene_StartCastClip` 0x16da10 -> `RaceScene_PlayCastClip` 0x169be8
+    fn start_anim(&mut self, slot: usize, j: i32, placed: u32, pos: [u32; 4], heading: f32) {
+        if slot >= 8 || j < 0 {
+            return;
+        }
+        let keys = std::mem::take(&mut self.pending_keys);
+        let first_key = keys.first().copied();
+        self.scene_actors[slot] = SceneActorSlot {
+            keys,
+            clip_idx: 0,
+            rider: j as usize,
+            active: true,
+            hold: placed != 0,
+            place: [f32::from_bits(pos[0]), f32::from_bits(pos[1]), f32::from_bits(pos[2])],
+            heading,
+            just_started: first_key.is_some(),
+        };
+        if let Some(clip_key) = first_key {
+            self.scene_cmds.push(SceneCmd::PlayClip { rider: j as usize, clip_key });
+        }
+    }
 }
 
 struct HostLinearBlendEnv<'a> {
@@ -1786,13 +2096,53 @@ impl UpdateEnv for HostScriptEnv<'_> {
         }
         obj[0x428 / 4] = mode;
     }
+    /// `CamScript_StartScene` 0x176850 (row E11m)
     fn start_scene(&mut self, obj: &mut [u32], dp: u32, i: i32) {
-        // STANDIN: record the scene name for main.rs's app-side scene player (row E11m ports CamScript_StartScene 0x176850).
         let st = self.step(dp, i);
-        obj[0x210 / 4] = 1;
-        *self.active_scene = Some(String::from_utf8_lossy(&st.name).into_owned());
+        let s = String::from_utf8_lossy(&st.name);
+        let raw_scene = self.cml.and_then(|c| c.raw_scene(s.trim_end_matches('\0')));
+        let mut senv = HostSceneEnv {
+            cml: self.cml,
+            raw_scene,
+            stage_area: self.stage_area,
+            finish_area: self.finish_area,
+            riders: self.riders,
+            focus: self.focus,
+            scene_actors: self.scene_actors,
+            scene_cmds: self.scene_cmds,
+            pending_keys: Vec::new(),
+        };
+        camscript::start_scene(obj, 0, &mut senv);
+        // Mirror active slot metadata (+0x08..+0x30) into `obj` so `obj[(0x230 + k*0x40)/4]` and `obj[(0x22c + k*0x40)/4]`
+        // match `RaceScene_StartCastClip` 0x16da10 for `CamScript_ResetActorAnims` 0x176f38 & `IsRiderAnimDone` 0x16db88.
+        for k in 0..8 {
+            let base = (0x220 + k * 0x40) / 4;
+            let slot = &self.scene_actors[k];
+            if slot.active {
+                obj[base + 2] = slot.clip_idx as u32;
+                obj[base + 3] = slot.rider as u32;
+                obj[base + 4] = 1;
+                obj[base + 5] = u32::from(slot.hold);
+                obj[base + 8] = slot.place[0].to_bits();
+                obj[base + 9] = slot.place[1].to_bits();
+                obj[base + 10] = slot.place[2].to_bits();
+                obj[base + 11] = 1.0f32.to_bits();
+                obj[base + 12] = slot.heading.to_bits();
+            } else {
+                obj[base + 4] = 0;
+            }
+        }
     }
-    fn rider_anim_done(&mut self) -> u32 { 1 }
+    /// `IsRiderAnimDone` 0x16db88 on actor slot 0 (`cBxCamera + 0x220`, row E11m)
+    fn rider_anim_done(&mut self) -> u32 {
+        let s0 = &self.scene_actors[0];
+        let mut renv = HostRiderEnv {
+            riders: self.riders,
+            slot_active: s0.active,
+            just_started: s0.just_started,
+        };
+        camscript::is_rider_anim_done(s0.rider as u32, &mut renv)
+    }
     fn sound_a(&mut self) {}
     fn sound_b(&mut self) {}
     fn sound_busy(&mut self) -> u32 { 0 }
@@ -2060,15 +2410,39 @@ mod tests {
         assert!(moved, "RaceLoaded fly-through should move the camera");
         assert!(!cam.script_running(), "RaceLoaded should finish or hold within 60 s (ticks={ticks})");
 
-        // 2. Staging script (`STG_COM_1`): uses area 1 (`stage_loc`) and starts scene `S_COM1`
+        // 2. Staging script (`STG_COM_1`): uses area 1 (`stage_loc`) and runs `CamScript_StartScene` 0x176850 +
+        //    `RaceScene_UpdateCastClips` 0x177020 for all 6 riders
+        let mut cast_riders: Vec<Rider> = (0..6)
+            .map(|k| {
+                let mut rr = Rider::new(Vec3::new(k as f32, 2.0, 0.0), 0.0);
+                rr.slot = k as u32;
+                rr.data = &crate::trickdata::RIDERS[k];
+                rr.grounded = true;
+                rr.motion = 2;
+                rr
+            })
+            .collect();
+        let cast_refs: Vec<&Rider> = cast_riders.iter().collect();
         cam.start_script("STG_COM_1");
+        let _ = cam.take_scene_cmds();
         let mut saw_stage_scene = false;
+        let mut saw_stage_reset = false;
+        let mut placed_riders = [false; 6];
+        let mut played_clips = [false; 6];
         let mut near_stage = false;
         let stage_bevy = Vec3::new(stage_loc.x, stage_loc.z, -stage_loc.y) * 0.01;
         for _ in 0..1800 {
-            let (p, _) = cam.update(&world, &r, TICK);
-            if cam.script_scene().is_some_and(|s| s.starts_with("S_COM")) {
+            let (p, _) = cam.update_riders(&world, &cast_refs, 0, TICK);
+            if cam.scene_active() {
                 saw_stage_scene = true;
+            }
+            for cmd in cam.take_scene_cmds() {
+                match cmd {
+                    SceneCmd::PlaceRider { rider, .. } if rider < 6 => placed_riders[rider] = true,
+                    SceneCmd::PlayClip { rider, .. } if rider < 6 => played_clips[rider] = true,
+                    SceneCmd::ResetRiderAnim { rider: 0 } => saw_stage_reset = true,
+                    _ => {}
+                }
             }
             if p.distance(stage_bevy) < 50.0 {
                 near_stage = true;
@@ -2077,34 +2451,57 @@ mod tests {
                 break;
             }
         }
-        assert!(saw_stage_scene, "STG_COM_1 should start an S_COM scene");
+        assert!(saw_stage_scene, "STG_COM_1 should start an S_COM scene via CamScript_StartScene");
+        assert!(placed_riders.iter().all(|&b| b), "STG_COM_1 should place all 6 riders: {placed_riders:?}");
+        assert!(played_clips.iter().all(|&b| b), "STG_COM_1 should start cast clips for all 6 riders: {played_clips:?}");
         assert!(near_stage, "STG_COM_1 should place camera near start stage area via Cam_StageAreaToWorld");
 
         // 3. Finish script (`FL_WIN_1`): uses area 2 (`finish_loc`) and starts scene `WIN_1`
         cam.start_script("FL_WIN_1");
+        if cam.take_scene_cmds().iter().any(|c| matches!(c, SceneCmd::ResetRiderAnim { rider: 0 })) {
+            saw_stage_reset = true;
+        }
+        assert!(saw_stage_reset, "finishing/replacing STG_COM_1 should reset scene actor anims via CamScript_ResetActorAnims");
         let mut saw_win_scene = false;
+        let mut win_clips = 0usize;
         let mut near_finish = false;
         let finish_bevy = Vec3::new(finish_loc.x, finish_loc.z, -finish_loc.y) * 0.01;
         for _ in 0..1800 {
-            let (p, _) = cam.update(&world, &r, TICK);
-            if cam.script_scene().is_some_and(|s| s.eq_ignore_ascii_case("WIN_1")) {
+            let (p, _) = cam.update_riders(&world, &cast_refs, 0, TICK);
+            if cam.scene_active() {
                 saw_win_scene = true;
+            }
+            for cmd in cam.take_scene_cmds() {
+                if matches!(cmd, SceneCmd::PlayClip { .. }) {
+                    win_clips += 1;
+                }
             }
             if p.distance(finish_bevy) < 50.0 {
                 near_finish = true;
+            }
+            if saw_win_scene && near_finish && win_clips > 0 {
+                break;
             }
             if !cam.script_running() {
                 break;
             }
         }
-        assert!(saw_win_scene, "FL_WIN_1 should start WIN_1 scene");
+        assert!(saw_win_scene, "FL_WIN_1 should start WIN_1 scene via CamScript_StartScene");
+        assert!(win_clips > 0, "FL_WIN_1 should emit PlayClip commands for WIN_1 actors");
         assert!(near_finish, "FL_WIN_1 should place camera near finish area via Cam_StageAreaToWorld");
 
-        // 4. Stopping the script returns cleanly to chase camera near the rider
+        // 4. Stopping the script mid-scene resets actor anims and returns cleanly to chase camera near the rider
+        assert!(cam.scene_active(), "FL_WIN_1 scene should still be active before stop_script");
         cam.stop_script();
-        assert!(!cam.script_running() && !cam.script_active());
+        let stop_resets = cam.take_scene_cmds();
+        assert!(
+            stop_resets.iter().any(|c| matches!(c, SceneCmd::ResetRiderAnim { rider: 0 })),
+            "stop_script mid-scene should emit ResetRiderAnim via CamScript_ResetActorAnims"
+        );
+        assert!(!cam.script_running() && !cam.script_active() && !cam.scene_active());
         let (p_chase, _) = cam.update(&world, &r, TICK);
         assert!(p_chase.distance(r.pos) < 15.0, "after stop_script, chase cam should return near rider: {p_chase:?}");
+        let _ = &mut cast_riders;
     }
 
     #[test]

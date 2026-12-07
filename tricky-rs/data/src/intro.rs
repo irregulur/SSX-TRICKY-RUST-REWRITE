@@ -100,6 +100,12 @@ impl Cml {
         let (d, b) = self.find(2, n)?;
         d.get(b..b + 0x374)
     }
+    /// Raw `0x180`-byte camera scene record body (`CamScene`, CML kind 5: 8 × `0x30`-byte actor entries,
+    /// `CamScript_StartScene` 0x176850).
+    pub fn raw_scene(&self, n: &str) -> Option<&[u8]> {
+        let (d, b) = self.find(5, n)?;
+        d.get(b..b + 8 * 0x30)
+    }
     /// Raw `0x134`-byte camera path record body (`CamPath`, CML kind 3: up to 20 × 15-byte keyframe camera names at
     /// `+0x000..+0x12c`, keyframe count `i32` at `+0x12c`, default speed `f32` at `+0x130`).
     pub fn raw_path(&self, n: &str) -> Option<&[u8]> {
@@ -293,28 +299,6 @@ impl Director {
     }
 }
 
-/// The riders acting out a scene: each rider's looping clip, where each is to stand (Bevy space,
-/// yaw), the time into the scene, and where they were before (put back when it ends).
-pub struct SceneState { pub name: String, pub clips: Vec<String>, pub spots: Vec<Option<(Vec3, f32)>>, pub t: f32, pub saved: Vec<Option<(Vec3, f32)>>, pub ended: bool,
-    /// which scene slot each rider (0 = the player, then the opponents) plays; None: not in it
-    pub slot_of: Vec<Option<usize>> }
-impl SceneState {
-    pub fn slot(&self, rider: usize) -> Option<usize> { if self.slot_of.is_empty() { Some(rider) } else { self.slot_of.get(rider).copied().flatten() } }
-}
-
-/// The clips each rider plays in the original's staging (S_COMn) and gate (6COM_n) scenes.
-pub fn scene_clips(name: &str) -> Vec<String> {
-    let v = |a: &[&str]| a.iter().map(|s| format!("scrSG_{s}")).collect::<Vec<_>>();
-    match name {
-        "S_COM1" => v(&["GLIDE1", "MAD", "POLISHBOARD", "TALK1", "SITLEGSTRETCH", "BINDING"]),
-        "S_COM2" => v(&["CROUCHING", "TALKA1", "TALKA2", "TOUCHTOES", "WALLSTRETCH1", "WEIGHTSHIFT"]),
-        "S_COM3" => v(&["CROUCHSTRETCH", "POLISHBOARDWALL", "TWIST", "TALKB1", "TALKB2", "TALK4"]),
-        "S_COM4" => v(&["GLIDE2", "SITNERVOUS", "SQUATSTRETCH", "STRETCH1", "TALKC1", "TALKC2"]),
-        n if n.starts_with("6COM_") => { let k = &n[5..]; ["a", "b", "c", "d", "e", "f"].iter().map(|c| format!("scrGAT_6COM{k}{c}")).collect() }
-        _ => Vec::new(),
-    }
-}
-
 /// The characters' short names in the post-race clips and scripts (scrEdd_WIN_1, FL_EDD_VS_USR), in
 /// the original's character order (Eddie, Kaori, Luther, Mac, Moby, Zoe, JP, Elise, Psymon, Seeiah, Brodi, Marisol).
 pub const CODES: [&str; 12] = ["Edd", "Kao", "Lut", "Mac", "Mob", "Zoe", "JP", "Eli", "Psy", "See", "Bro", "Mar"];
@@ -354,29 +338,6 @@ pub fn plan_post(cml: &Cml, player: usize, win: bool, rival: Option<(usize, usiz
     });
     scripts.push(format!("FL_{}_{script}", if win { "WIN" } else { "LOS" }));
     (scripts, Cast { player, variant, rival, riders })
-}
-
-/// The clips of a post-race scene by slot, and which slot each rider plays (the player first, the
-/// rival second in a rival scene, everyone else in order).
-pub fn post_scene(name: &str, cast: &Cast) -> (Vec<String>, Vec<Option<usize>>) {
-    let me = CODES[cast.player];
-    let common = |n: usize| (1..=n).map(|i| format!("scrFL_Common{i}")).collect::<Vec<_>>();
-    let mut slot_of = vec![None; cast.riders];
-    if name.eq_ignore_ascii_case("WIN_1") || name.eq_ignore_ascii_case("LOS_1") {
-        let kind = if name.to_ascii_uppercase().starts_with("WIN") { "WIN" } else { "LOS" };
-        let mut clips = vec![format!("scr{me}_{kind}_{}", cast.variant)];
-        clips.extend(common(5));
-        for (k, s) in slot_of.iter_mut().enumerate() { if k < 6 { *s = Some(k); } }
-        (clips, slot_of)
-    } else if let Some((ch, rk, n)) = cast.rival {
-        let mut clips = vec![format!("scr{me}_RCON_{n}"), format!("scr{}_CON_{n}", CODES[ch])];
-        clips.extend(common(4));
-        let mut next = 2;
-        for (k, s) in slot_of.iter_mut().enumerate() {
-            *s = if k == 0 { Some(0) } else if k == rk { Some(1) } else if next < 6 { next += 1; Some(next - 1) } else { None };
-        }
-        (clips, slot_of)
-    } else { (scene_clips(name), Vec::new()) }
 }
 
 #[cfg(test)]

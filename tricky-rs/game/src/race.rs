@@ -382,8 +382,9 @@ pub struct Race { pub line: Vec<Vec3>,
     pub tube: Option<crate::props::Tube>,
     /// the course's camera scripts, and whether the intro is playing (the countdown waits for it)
     pub cml: Option<std::sync::Arc<tricky_data::intro::Cml>>, pub intro: bool,
-    /// the riders' pre-race scene, and the course's start stage area (game units: where, how turned)
-    pub scene: Option<tricky_data::intro::SceneState>, pub stage: Option<(Vec3, glam::Quat)>,
+    /// whether a camera scene is driving the riders (`ExactCam::scene_active`, row E11m), saved rider positions
+    /// before scene placement, and the course's start stage area (game units: where, how turned)
+    pub in_scene: bool, pub scene_saved: Vec<Option<(Vec3, f32)>>, pub stage: Option<(Vec3, glam::Quat)>,
     /// the finish area (scene frame 2), and the post-race scenes: 0 not yet, 1 asked for, 2 playing,
     /// 3 over (results); the scripts and who plays what
     pub finish_area: Option<(Vec3, glam::Quat)>, pub post: u8, pub post_scripts: Vec<String>, pub cast: Option<tricky_data::intro::Cast>,
@@ -411,7 +412,7 @@ impl Race {
     /// Inferred: the port's `Finished` (the player over the line) as 5; the game enters EndRace from its own end of
     /// race (`cAI::vf19` 0x111738), and StartRace (2, `cAI::vf18` 0x111708) has no port state of its own
     pub fn game_state(&self) -> i32 {
-        if self.scene.is_some() || self.intro {
+        if self.in_scene || self.intro {
             return 1;
         }
         match self.state {
@@ -420,8 +421,8 @@ impl Race {
             RaceState::Finished => 5,
         }
     }
-    pub fn new(line: Vec<Vec3>) -> Self { crate::rand::seed_game(crate::rand::RACE_SEED); Self { line, ai_paths: Vec::new(), ai_start_paths: Vec::new(), player_follow: None, idx: 0, time: 0.0, state: RaceState::Countdown, best: None, countdown: 2.5, course: AiCourse::default(), bonus: 0.0, paths: Default::default(), tube: None, cml: None, intro: false, scene: None, stage: None, finish_area: None, post: 0, post_scripts: Vec::new(), cast: None, race_lines: None, course_no: 0, mode: crate::courses::Mode::CircuitRace as u32, line_riders: Vec::new(), place_scores: Vec::new(), clock: 0.0, line_clock: 0.0, line_frame: 0, hooks: Vec::new(), music: Vec::new(), speech: Vec::new(), places_mem: Default::default() } }
-    pub fn restart(&mut self) { crate::rand::seed_game(crate::rand::RACE_SEED); self.player_follow = None; self.idx = 0; self.time = 0.0; self.state = RaceState::Countdown; self.countdown = 2.5; self.bonus = 0.0; self.post = 0; self.post_scripts.clear(); self.cast = None; self.line_riders.clear(); self.clock = 0.0; self.line_clock = 0.0; self.line_frame = 0; self.hooks.clear(); self.music.clear(); self.speech.clear(); }
+    pub fn new(line: Vec<Vec3>) -> Self { crate::rand::seed_game(crate::rand::RACE_SEED); Self { line, ai_paths: Vec::new(), ai_start_paths: Vec::new(), player_follow: None, idx: 0, time: 0.0, state: RaceState::Countdown, best: None, countdown: 2.5, course: AiCourse::default(), bonus: 0.0, paths: Default::default(), tube: None, cml: None, intro: false, in_scene: false, scene_saved: Vec::new(), stage: None, finish_area: None, post: 0, post_scripts: Vec::new(), cast: None, race_lines: None, course_no: 0, mode: crate::courses::Mode::CircuitRace as u32, line_riders: Vec::new(), place_scores: Vec::new(), clock: 0.0, line_clock: 0.0, line_frame: 0, hooks: Vec::new(), music: Vec::new(), speech: Vec::new(), places_mem: Default::default() } }
+    pub fn restart(&mut self) { crate::rand::seed_game(crate::rand::RACE_SEED); self.player_follow = None; self.idx = 0; self.time = 0.0; self.state = RaceState::Countdown; self.countdown = 2.5; self.bonus = 0.0; self.in_scene = false; self.scene_saved.clear(); self.post = 0; self.post_scripts.clear(); self.cast = None; self.line_riders.clear(); self.clock = 0.0; self.line_clock = 0.0; self.line_frame = 0; self.hooks.clear(); self.music.clear(); self.speech.clear(); }
     /// Ensures the player's tracked [`Follow`] on `ai_paths` is initialized (`cAI::vf14` 0x111108 ->
     /// `Boarder_SetRestartPoint` 0x118068, start slot `(6 - n_riders) / 2`, falling back to nearest path).
     pub fn ensure_player_follow(&mut self, r: &Rider, n_riders: usize) -> Option<crate::aipath::Follow> {

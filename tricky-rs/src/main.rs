@@ -2232,7 +2232,7 @@ fn ride(
         let n = opponents.0.len() + 1;
         let mine = (0..n).find(|g| !opponents.0.iter().any(|o| o.gate == *g)).unwrap_or(0);
         let (paths, starts) = (&race.0.ai_paths, &race.0.ai_start_paths);
-        let in_scene = race.0.scene.is_some();
+        let in_scene = race.0.in_scene;
         // `Race_HasStartGate` 0x112848 (the course and the race mode in the career block): the gate, else a sitting start
         let has_gate = tricky_game::prerace::has_start_gate(&career.0);
         let put = |rr: &mut Rider, gate: usize| {
@@ -2349,66 +2349,6 @@ fn ride(
         }
     } else {
         for o in opponents.0.iter_mut() { o.driver.time_scale = 1.0; }
-    }
-    // the pre-race / post-race scene: riders stand where the scene puts them and play scene clips on `AnimHost`
-    // (`rider+0x428 = 1` SCRIPTED so `Boarder_UpdatePose` sets `skin_child = true` and `PoseBlend_EvalCurves`
-    // evaluates facial morph curves, row G5d5); put back in the gate after.
-    if let Some(sc) = race.0.scene.as_mut() {
-        let n = 1 + opponents.0.len();
-        if sc.saved.len() < n { sc.saved.resize(n, None); }
-        if !sc.ended {
-            if let (Some(anim), Some((_, disc_path))) = (r.anim.as_ref(), lib.disc_elf.as_ref()) {
-                let missing = sc.clips.iter().any(|name| {
-                    !name.is_empty() && anim.clip_id_by_name(name).is_some_and(|cid| !anim.is_clip_loaded(cid))
-                });
-                if missing {
-                    if let Ok(disc) = tricky_data::disc::Disc::open(disc_path) {
-                        let mut files = tricky_data::big::Files::new(disc);
-                        if files.mount_game_archives().is_ok() {
-                            // the race scenes' own list is open from the race's start (`open_race_scene_files`); this
-                            // loads by name what a played scene asks for besides
-                            anim.ensure_scene_clips_loaded(&sc.clips, |p| files.load(p).ok().flatten());
-                        }
-                    }
-                }
-            }
-        }
-        for k in 0..n {
-            let rr: &mut Rider = if k == 0 { &mut *r } else { &mut opponents.0[k - 1].rider };
-            if sc.ended {
-                if let Some((p, yaw)) = sc.saved[k].take() { rr.pos = p; rr.yaw = yaw; rr.vel = Vec3::ZERO; rr.grounded = false; rr.set_motion(1); }
-                if rr.ctl == tricky_game::rider::control_tick::SCRIPTED {
-                    rr.set_control(tricky_game::rider::control_tick::CRUISE);
-                }
-                if let Some(a) = &rr.anim {
-                    if a.clip_type(0) == 13 {
-                        a.play_clip(0x1ff, 0, 5, &mut tricky_game::rand::rand_game);
-                    }
-                }
-            } else if let Some(slot_i) = sc.slot(k) {
-                if let Some(Some((p, yaw))) = sc.spots.get(slot_i) {
-                    if sc.saved[k].is_none() { sc.saved[k] = Some((rr.pos, rr.yaw)); }
-                    // the scene's heights are the stage floor's own (the stage is not part of the snow)
-                    rr.pos = *p;
-                    rr.grounded = true;
-                    rr.set_motion(2);
-                    rr.yaw = *yaw;
-                    rr.vel = Vec3::ZERO;
-                }
-                if let Some(clip_name) = sc.clips.get(slot_i) {
-                    if let Some(a) = rr.anim.clone() {
-                        if let Some(cid) = a.clip_id_by_name(clip_name).filter(|&cid| a.is_clip_loaded(cid)) {
-                            rr.set_control(tricky_game::rider::control_tick::SCRIPTED);
-                            if a.clip(0) != cid {
-                                a.set_stance(0);
-                                a.play_clip(cid, 0, 5, &mut tricky_game::rand::rand_game);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if sc.ended { race.0.scene = None; }
     }
     // which way the course runs where each rider is (pushing, getting up after a fall)
     let dir_at = |line: &[Vec3], i: usize| -> Option<Vec3> {
@@ -3235,26 +3175,11 @@ fn animate_visuals(
         };
         // standing up once stopped over the line (finish state 2)
         let finished = r.fin.is_some_and(|f| f.0 >= 2);
-        // the game's own `AnimCtl_BlendPose` / `Boarder_UpdatePose` (rows G5d3–G5d5) when disc animations are live,
-        // including pre-/post-race scene clips (`clip_type(0) == 13`, `ctl == SCRIPTED`), falling back to `lib.scenes`
-        // or the legacy clip picker (`animate`) only when `TRICKY_DISC` is absent or a scene clip is not loaded.
-        let k = match vis.who { Who::Player => 0, Who::Ai(i) => i + 1 };
-        let anim_playing_scene = r.anim.as_ref().is_some_and(|a| a.clip_type(0) == 13);
-        let scene_sample = if anim_playing_scene {
-            None
-        } else {
-            race.0.scene.as_ref().filter(|s| !s.ended).and_then(|sc| {
-                let set = lib.scenes.as_ref()?;
-                let c = sc.slot(k).and_then(|i| sc.clips.get(i)).and_then(|n| set.get(n))?;
-                Some(c.at((sc.t * character::ANIM_FPS) % c.len().max(1.0), true))
-            })
-        };
+        // the game's own `AnimCtl_BlendPose` / `Boarder_UpdatePose` (rows G5d3–G5d5, E11m) when disc animations are
+        // live, including pre-/post-race scene clips (`clip_type(0) == 13`, `ctl == SCRIPTED`).
         let board_model = lib.shapes.get(vis.shape).and_then(|s| s.as_ref()).or(lib.board.as_ref());
-        let pose_snap = if scene_sample.is_none() {
-            r.anim.as_ref().and_then(|a| a.pose_snapshot())
-        } else {
-            None
-        };
+        let pose_snap = r.anim.as_ref().and_then(|a| a.pose_snapshot());
+        let scene_sample: Option<character::Sample> = None;
         // posed by the game's `Boarder_UpdatePose` 0x129628 the bones are relative to its own frame (the attitude
         // rider+0x170 it starts from, `board_frame_raw`), and already hold the slope, the lean, the spin and the
         // flip: the body is drawn in that frame alone. (Drawing them in the port's heading-on-the-snow frame and
@@ -3565,12 +3490,12 @@ fn open_race_scene_files(anim: Option<&tricky_game::animhost::RiderAnim>, ids: &
 }
 
 fn chase_camera(
-    tick: Res<GameTick>, rider: Res<RiderRes>, world: Res<World>, mut chase: ResMut<CamRes>,
+    tick: Res<GameTick>, mut rider: ResMut<RiderRes>, world: Res<World>, mut chase: ResMut<CamRes>,
     (game, mut career, mut roster, lib): (Res<ui::Game>, ResMut<ui::CareerRes>, ResMut<ui::RosterRes>, Res<CharLib>),
     mut cam: Single<(&mut Transform, &mut Projection), (With<FlyCam>, Without<RiderModel>)>,
     keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut flash: Local<f32>, mut label: Query<&mut Text, With<CamLabel>>,
     mut race: ResMut<RaceRes>, (mut fallback_director, mut started, mut scene_files): (Local<bool>, Local<bool>, Local<bool>),
-    opponents: Res<Opponents>,
+    mut opponents: ResMut<Opponents>,
     (mut wa, mut shake_st): (Option<ResMut<worldanim::WorldAnim>>, Local<(f32, f32, f32)>),
 ) {
     if let Some(cml) = race.0.cml.clone() {
@@ -3593,7 +3518,6 @@ fn chase_camera(
             *fallback_director = false;
             race.0.intro = false;
         }
-        if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
     } else if use_game_scenes {
         let total_riders = (1 + opponents_n) as i32;
         // once a race, before its first scene step (the rider's animations may come a few frames after the race)
@@ -3611,18 +3535,15 @@ fn chase_camera(
                 };
                 let step = roster.scenes.step_end_race(&career.0, total_riders, cam_running, skip, &mut marker_fn);
                 if let Some(script) = step.start_script {
-                    if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                     chase.0.start_script(&script);
                 } else if step.stop_script {
                     chase.0.stop_script();
-                    if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                 }
                 if step.done {
                     chase.0.stop_script();
                     race.0.intro = false;
                     chase.0.cut();
                     race.0.post = 3;
-                    if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                 }
             } else {
                 race.0.post = 3;
@@ -3649,17 +3570,14 @@ fn chase_camera(
                     };
                     let step = roster.scenes.step_pre_race(&career.0, total_riders, cam_running, skip, &mut marker_fn);
                     if let Some(script) = step.start_script {
-                        if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                         chase.0.start_script(&script);
                     } else if step.stop_script {
                         chase.0.stop_script();
-                        if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                     }
                     if step.done {
                         chase.0.stop_script();
                         race.0.intro = false;
                         chase.0.cut();
-                        if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
                     }
                 }
             }
@@ -3702,71 +3620,116 @@ fn chase_camera(
     }
     *flash = (*flash - tick.frame_dt).max(0.0);
     for mut t in label.iter_mut() { t.0 = if *flash > 0.0 { chase.0.name().to_uppercase() } else { String::new() }; }
-    // the exact game camera (rows E11d, E11l) on all riders in race order, by the ticks run (`GameTick`)
-    let mut all_riders: Vec<&Rider> = Vec::with_capacity(1 + opponents.0.len());
-    all_riders.push(&rider.0);
-    for o in &opponents.0 {
-        all_riders.push(&o.rider);
+    // the exact game camera (rows E11d, E11l, E11m) on all riders in race order, by the ticks run (`GameTick`)
+    let (mut pos, mut look) = {
+        let mut all_riders: Vec<&Rider> = Vec::with_capacity(1 + opponents.0.len());
+        all_riders.push(&rider.0);
+        for o in &opponents.0 {
+            all_riders.push(&o.rider);
+        }
+        chase.0.set_laps((0..all_riders.len()).map(|k| race.0.laps_left(k)).collect());
+        chase.0.update_riders(&world.0, &all_riders, 0, tick.dt())
+    };
+    if !use_game_scenes && *fallback_director && (!chase.0.script_running() || skip) {
+        chase.0.stop_script();
+        *fallback_director = false;
+        race.0.intro = false;
+        chase.0.cut();
+        if race.0.post == 2 { race.0.post = 3; }
     }
-    chase.0.set_laps((0..all_riders.len()).map(|k| race.0.laps_left(k)).collect());
-    let (mut pos, mut look) = chase.0.update_riders(&world.0, &all_riders, 0, tick.dt());
-    if let Some(cml) = race.0.cml.clone() {
-        if chase.0.script_active() || *fallback_director {
-            if std::env::var("TRICKY_INTRODBG").is_ok() {
-                eprintln!("intro: running {} active {} pos {:?} scene {:?}", chase.0.script_running(), chase.0.script_active(), chase.0.pos, chase.0.script_scene());
-            }
-            // STANDIN (row E11m): the riders' scene started and stopped by the camera script
-            let want = if !chase.0.script_running() && !chase.0.script_active() { None } else { chase.0.script_scene().map(str::to_string) };
-            let stage = race.0.stage;
-            let finish_area = race.0.finish_area;
-            let cast = race.0.cast.clone();
-            let riders = 1 + opponents_n;
-            match (&mut race.0.scene, want) {
-                (Some(sc), Some(n)) if sc.name == n && !sc.ended => { sc.t += tick.dt(); }
-                (cur, Some(n)) => {
-                    let actors = cml.scene_actors(&n);
-                    let spots = actors.iter().map(|a| {
-                        let sp = a.spot;
-                        if !sp.place { return None; }
-                        // frame 1: relative to the start stage area, 2: the finish area
-                        let area = match sp.frame { 1 => stage, 2 => finish_area, _ => None };
-                        let (p, yaw) = match area {
-                            Some((loc, rot)) => { let x = rot * Vec3::X; (loc + rot * sp.pos, sp.yaw + x.y.atan2(x.x)) }
-                            None => (sp.pos, sp.yaw),
-                        };
-                        // game (x, y, z) cm, facing (cos yaw, sin yaw) -> Bevy metres and our yaw
-                        Some((Vec3::new(p.x, p.z, -p.y) * WORLD_SCALE, yaw - std::f32::consts::FRAC_PI_2))
-                    }).collect();
-                    let saved = cur.as_ref().map(|c| c.saved.clone()).unwrap_or_default();
-                    let (clips, slot_of) = if use_game_scenes {
-                        let mut r_chars = Vec::with_capacity(riders);
-                        let mut r_boards = Vec::with_capacity(riders);
-                        r_chars.push(lib.chars.get(lib.player).map_or(0, |c| c.data as u32));
-                        r_boards.push(rider.0.stats.kind as u32);
-                        for o in &opponents.0 {
-                            r_chars.push(lib.chars.get(o.character).map_or(0, |c| c.data as u32));
-                            r_boards.push(o.rider.stats.kind as u32);
-                        }
-                        roster.scenes.assign_scene_actors(&actors, &r_chars, &r_boards, 0, &cml)
-                    } else {
-                        match &cast { Some(c) => { let mut c = c.clone(); c.riders = riders; intro::post_scene(&n, &c) } None => (intro::scene_clips(&n), Vec::new()) }
-                    };
-                    *cur = Some(intro::SceneState { clips, name: n, spots, t: 0.0, saved, ended: false, slot_of });
+    // Apply scene commands emitted by `CamScript_StartScene` 0x176850, `RaceScene_UpdateCastClips` 0x177020, and
+    // `CamScript_ResetActorAnims` 0x176f38 (row E11m) onto the race's riders.
+    let n_riders = 1 + opponents.0.len();
+    if race.0.scene_saved.len() < n_riders {
+        race.0.scene_saved.resize(n_riders, None);
+    }
+    race.0.in_scene = chase.0.scene_active();
+    let scene_cmds = chase.0.take_scene_cmds();
+    if !scene_cmds.is_empty() {
+        let mut missing_clips: Vec<String> = Vec::new();
+        for cmd in &scene_cmds {
+            if let tricky_game::camera_host::SceneCmd::PlayClip { rider: k, clip_key } = *cmd {
+                if k >= n_riders { continue; }
+                let (ch, bc, anim) = if k == 0 {
+                    (lib.chars.get(lib.player).map_or(0, |c| c.data as u32), rider.0.stats.kind as u32, rider.0.anim.as_ref())
+                } else {
+                    let o = &opponents.0[k - 1];
+                    (lib.chars.get(o.character).map_or(0, |c| c.data as u32), o.rider.stats.kind as u32, o.rider.anim.as_ref())
+                };
+                if let (Some(a), Some((_, name))) = (anim, roster.scenes.resolve_cast_clip(clip_key, bc, ch)) {
+                    if a.clip_id_by_name(&name).is_some_and(|cid| !a.is_clip_loaded(cid)) {
+                        missing_clips.push(name);
+                    }
                 }
-                (Some(sc), None) => { sc.ended = true; }
-                (None, None) => {}
-            }
-            if !use_game_scenes && (*fallback_director && (!chase.0.script_running() || skip)) {
-                if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
-                chase.0.stop_script();
-                *fallback_director = false;
-                race.0.intro = false;
-                chase.0.cut();
-                if race.0.post == 2 { race.0.post = 3; }
-            } else if !chase.0.script_running() && !chase.0.script_active() {
-                if let Some(sc) = race.0.scene.as_mut() { sc.ended = true; }
             }
         }
+        if !missing_clips.is_empty() {
+            if let (Some(anim), Some((_, disc_path))) = (rider.0.anim.as_ref(), lib.disc_elf.as_ref()) {
+                if let Ok(disc) = tricky_data::disc::Disc::open(disc_path) {
+                    let mut files = tricky_data::big::Files::new(disc);
+                    if files.mount_game_archives().is_ok() {
+                        anim.ensure_scene_clips_loaded(&missing_clips, |p| files.load(p).ok().flatten());
+                    }
+                }
+            }
+        }
+        for cmd in scene_cmds {
+            match cmd {
+                tricky_game::camera_host::SceneCmd::PlaceRider { rider: k, pos: gpos, heading } => {
+                    if k >= n_riders { continue; }
+                    let rr: &mut Rider = if k == 0 { &mut rider.0 } else { &mut opponents.0[k - 1].rider };
+                    if race.0.scene_saved[k].is_none() {
+                        race.0.scene_saved[k] = Some((rr.pos, rr.yaw));
+                    }
+                    // game (x, y, z) cm, facing (cos yaw, sin yaw) -> Bevy metres and our yaw
+                    rr.pos = Vec3::new(gpos[0], gpos[2], -gpos[1]) * WORLD_SCALE;
+                    rr.yaw = heading - std::f32::consts::FRAC_PI_2;
+                    rr.vel = Vec3::ZERO;
+                    rr.grounded = true;
+                    rr.set_motion(2);
+                }
+                tricky_game::camera_host::SceneCmd::PlayClip { rider: k, clip_key } => {
+                    if k >= n_riders { continue; }
+                    let ch = if k == 0 {
+                        lib.chars.get(lib.player).map_or(0, |c| c.data as u32)
+                    } else {
+                        lib.chars.get(opponents.0[k - 1].character).map_or(0, |c| c.data as u32)
+                    };
+                    let rr: &mut Rider = if k == 0 { &mut rider.0 } else { &mut opponents.0[k - 1].rider };
+                    let bc = rr.stats.kind as u32;
+                    if let (Some(a), Some((_, name))) = (rr.anim.clone(), roster.scenes.resolve_cast_clip(clip_key, bc, ch)) {
+                        if let Some(cid) = a.clip_id_by_name(&name).filter(|&cid| a.is_clip_loaded(cid)) {
+                            rr.set_control(tricky_game::rider::control_tick::SCRIPTED);
+                            a.set_stance(0);
+                            a.play_clip(cid, 0, 5, &mut tricky_game::rand::rand_game);
+                        }
+                    }
+                }
+                tricky_game::camera_host::SceneCmd::ResetRiderAnim { rider: k } => {
+                    if k >= n_riders { continue; }
+                    let rr: &mut Rider = if k == 0 { &mut rider.0 } else { &mut opponents.0[k - 1].rider };
+                    if let Some((p, yaw)) = race.0.scene_saved[k].take() {
+                        rr.pos = p;
+                        rr.yaw = yaw;
+                        rr.vel = Vec3::ZERO;
+                        rr.grounded = false;
+                        rr.set_motion(1);
+                    }
+                    if rr.ctl == tricky_game::rider::control_tick::SCRIPTED {
+                        rr.set_control(tricky_game::rider::control_tick::CRUISE);
+                    }
+                    if let Some(a) = &rr.anim {
+                        a.blend_out_all();
+                        if a.clip_type(0) == 13 {
+                            a.play_clip(0x1ff, 0, 5, &mut tricky_game::rand::rand_game);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if std::env::var("TRICKY_INTRODBG").is_ok() && (chase.0.script_active() || *fallback_director) {
+        eprintln!("intro: running {} active {} pos {:?} scene {}", chase.0.script_running(), chase.0.script_active(), chase.0.pos, chase.0.scene_active());
     }
     // the camera on the rider as drawn (row G21, `DrawLerp`) while chasing
     if !chase.0.script_active() {
