@@ -32,8 +32,6 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
-| E1b | Random numbers: the game's `rand` and seeding, used by AI tricks, grabs, announcer, so runs can match the original | unowned | F1 | | [est] Split: E1b1, E1b2 |
-| E1b2 | Replace the xorshift stand-ins (`race.rs`, `props.rs`, `intro.rs`) with the game's streams at the game's call sites, in the game's order | unowned | E1b1 | | Split of E1b; split into E1b2a to E1b2d |
 | E3 | Level files read by our code, as the game reads them, replacing the SSX-Library JSON project folder (`level.rs`) | unowned | E2b | | [repo] level-editing.md. Split before claiming: |
 | E6 | Loading and memory: what the game loads when (load screens, course switch), only as far as it changes behaviour | unowned | E1 | | [est] |
 | E7 | World: terrain tessellation as the game does it, world cells (`World_CellActivate_RunPersistant` 0x25fed0), instance queries `World_QueryInstances` 0x25b878, ray casts `World_RayCast` 0x25aff8 / `World_RayCastInstance` 0x25bf48 | unowned | E3a | | [repo] Split: E7a, E7b, E7c. `collide.rs` (triangle grid of the drawn mesh) is a stand-in for these |
@@ -106,6 +104,8 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| E1b | (umbrella: E1b1, E1b2) All parts done: `Rand_Game` / `Rand_Fx` / `Snd_Rand` streams ported, checked, and wired across every call site in the game's order | P1 | irregulur/neon | 2026-12-06 | 4122e23 |
+| E1b2 | (umbrella: E1b2a–E1b2r2) All parts done: every xorshift stand-in in `race.rs`, `props.rs`, `intro.rs`, `worldanim.rs`, and `worldsound.rs` replaced by the game's RNG streams (`Rand_Game`, `Rand_Fx`, `Snd_Rand`) in the game's order | P1 | irregulur/neon | 2026-12-06 | 4122e23 |
 | G1a5b | (umbrella: G1a5b1, G1a5b2, G1a5b3) All parts done: `Rider::step` runs exact prewind, jump, takeoff, spin, late-trick, and grab wiring on `cPlayer::GetControls`, with `Rider::air_rotation` / `Rider::air_grabs` removed | P2 | irregulur/neon | 2026-12-06 | 9589867 |
 | G1a5b3 | (umbrella: G1a5b3a, G1a5b3b, G1a5b3c) All parts done: jump impulse, exact spin/prewind/late-trick/button-map wiring, flip/spin fixes, and `Rider::air_rotation` removal | P2 | irregulur/neon | 2026-12-06 | 9589867 |
 | G1a5b3b | (umbrella: G1a5b3b1, G1a5b3b2) All parts done + removed legacy `Rider::air_rotation`, `Rider::air_grabs`, `Rider::uber_clip`, `Axis::let_go`, and `Axis::step` fallback in `control_tick::SPIN` (`game/src/rider.rs`, removing 2 `STANDIN`s); updated `tests/rider_score.rs` and `TRICKY_TRICKTEST` (`game/src/race.rs`) to enter `control_tick::SPIN` with `takeoff_wind` (`port-notes/boarder.md`; verified `control_tick` 8/8, `rider_score` 4/4, `spin_air` 2/2, `cargo check --bin tricky-rs`, `function_index.py names`, `check_no_game_files.py`) | P2 | irregulur/neon | 2026-12-06 | 9589867 |
@@ -2328,3 +2328,4 @@ matches the original.
 - 2026-12-06 irregulur/neon: E9t done (a761d3f: `trick_only_ramps` hides mode-switched `Kind::Touch`/`Knock`/`Mover` props in `world.0.off`/`mode_off`, fixing Show-Off snowflakes staying visible & frozen in Race mode).
 - 2026-12-06 irregulur/neon: claimed G1a5b3b (remove remaining `Rider::air_rotation` / `Rider::air_grabs` fallback in `control_tick::SPIN`, update `rider_score` & `TRICKY_TRICKTEST` to use `spin_tick`, and close `G1a5b3b`/`G1a5b3`/`G1a5b`).
 - 2026-12-06 irregulur/neon: G1a5b3b, G1a5b3, G1a5b done (9589867: removed legacy `Rider::air_rotation`/`Rider::air_grabs` fallback in `control_tick::SPIN` and updated `rider_score` & `TRICKY_TRICKTEST` to run `spin_tick`).
+- 2026-12-06 irregulur/neon: closed umbrellas E1b2 and E1b (all sub-rows E1b1 and E1b2a–E1b2r2 already done; zero xorshift stand-ins remain).
