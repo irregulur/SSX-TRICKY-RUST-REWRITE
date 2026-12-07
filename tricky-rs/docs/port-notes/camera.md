@@ -419,3 +419,15 @@ call-outs through `FeEnv`, floats as bits):
 - **Verified**: `camera_host::tests` (7/7 passing with `TRICKY_DISC`, verifying `STG_COM_1` 6-rider placement & clips,
   `FL_WIN_1` transition reset + win clips, and `stop_script` actor reset), `tricky-data` `intro` tests (2/2), and
   `cargo check --bin tricky-rs`.
+
+## App integration: `Cam_Shake` (`ExactCam::set_shake`, row E9s)
+
+- **Proven**: `Cam_Shake` `0x177758` opens the active camera block (`obj + 0x24`), multiplies `p2 * view+0xcc`, and
+  calls `Cam_SetShakeParams` `0x16e8f0` (`view+0xb8 = p3`, `view+0xc4 = amp`), which `CamCamera_EvalPosition`
+  `0x16e900` reads each tick to offset `out.pos` via `shake_table` (`0x335718`/`0x33571c`) while decrementing
+  `view+0xb8` by `1/60`.
+- Added `ExactCam::set_shake(p3, p2)` (`camera_host.rs`) writing directly to the live `CamBlock` in `ExactCam::blocks`,
+  persisted `blk.pos.f_b8` back into `ExactCam::blocks` in `HostCutEnv::eval_pos`, and replaced `E9q`'s host-side
+  shake `STANDIN` in `chase_camera()` (`src/main.rs`) with `chase.0.set_shake(dur, amp)`.
+- **Verified**: `camera_host::tests::exact_cam_set_shake_perturbs_position_and_decays_to_zero` (8/8 passing) and
+  `cargo check --bin tricky-rs`.

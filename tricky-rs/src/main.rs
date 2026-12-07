@@ -3501,7 +3501,7 @@ fn chase_camera(
     keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut flash: Local<f32>, mut label: Query<&mut Text, With<CamLabel>>,
     mut race: ResMut<RaceRes>, (mut fallback_director, mut started, mut scene_files): (Local<bool>, Local<bool>, Local<bool>),
     mut opponents: ResMut<Opponents>,
-    (mut wa, mut shake_st): (Option<ResMut<worldanim::WorldAnim>>, Local<(f32, f32, f32)>),
+    mut wa: Option<ResMut<worldanim::WorldAnim>>,
 ) {
     if let Some(cml) = race.0.cml.clone() {
         chase.0.set_cml(cml);
@@ -3625,6 +3625,16 @@ fn chase_camera(
     }
     *flash = (*flash - tick.frame_dt).max(0.0);
     for mut t in label.iter_mut() { t.0 = if *flash > 0.0 { chase.0.name().to_uppercase() } else { String::new() }; }
+    // Live `.ssf` op 23 (`Cam_Shake` 0x177758 -> `Cam_SetShakeParams` 0x16e8f0, row E9s): forward script shakes
+    // for the player's camera directly into `ExactCam::set_shake` before stepping `cBxCamera::vf1`.
+    if let Some(wa) = wa.as_deref_mut() {
+        let player_handle = rider.0.slot as u32 + 1;
+        for (who, dur, amp) in wa.cam_shakes.drain(..) {
+            if who == player_handle {
+                chase.0.set_shake(dur, amp);
+            }
+        }
+    }
     // the exact game camera (rows E11d, E11l, E11m) on all riders in race order, by the ticks run (`GameTick`)
     let (mut pos, mut look) = {
         let mut all_riders: Vec<&Rider> = Vec::with_capacity(1 + opponents.0.len());
@@ -3740,35 +3750,6 @@ fn chase_camera(
     if !chase.0.script_active() {
         let shift = rider.1.at(rider.0.pos) - rider.0.pos;
         (pos, look) = (pos + shift, look + shift);
-    }
-    // Live `.ssf` op 23 (`Cam_Shake` 0x177758 -> `Cam_SetShakeParams` 0x1762c8): drain script shake events for the
-    // player's camera and apply a decaying shake offset while playing.
-    // STANDIN: host-side decaying shake offset until `ExactCam::set_shake` is wired into `camera_host.rs` (after E11p).
-    if let Some(wa) = wa.as_deref_mut() {
-        let player_handle = rider.0.slot as u32 + 1;
-        for (who, dur, amp) in wa.cam_shakes.drain(..) {
-            if who == player_handle && dur > 0.0 && amp.abs() > 0.0 {
-                shake_st.0 = shake_st.0.max(dur);
-                shake_st.1 = shake_st.1.max(amp.abs().min(50.0) * WORLD_SCALE);
-            }
-        }
-    }
-    if game.screen == ui::Screen::Playing && shake_st.0 > 0.0 {
-        let dt = tick.dt();
-        shake_st.0 = (shake_st.0 - dt).max(0.0);
-        shake_st.2 += dt * 42.0;
-        let mag = shake_st.1 * (shake_st.0 * 4.0).clamp(0.0, 1.0);
-        let jitter = Vec3::new(
-            (shake_st.2 * 1.13).sin() * mag,
-            (shake_st.2 * 1.71).cos() * mag * 0.7,
-            (shake_st.2 * 0.89).sin() * mag * 0.5,
-        );
-        pos += jitter;
-        if shake_st.0 == 0.0 {
-            shake_st.1 = 0.0;
-        }
-    } else if game.screen != ui::Screen::Playing {
-        *shake_st = (0.0, 0.0, 0.0);
     }
     let mut use_exact_basis = true;
     let mut roll = chase.0.roll;

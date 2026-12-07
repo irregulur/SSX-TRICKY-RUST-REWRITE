@@ -507,6 +507,21 @@ impl ExactCam {
         std::mem::take(&mut self.scene_cmds)
     }
 
+    /// `Cam_Shake` 0x177758 -> `Cam_SetShakeParams` 0x16e8f0: set shake duration `p3` (seconds, view `+0xb8`) and
+    /// amplitude `p2 * view+0xcc` (cm, view `+0xc4`) on the currently active camera block (`obj + 0x24`, row E9s).
+    pub fn set_shake(&mut self, p3: f32, p2: f32) {
+        let raw = read_name_at(&self.obj, 0x24);
+        let name = String::from_utf8_lossy(&raw).into_owned();
+        if !self.blocks.contains_key(&name) {
+            let blk = lookup_cam_block(&self.blocks, self.cml.as_deref(), &raw);
+            self.blocks.insert(name.clone(), blk);
+        }
+        if let Some(blk) = self.blocks.get_mut(&name) {
+            blk.pos.f_c4 = (F(p2) * F(blk.pos.f_cc)).0;
+            blk.pos.f_b8 = p3;
+        }
+    }
+
     /// Current cut fade level (`obj + 0x44c`, from `Camera_UpdateCutFade` 0x174b38).
     pub fn cut_fade_level(&self) -> f32 {
         f32::from_bits(self.obj[0x44c / 4])
@@ -682,7 +697,7 @@ impl ExactCam {
 
         let mut env = HostScriptEnv {
             world,
-            blocks: &self.blocks,
+            blocks: &mut self.blocks,
             cml: self.cml.as_deref(),
             stage_area: self.stage_area,
             finish_area: self.finish_area,
@@ -1413,7 +1428,7 @@ fn lookup_cam_block(
 
 struct HostCutEnv<'a> {
     world: &'a CollisionWorld,
-    blocks: &'a HashMap<String, CamBlock>,
+    blocks: &'a mut HashMap<String, CamBlock>,
     cml: Option<&'a tricky_data::intro::Cml>,
     stage_area: Option<(Vec3, Quat)>,
     finish_area: Option<(Vec3, Quat)>,
@@ -1425,7 +1440,7 @@ struct HostCutEnv<'a> {
     last_dir: &'a mut LastDir,
     collide_counter: &'a mut u32,
     cut_fade: &'a mut CutFade,
-    opened: Vec<Option<CamBlock>>,
+    opened: Vec<Option<(String, CamBlock)>>,
     active_cls: u32,
     last_stage_yaw: f32,
 }
@@ -1456,9 +1471,10 @@ impl ScriptEnv for HostCutEnv<'_> {
 
 impl CutEnv for HostCutEnv<'_> {
     fn class_open(&mut self, name: &[u8]) -> u32 {
+        let key = String::from_utf8_lossy(name).trim_end_matches('\0').to_string();
         let blk = lookup_cam_block(self.blocks, self.cml, name);
         let id = (self.opened.len() + 1) as u32;
-        self.opened.push(Some(blk));
+        self.opened.push(Some((key, blk)));
         self.active_cls = id;
         id
     }
@@ -1471,17 +1487,17 @@ impl CutEnv for HostCutEnv<'_> {
         self.opened
             .get(cls.saturating_sub(1) as usize)
             .and_then(|o| o.as_ref())
-            .map_or(0, |b| b.w170)
+            .map_or(0, |(_, b)| b.w170)
     }
     fn class_f168(&mut self, cls: u32) -> f32 {
         self.opened
             .get(cls.saturating_sub(1) as usize)
             .and_then(|o| o.as_ref())
-            .map_or(30.0, |b| b.f168)
+            .map_or(30.0, |(_, b)| b.f168)
     }
 
     fn eval_pos(&mut self, obj: &mut [u32], flag: u32) -> u32 {
-        let Some(blk) = self.opened.get_mut(self.active_cls.saturating_sub(1) as usize).and_then(|o| o.as_mut()) else {
+        let Some((key, blk)) = self.opened.get_mut(self.active_cls.saturating_sub(1) as usize).and_then(|o| o.as_mut()) else {
             return 0;
         };
         let (ret, stage_yaw) = eval_pos_into_rec(
@@ -1497,12 +1513,15 @@ impl CutEnv for HostCutEnv<'_> {
             self.shake_table,
             self.collide_counter,
         );
+        if let Some(live) = self.blocks.get_mut(key) {
+            live.pos.f_b8 = blk.pos.f_b8;
+        }
         self.last_stage_yaw = stage_yaw;
         ret
     }
 
     fn eval_ang(&mut self, obj: &mut [u32], _flag: u32, eac: u32, t2: u32) {
-        let Some(blk) = self.opened.get(self.active_cls.saturating_sub(1) as usize).and_then(|o| o.as_ref()) else {
+        let Some((_, blk)) = self.opened.get(self.active_cls.saturating_sub(1) as usize).and_then(|o| o.as_ref()) else {
             return;
         };
         let mut timer = f32::from_bits(obj[0x10 / 4]);
@@ -1523,7 +1542,7 @@ impl CutEnv for HostCutEnv<'_> {
 
 struct HostScriptEnv<'a> {
     world: &'a CollisionWorld,
-    blocks: &'a HashMap<String, CamBlock>,
+    blocks: &'a mut HashMap<String, CamBlock>,
     cml: Option<&'a tricky_data::intro::Cml>,
     stage_area: Option<(Vec3, Quat)>,
     finish_area: Option<(Vec3, Quat)>,
@@ -2531,5 +2550,31 @@ mod tests {
             let (p, _) = cam.update(&world, &r, TICK);
             assert!(p.distance(p0) < 0.05, "camera orbited during flip at step {k}: p={p:?} vs p0={p0:?}");
         }
+    }
+
+    #[test]
+    fn exact_cam_set_shake_perturbs_position_and_decays_to_zero() {
+        let world = CollisionWorld::default();
+        let mut r = Rider::new(Vec3::new(0.0, 2.0, 0.0), 0.0);
+        r.grounded = true;
+        r.motion = 2;
+        let mut cam = ExactCam::default();
+        for _ in 0..30 {
+            cam.update(&world, &r, TICK);
+        }
+        let base = cam.pos;
+        // `Cam_Shake` 0x177758 -> `Cam_SetShakeParams` 0x16e8f0: 0.2 s duration, amplitude scale 0.5
+        cam.set_shake(0.2, 0.5);
+        let mut max_dev = 0.0f32;
+        for _ in 0..12 {
+            let (p, _) = cam.update(&world, &r, TICK);
+            max_dev = max_dev.max(p.distance(base));
+        }
+        assert!(max_dev > 0.01, "set_shake should perturb camera position via shake_table (max_dev={max_dev})");
+        // After shake duration expires (+0xb8 <= 0), camera returns to rest
+        for _ in 0..60 {
+            cam.update(&world, &r, TICK);
+        }
+        assert!(cam.pos.distance(base) < 0.05, "camera should return to base after shake expires: {:?} vs {:?}", cam.pos, base);
     }
 }
