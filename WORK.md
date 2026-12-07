@@ -94,7 +94,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h5 | `worldsound.rs`'s placed one-shots (and `boardsound.rs`'s loops): the stereo pan `cBXAudio::ListenerLocate` 0x20e730 gives (Bevy's `AudioSink` has none: a spatial sink or our own mixer), and a one-shot culled past +0x8c and come back within started again from its beginning (`BankInstance_CullByDistance` 0x20b688) | any | | | Gap of X6h4 |
+| X6h5 | `worldsound.rs`'s placed one-shots (and `boardsound.rs`'s loops): the stereo pan `cBXAudio::ListenerLocate` 0x20e730 gives (Bevy's `AudioSink` has none: a spatial sink or our own mixer), and a one-shot culled past +0x8c and come back within started again from its beginning (`BankInstance_CullByDistance` 0x20b688) | any | | | irregulur/lynx (2026-12-06)
 
 ## P5 Later
 
