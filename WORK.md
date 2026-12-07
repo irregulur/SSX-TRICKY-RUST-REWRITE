@@ -84,7 +84,7 @@ matches the original.
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
-| X6h9 | Run `Audio_BigAirMusicDuck` 0x21b828 itself (ported in `tricky-rs/game/src/audio_sfx_check.rs`, not run): the duck's start, end and level, the wind's volume slot +0x38a0 and `Audio_CancelMusicDuck` 0x20f8c0, in place of `boardsound.rs`'s and `pathmusic.rs`'s own duck; and play the crowd boxes' bank sounds (`CrowdBox_StartSound` 0x21fc98 → `SndSys_PlayPending`, Crowd.bnk programs 0..2, only logged in `racespeech.rs`) | any | X6h8 | | Gap of X6h8 |
+| X6h9 | Run `Audio_BigAirMusicDuck` 0x21b828 itself (ported in `tricky-rs/game/src/audio_sfx_check.rs`, not run): the duck's start, end and level, the wind's volume slot +0x38a0 and `Audio_CancelMusicDuck` 0x20f8c0, in place of `boardsound.rs`'s and `pathmusic.rs`'s own duck; and play the crowd boxes' bank sounds (`CrowdBox_StartSound` 0x21fc98 → `SndSys_PlayPending`, Crowd.bnk programs 0..2, only logged in `racespeech.rs`) | any | X6h8 | irregulur/lynx (2026-12-07) | Gap of X6h8 |
 
 ## P5 Later
 
@@ -2354,3 +2354,4 @@ matches the original.
 - 2026-12-07 irregulur/lynx: X6h7 done (c5a9f4e); added X6h8.
 - 2026-12-07 irregulur/lynx: claimed X6h8.
 - 2026-12-07 irregulur/lynx: X6h8 done (a336df9); added X6h9.
+- 2026-12-07 irregulur/lynx: claimed X6h9.
