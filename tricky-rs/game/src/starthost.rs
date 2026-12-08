@@ -1,0 +1,612 @@
+//! The start screen hosted (board row E1k2b): `cStartScreenSingle` ([`crate::start_screen`], E1f) run on the
+//! game's own bytes as `App_MainLoop` 0x17c6e8 runs the app's first module, over the virtual memory card
+//! ([`crate::libmc`], E1k2a). Every function the screen calls is answered here by address with its port: the card
+//! driver (`cPS2MemCard`, [`crate::memcard`]), the text box ([`crate::textbox`]), the font and the wide strings
+//! ([`crate::fontdraw`], [`crate::font`], [`crate::wstr`]), the sprite sets ([`crate::spriteload`],
+//! [`crate::hudsprites`]). What the screen draws is kept as a list ([`Draw`]) for the app to show; the renderer, the
+//! pad and the files are the host's.
+//!
+//! The memory: one 32 MB block as the PS2's, the executable's segment at its address, the app's objects
+//! (`gApp` 0x337c58: +0x24 the input, +0x50 the strings, +0x724 the renderer, +0x728 the sprite sets) in the arena
+//! from 0x1000000, a heap after them and a stack at the top.
+
+use std::collections::HashMap;
+
+use crate::fe3dstate::{FeEnv, GAPP};
+use crate::hudsprites::SpritesEnv;
+use crate::libmc::VirtualCard;
+use crate::libsnd_dsp::SndMem;
+use crate::pf::Mem;
+use crate::ps2f::F;
+use crate::spriteload::SpriteEnv;
+use crate::textbox::{TextBoxEnv, DRAWER};
+use crate::{fontdraw as fd, memcard as mc, start_screen as ss, textbox as tb};
+
+/// The files the host reads (the disc's, by the game's path)
+pub type Files = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send + Sync>;
+
+/// What the screen drew this frame, in the game's 640 × 480 screen. The colours are (r, g, b, a), 0..1.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Draw {
+    /// A quad: the texture's index in [`StartHost::textures`] (`u32::MAX` none), its corners as fractions of the
+    /// texture (f16..f19 as the game passes them: v0, u0, u1, v1)
+    Quad { sheet: u32, uv: [f32; 4], x: f32, y: f32, w: f32, h: f32, rgba: [f32; 4] },
+    /// A string in the start screen's font (`data/fonts/menu.sfn` at 1.8 × 1.4), at its pen
+    Text { text: String, x: f32, y: f32, scale: f32, rgba: [f32; 4] },
+}
+
+const RAM: u32 = 0x0200_0000;
+const ARENA: u32 = 0x0100_0000;
+const APP: u32 = ARENA;
+const INPUT: u32 = ARENA + 0x800;
+const DEVICE: u32 = ARENA + 0x840;
+const RENDERER: u32 = ARENA + 0x900;
+/// The renderer's table (its +0x10): slot `off` calls `REND_BASE + off + 4` (no function of the game is up here)
+const RVT: u32 = ARENA + 0xa00;
+const REND_BASE: u32 = 0xf000_0000;
+/// The sound object (`gAudio` 0x343050) and its table at +4: every slot `SOUND_FN`
+const SOUND: u32 = ARENA + 0xe00;
+const SOUND_VT: u32 = ARENA + 0xe40;
+const SOUND_FN: u32 = 0xf100_0000;
+const STRINGS: u32 = ARENA + 0xf00;
+const SETS: u32 = ARENA + 0x1000;
+const HEAP: u32 = ARENA + 0x10_0000;
+const STACK_TOP: u32 = RAM - 0x1_0000;
+const NO_SHEET: u32 = u32::MAX;
+
+/// Everything but the memory: the calls' answers
+pub struct Env {
+    card: VirtualCard,
+    loc: Option<tricky_data::loc::LocFile>,
+    files: Files,
+    strings: HashMap<u32, u32>,
+    heap: u32,
+    sp: u32,
+    textures: Vec<String>,
+    pending_name: Option<String>,
+    draws: Vec<Draw>,
+    sheet: u32,
+    layer: u32,
+    /// the async loads in flight (`AsyncFile_Load` 0x2c5e20): their files
+    loads: HashMap<u32, Option<Vec<u8>>>,
+    /// `Career_Start` 0x163358 was called (no career came from the card)
+    career_started: bool,
+    /// the functions called that the host does not answer (each once)
+    pub unknown: Vec<u32>,
+}
+
+/// The start screen with its memory and its calls' answers
+pub struct StartHost {
+    pub m: Mem,
+    pub env: Env,
+    /// the screen (`StartScreenSingle_Create` 0x184318)
+    pub screen: u32,
+    done: bool,
+}
+
+struct Snd<'a>(&'a mut Mem);
+impl SndMem for Snd<'_> {
+    fn r8(&self, a: u32) -> u8 {
+        self.0.r8(a)
+    }
+    fn w8(&mut self, a: u32, v: u8) {
+        self.0.w8(a, v)
+    }
+}
+
+fn rf(m: &Mem, a: u32) -> f32 {
+    f32::from_bits(m.r32(a))
+}
+
+fn ascii(m: &Mem, mut a: u32) -> String {
+    let mut s = String::new();
+    while a != 0 && m.r8(a) != 0 {
+        s.push(m.r8(a) as char);
+        a += 1;
+    }
+    s
+}
+
+fn wide(m: &Mem, mut a: u32) -> String {
+    let mut s = String::new();
+    while a != 0 && m.r16(a) != 0 {
+        s.push(char::from_u32(m.r16(a) as u32).unwrap_or('?'));
+        a += 2;
+    }
+    s
+}
+
+fn put_ascii(m: &mut Mem, a: u32, s: &str) {
+    for (k, b) in s.bytes().chain([0]).enumerate() {
+        m.w8(a + k as u32, b);
+    }
+}
+
+/// How many integer arguments a function the screen calls through [`FeEnv`] takes before its floats (f12..), for
+/// the ones that take floats
+fn int_args(f: u32) -> Option<usize> {
+    Some(match f {
+        0x1961f0 | 0x196070 | 0x1961e8 | 0x19b730 | 0x19bdf8 | 0x19b108 | 0x182040 => 1,
+        0x19d0c0 | 0x19cf70 | 0x1fc178 | 0x14eed0 => 2,
+        0x19dc78 | 0x19da30 => 3,
+        _ => return None,
+    })
+}
+
+impl StartHost {
+    /// The screen made on the executable `elf` (`SLUS_203.26`), the language's strings, the files and the card's
+    /// folder; then entered and started as `App_MainLoop` does the first module (its +0x10, then +0x28)
+    pub fn new(elf: &[u8], loc: Option<tricky_data::loc::LocFile>, files: Files, card: impl Into<std::path::PathBuf>) -> Self {
+        let mut m = Mem { regions: vec![(0, vec![0; RAM as usize])] };
+        // the ELF's segments at their addresses
+        let r32 = |o: usize| elf.get(o..o + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+        let r16 = |o: usize| elf.get(o..o + 2).map_or(0, |b| u16::from_le_bytes(b.try_into().unwrap()) as u32);
+        let (phoff, phn) = (r32(0x1c) as usize, r16(0x2c) as usize);
+        for k in 0..phn {
+            let p = phoff + 0x20 * k;
+            if r32(p) != 1 {
+                continue;
+            }
+            let (off, at, size) = (r32(p + 4) as usize, r32(p + 8), r32(p + 0x10) as usize);
+            for (i, b) in elf.get(off..off + size).unwrap_or(&[]).iter().enumerate() {
+                m.w8(at + i as u32, *b);
+            }
+        }
+        m.w32(GAPP, APP);
+        m.w32(APP + 0x24, INPUT);
+        m.w32(INPUT + 0x14, 1);
+        m.w32(APP + 0x50, STRINGS);
+        m.w32(APP + 0x724, RENDERER);
+        m.w32(APP + 0x728, SETS);
+        m.w32(RENDERER + 0x10, RVT);
+        for off in (0..0x400).step_by(8) {
+            m.w32(RVT + off, 0);
+            m.w32(RVT + off + 4, REND_BASE + off + 4);
+        }
+        m.w32(crate::game_main::SOUND, SOUND);
+        m.w32(SOUND + 4, SOUND_VT);
+        for off in (0..0x40).step_by(8) {
+            m.w32(SOUND_VT + off + 4, SOUND_FN);
+        }
+        let mut env = Env {
+            card: VirtualCard::new(card),
+            loc,
+            files,
+            strings: HashMap::new(),
+            heap: HEAP,
+            sp: STACK_TOP,
+            textures: Vec::new(),
+            pending_name: None,
+            draws: Vec::new(),
+            sheet: NO_SHEET,
+            layer: 0,
+            loads: HashMap::new(),
+            career_started: false,
+            unknown: Vec::new(),
+        };
+        let screen = ss::create(&mut m, &mut env);
+        env.vcall(&mut m, screen, 0x10);
+        env.vcall(&mut m, screen, 0x28);
+        StartHost { m, env, screen, done: false }
+    }
+
+    /// One frame of `App_MainLoop` with the pad's buttons (the game's bits) last frame and now: the module is
+    /// asked to leave (+0x18: the next module, `cFirstLoad`, is always ready here); else its update (+0x30) and
+    /// draw (+0x38). Whether the screen has left.
+    pub fn frame(&mut self, prev: u32, now: u32) -> bool {
+        if self.done {
+            return true;
+        }
+        let (m, e, s) = (&mut self.m, &mut self.env, self.screen);
+        m.w32(DEVICE + 0xc, prev);
+        m.w32(DEVICE + 0x10, now);
+        e.draws.clear();
+        if e.vcall(m, s, 0x18) != 0 {
+            self.done = true;
+            return true;
+        }
+        e.draws.clear();
+        e.vcall(m, s, 0x30);
+        e.vcall(m, s, 0x38);
+        false
+    }
+
+    /// What the screen drew in its last frame
+    pub fn draws(&self) -> &[Draw] {
+        &self.env.draws
+    }
+
+    /// The textures the screen's sprites use, by their shape's name in their file (`data/textures/fe_1.ssh`)
+    pub fn textures(&self) -> &[String] {
+        &self.env.textures
+    }
+
+    /// The screen's state (+0x3cc4)
+    pub fn state(&self) -> u32 {
+        self.m.r32(self.screen + 0x3cc4)
+    }
+
+    /// The career's saved part (`Career` +8, 0x27d4 bytes) when the screen took it from the card (+0x3cb0), else
+    /// `None` (then `Career_Start` 0x163358 started a new one)
+    pub fn loaded_career(&self) -> Option<Vec<u8>> {
+        (self.m.r32(self.screen + 0x3cb0) != 0 && !self.env.career_started)
+            .then(|| (0..ss::BLOCK_SIZE).map(|k| self.m.r8(crate::game_main::CAREER + 8 + k)).collect())
+    }
+}
+
+impl Env {
+    /// A virtual call on `obj` (its table at +0)
+    fn vcall(&mut self, m: &mut Mem, obj: u32, off: u32) -> u32 {
+        let vt = m.r32(obj);
+        let me = obj.wrapping_add(m.r16(vt + off) as i16 as u32);
+        let f = m.r32(vt + off + 4);
+        self.game(m, f, &[me], &[])
+    }
+
+    /// `n` bytes of the stack (freed when the call that took them returns)
+    fn stack(&mut self, n: u32) -> u32 {
+        self.sp = (self.sp - n) & !0xf;
+        self.sp
+    }
+
+    /// STANDIN: a heap that only grows, for `EAMem_Alloc` 0x2ccf70 (the screen frees nothing it needs again)
+    fn alloc(&mut self, n: u32) -> u32 {
+        let p = self.heap;
+        self.heap = (self.heap + n + 0xf) & !0xf;
+        assert!(self.heap < STACK_TOP - 0x10_0000, "start screen host: out of heap");
+        p
+    }
+
+    /// A file put in the heap: its address (0 for none)
+    fn file(&mut self, m: &mut Mem, bytes: Option<&[u8]>) -> u32 {
+        let Some(b) = bytes else { return 0 };
+        let p = self.alloc(b.len() as u32);
+        for (k, v) in b.iter().enumerate() {
+            m.w8(p + k as u32, *v);
+        }
+        p
+    }
+
+    fn colour(m: &Mem, c: u32) -> [f32; 4] {
+        [rf(m, c + 4), rf(m, c + 8), rf(m, c + 0xc), rf(m, c)]
+    }
+
+    /// The renderer's function at slot `off + 4` (`a[0]` the renderer)
+    fn renderer(&mut self, m: &Mem, slot: u32, a: &[u32]) -> u32 {
+        if slot == 0x154 {
+            self.pending_name = Some(ascii(m, a.get(2).copied().unwrap_or(0)));
+        }
+        let x = |k: usize| a.get(k).copied().unwrap_or(0);
+        match slot {
+            // the display's width and height
+            0x5c => 640,
+            0x64 => 480,
+            // ready to draw, the frame drawn
+            0x74 | 0x7c => 1,
+            // a shape made a texture (the shape, its name): its index
+            0x154 => {
+                self.textures.push(self.pending_name.take().unwrap_or_default());
+                (self.textures.len() - 1) as u32
+            }
+            0x1d4 => {
+                self.layer = x(1);
+                0
+            }
+            0x1dc => self.layer,
+            0x1f4 => {
+                self.sheet = x(1);
+                0
+            }
+            _ => 0,
+        }
+    }
+
+    /// `Font_ParseSfn` 0x19c858(font, path, flag) (`hud_eamem_x3t_check::font_parse_sfn`): +0 the flag, the file
+    /// loaded (`File_LoadAlloc`, flags 0x10 without the flag) and its glyphs parsed into a table of the heap, the
+    /// scales 1
+    fn font_parse_sfn(&mut self, m: &mut Mem, font: u32, path: u32, flag: u32) {
+        m.w32(font, flag);
+        let name = ascii(m, path);
+        let sfn = (self.files)(&name).unwrap_or_default();
+        let count = if sfn.len() > 0xc { u16::from_le_bytes([sfn[0xa], sfn[0xb]]) as u32 } else { 0 };
+        let table = self.alloc(12 * count.max(1));
+        crate::font::parse_glyphs(m, font, &sfn, 0, 0, table);
+        m.w32(font + 0x1c, 0x3f80_0000);
+        m.w32(font + 0x18, 0x3f80_0000);
+    }
+
+    /// `sprintf` 0x2fca28 (newlib's) for the `%s` and `%d` the screen and the card use; the arguments from a2 on
+    fn sprintf(m: &mut Mem, dst: u32, fmt: u32, args: &[u32]) -> u32 {
+        let f = ascii(m, fmt);
+        let (mut s, mut k, mut it) = (String::new(), 0, f.chars());
+        while let Some(c) = it.next() {
+            if c != '%' {
+                s.push(c);
+                continue;
+            }
+            let arg = args.get(k).copied().unwrap_or(0);
+            match it.next() {
+                Some('s') => s += &ascii(m, arg),
+                Some('d') => s += &(arg as i32).to_string(),
+                Some('%') => {
+                    s.push('%');
+                    continue;
+                }
+                Some(c) => s.push(c),
+                None => break,
+            }
+            k += 1;
+        }
+        put_ascii(m, dst, &s);
+        s.len() as u32
+    }
+
+    /// The wide formatter (`WStr_VFormat` 0x2c48e8) over the arguments from a2, spilled to 8-byte slots as
+    /// `WStr_Format` 0x17ce38 does
+    fn wformat(&mut self, m: &mut Mem, dst: u32, fmt: u32, args: &[u32]) -> u32 {
+        let slots = self.stack(0x40);
+        for k in 0..6 {
+            let v = args.get(k).copied().unwrap_or(0);
+            m.w32(slots + 8 * k as u32, v);
+            m.w32(slots + 8 * k as u32 + 4, if (v as i32) < 0 { u32::MAX } else { 0 });
+        }
+        crate::wstr::vformat(m, dst, fmt, slots)
+    }
+
+    /// Every function the screen and what it calls reach, by address
+    fn game(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[F]) -> u32 {
+        let saved = self.sp;
+        let r = self.dispatch(m, f, a, fl);
+        self.sp = saved;
+        r
+    }
+
+    fn dispatch(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[F]) -> u32 {
+        let x = |k: usize| a.get(k).copied().unwrap_or(0);
+        let g = |k: usize| fl.get(k).copied().unwrap_or(F(0.0));
+        if f >= REND_BASE {
+            return if f == SOUND_FN { 0 } else { self.renderer(m, f - REND_BASE, a) };
+        }
+        if let Some(r) = self.card.call(m, f, a) {
+            return r;
+        }
+        match f {
+            // the start screen's own (`cStartScreenSingle`, its table 0x387950)
+            0x182d08 => ss::enter(m, self, x(0)),
+            0x182ed0 => {
+                let buf = self.stack(0x10);
+                return ss::leave(m, self, x(0), buf);
+            }
+            0x1843f8 => return ss::running(m, x(0)),
+            0x1845a0 => {
+                let buf = self.stack(0x10);
+                ss::single_start(m, self, x(0), buf);
+            }
+            0x1845e0 => {
+                let buf = self.stack(0x70);
+                ss::single_frame(m, self, x(0), buf);
+            }
+            0x185410 => {
+                let buf = self.stack(0x10);
+                return ss::single_draw(m, self, x(0), buf);
+            }
+            0x185430 => {
+                let buf = self.stack(0x600);
+                ss::single_message(m, self, x(0), buf);
+            }
+            0x183538 => {
+                let buf = self.stack(0x10);
+                ss::draw_box(m, self, x(0), x(1), x(2), x(3), buf);
+            }
+            0x1843a0 | 0x184578 => {}
+            ss::INPUT_DEVICE => return DEVICE,
+            // the font
+            ss::FONT_LOAD => self.font_parse_sfn(m, x(0), x(1), x(2)),
+            ss::FONT_CTOR => return fd::font_init(m, x(0), x(1)),
+            ss::FONT_RELEASE => fd::font_free(m, self, x(0)),
+            ss::FONT_DTOR => fd::font_delete(m, self, x(0), x(1)),
+            // the sprite sets: the front end's rectangles, then `data/textures/fe_1.ssh` (set 0x2c9) bound
+            ss::SPRITES_RESET => crate::hud_eamem_x3t_check::sprite_set_init_front_end_rects(&mut Snd(m), x(0)),
+            ss::SPRITES_PICK => crate::spriteload::load(m, self, 0, x(0), x(1), x(2)),
+            crate::spriteload::FILE_LOAD => {
+                let name = ascii(m, x(0));
+                let b = (self.files)(&name);
+                let p = self.file(m, b.as_deref());
+                return p;
+            }
+            // the memory card: made (`MemCard_Create`), its free left to the host (STANDIN: `Object_Delete`
+            // 0x23d738, the heap here never shrinks)
+            ss::CARD_NEW => return mc::memcard_create(m, self),
+            ss::CARD_FREE => {}
+            mc::ASCII_TO_SJIS => mc::ascii_string_to_sjis(m, x(1), x(2)),
+            mc::ASYNC_LOAD => {
+                let name = ascii(m, x(0));
+                let b = (self.files)(&name);
+                let h = 0x100 + self.loads.len() as u32;
+                self.loads.insert(h, b);
+                return h;
+            }
+            mc::ASYNC_IS_DONE => return 1,
+            mc::ASYNC_FINISH => {
+                let b = self.loads.remove(&x(0)).flatten();
+                let n = b.as_ref().map_or(0, |b| b.len() as u32);
+                let p = self.file(m, b.as_deref());
+                m.w32(x(1), p);
+                if x(2) != 0 {
+                    m.w32(x(2), n);
+                }
+                return p;
+            }
+            ss::GAME_CODE => mc::save_get_game_code(m, x(0)),
+            ss::TAG_SET => mc::memcard_write_tag_set(m, x(0)),
+            ss::TAG_REP => mc::memcard_write_tag_rep(m, x(0)),
+            // the renderer's and the audio's around the career (the app applies the career's audio itself)
+            ss::BRIGHTNESS => {
+                for k in 0..3 {
+                    m.w32(x(0) + 4 * k, 0x3f80_0000);
+                }
+            }
+            ss::REND_COLOUR | ss::REND_ALPHA | ss::AUDIO_DELETE | ss::AUDIO_CREATE | ss::AUDIO_SETTINGS => {}
+            // the next module (`cFirstLoad`, row E1k3): STANDIN, its block given back unmade
+            ss::START_MODULE_CTOR => return x(0),
+            crate::game_main::APP_SET_MODE => m.w32(x(0) + 4, x(1)),
+            ss::APP_SWITCH => {}
+            ss::CAREER_START => self.career_started = true,
+            // the draws
+            0x19b730 | 0x19bdf8 => {
+                let rgba = Self::colour(m, x(0));
+                let (sheet, uv) = (self.sheet, [g(4).0, g(5).0, g(6).0, g(7).0]);
+                self.draws.push(Draw::Quad { sheet, uv, x: g(0).0, y: g(1).0, w: g(2).0, h: g(3).0, rgba });
+            }
+            0x19b108 => {
+                let rgba = Self::colour(m, x(0));
+                self.draws.push(Draw::Quad { sheet: NO_SHEET, uv: [0.0; 4], x: g(0).0, y: g(1).0, w: g(2).0, h: g(3).0, rgba });
+            }
+            0x19d0c0 | 0x19cf70 => {
+                let text = if f == 0x19d0c0 { wide(m, x(1)) } else { ascii(m, x(1)) };
+                let rgba = Self::colour(m, DRAWER);
+                self.draws.push(Draw::Text { text, x: g(0).0, y: g(1).0, scale: g(2).0, rgba });
+            }
+            0x19dc78 => return crate::font::measure(m, true, g(0).0, x(0), x(1), x(2)) as u32,
+            0x19da30 => return crate::font::measure(m, false, g(0).0, x(0), x(1), x(2)) as u32,
+            ss::SPRITE_SET_RECT => return crate::hudsprites::sprite_rect(x(0), x(1) as i32),
+            ss::SPRITE_DRAW => crate::hudsprites::draw_anchored(m, self, x(0), x(1), g(0).0, g(1).0, g(2).0, g(3).0),
+            0x14eed0 => crate::hudsprites::draw_rect_scaled(m, self, x(0), x(1), g(0).0, g(1).0, g(2).0, g(3).0),
+            // the colours
+            0x14eee8 => {
+                for k in 0..4 {
+                    let v = m.r32(x(1) + 4 * k);
+                    m.w32(x(0) + 4 * k, v);
+                }
+            }
+            0x181a48 => crate::dmdraw::set_rgbv(m, self, x(0), x(1)),
+            0x182040 => ss::set_rgb(m, x(0), g(0), g(1), g(2)),
+            // the text box
+            ss::TEXT_BOX_CTOR => return tb::init(m, x(0)),
+            0x195ee8 => tb::reset(m, x(0)),
+            0x195ff0 => tb::clear_text(m, x(0)),
+            0x196028 => return tb::set_font(m, self, x(0), x(1)),
+            0x196070 => tb::color_set4(m, x(0), [g(0), g(1), g(2), g(3)]),
+            0x196088 => return tb::append_text(m, self, x(0), x(1)),
+            0x1961e8 => tb::set_line_height(m, x(0), g(0)),
+            0x1961f0 => tb::set_scale(m, x(0), g(0), g(1)),
+            0x196218 => return tb::wrap_lines(m, self, x(0), x(1)),
+            0x1964a0 => return tb::line_count(m, x(0)),
+            0x1964d8 => return tb::max_line_width(m, x(0)),
+            0x196530 => return tb::height(m, x(0)),
+            0x1957d8 | 0x195c88 | 0x195de0 => {
+                let scratch = self.stack(0x800);
+                let draw = match f {
+                    0x1957d8 => tb::draw,
+                    0x195c88 => tb::draw_centered,
+                    _ => tb::draw_vcentered,
+                };
+                draw(m, self, x(0), x(1) as i32, x(2), scratch);
+            }
+            // the font's draws and styles
+            0x19df90 => {
+                let scratch = self.stack(0x200);
+                fd::draw_aligned(m, self, x(0), x(1), x(2), x(3) as i32, x(4), g(0), g(1), g(2), scratch);
+            }
+            0x19e460 => {
+                let scratch = self.stack(0x200);
+                fd::draw_with_cursor(m, self, x(0), x(1), x(2), x(3) as i32, x(4), x(5), g(0), g(1), g(2), scratch);
+            }
+            0x19dec0 | 0x19e388 => return fd::style_init(m, x(0)),
+            0x19ded0 | 0x19e3b0 => fd::style_destruct(m, self, x(0), x(1)),
+            0x19e380 => fd::style_set_font(m, x(0), x(1)),
+            // the strings
+            0x2c5160 => return self.loc_string(m, x(1)),
+            0x2fca28 => return Self::sprintf(m, x(0), x(1), &a[2.min(a.len())..]),
+            0x2fd260 => return ascii(m, x(0)).len() as u32,
+            0x17cc48 => return fd::wstr_count(m, x(0)),
+            0x17cc80 => return fd::wstr_copy(m, x(0), x(1)),
+            0x17ccb8 => return fd::wstr_set_ascii(m, x(0), x(1)),
+            0x17ccf8 => return fd::wstr_to_ascii(m, x(0), x(1)),
+            0x17ce00 => return fd::wstr_append(m, x(0), x(1)),
+            0x17ce38 => return self.wformat(m, x(0), x(1), &a[2.min(a.len())..]),
+            0x17ce70 => {
+                let n = ascii(m, x(1)).len() as u32;
+                let w = self.stack(2 * n + 2);
+                fd::wstr_set_ascii(m, w, x(1));
+                return self.wformat(m, x(0), w, &a[2.min(a.len())..]);
+            }
+            // the memory library
+            0x2ccf70 => return self.alloc(x(1)),
+            0x2cc808 => crate::eamem::set(m, x(0), x(1), x(2)),
+            0x2ce114 => crate::eamem::copy(m, x(0), x(1), x(2)),
+            0x2ce04c => {
+                let b: Vec<u8> = (0..x(1)).map(|k| m.r8(x(0) + k)).collect();
+                return crate::career::crc16(&b);
+            }
+            0x114f80 | 0x14a040 | 0x2ccfc0 => {}
+            _ => {
+                let top = self.sp;
+                self.sp -= 0x2000;
+                if let Some(r) = mc::call(m, self, f, a, top) {
+                    return r;
+                }
+                if !self.unknown.contains(&f) {
+                    eprintln!("start screen: {f:#x} not answered");
+                    self.unknown.push(f);
+                }
+            }
+        }
+        0
+    }
+
+    /// `Loc_GetString` 0x2c5160(strings, id): the string in the heap, made once
+    fn loc_string(&mut self, m: &mut Mem, id: u32) -> u32 {
+        if let Some(&p) = self.strings.get(&id) {
+            return p;
+        }
+        let s = self.loc.as_ref().and_then(|l| l.get(id)).unwrap_or_default();
+        let w: Vec<u16> = s.encode_utf16().collect();
+        let p = self.alloc(2 * w.len() as u32 + 2);
+        for (k, c) in w.iter().chain([&0]).enumerate() {
+            m.w16(p + 2 * k as u32, *c);
+        }
+        self.strings.insert(id, p);
+        p
+    }
+
+}
+
+impl FeEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        match int_args(f) {
+            Some(n) if args.len() > n => {
+                let fl: Vec<F> = args[n..].iter().map(|v| F(f32::from_bits(*v))).collect();
+                self.game(m, f, &args[..n], &fl)
+            }
+            _ => self.game(m, f, args, &[]),
+        }
+    }
+}
+
+impl TextBoxEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32], fargs: &[F]) -> u32 {
+        self.game(m, f, args, fargs)
+    }
+}
+
+impl SpritesEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, ints: &[u32], floats: &[f32]) -> (u32, f32) {
+        let fl: Vec<F> = floats.iter().map(|v| F(*v)).collect();
+        (self.game(m, f, ints, &fl), 0.0)
+    }
+    fn renderer(&mut self, m: &mut Mem, slot: u32, ints: &[u32], _floats: &[f32]) -> u32 {
+        let mut a = vec![RENDERER];
+        a.extend_from_slice(ints);
+        Env::renderer(self, m, slot, &a)
+    }
+}
+
+impl SpriteEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+    fn async_finish(&mut self, _m: &mut Mem, _h: u32) -> u32 {
+        0
+    }
+}

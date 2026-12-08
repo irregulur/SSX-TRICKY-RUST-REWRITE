@@ -96,6 +96,7 @@ pub mod fe_scene;
 pub mod app;
 pub mod game_main;
 pub mod start_screen;
+pub mod starthost;
 pub mod boot;
 pub mod game_helpers;
 pub mod fe_riderprofile;
