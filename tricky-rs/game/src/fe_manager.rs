@@ -673,8 +673,9 @@ fn unsigned_float(v: u32) -> F {
 /// `cFE3D` vf4 0x2637a0(fe), the start: the renderer's +0x120 with the career's +0x1684, the viewport over the
 /// whole display, its +0x140; the twelve models (+0x20..) loaded, waited on frame by frame (each frame their +0x68)
 /// and finished; the scene at +0xc closed (+0x18), destroyed and cleared; both players' +0x4c 10. After a career's
-/// first start (+0x3260 1) the two boot films (0x160 bytes each, video screens) made, the intro's first screen the
-/// logo's, the logo pushed and +0x3260 2; otherwise the first screen (0x3471fc) pushed. +8 1
+/// first start (+0x3260 1) the two boot films (0x160 bytes each, video screens) made: the intro (ssxintro.mpc, its
+/// next the first screen) and the logo (eabig.mpc, its word 0 by 0x2aba70: not skipped, its next the intro), the logo
+/// pushed and +0x3260 2; otherwise the first screen (0x3471fc) pushed. +8 1
 pub fn fe_start(m: &mut Mem, e: &mut dyn FeEnv, fe: u32) {
     let v = m.r32(CAREER + 0x1684);
     renderer_call(m, e, 0x120, &[v]);
@@ -720,16 +721,16 @@ pub fn fe_start(m: &mut Mem, e: &mut dyn FeEnv, fe: u32) {
             e.call(m, SET_FILM, &[v, name]);
             v
         };
-        let logo = film(m, e, setup::FILMS[0]);
+        let intro = film(m, e, setup::FILMS[0]);
         let first = m.r32(setup::FIRST);
-        m.w32(logo + 0x15c, first);
-        vcall_at(m, e, logo, 0xc, 0x60, &[]);
-        let intro = film(m, e, setup::FILMS[1]);
-        m.w32(fe + 0xf8, intro);
+        m.w32(intro + 0x15c, first);
+        vcall_at(m, e, intro, 0xc, 0x60, &[]);
+        let logo = film(m, e, setup::FILMS[1]);
+        m.w32(fe + 0xf8, logo);
         let v = m.r32(fe + 0xf8);
         e.call(m, setup::FIRST_SCREEN, &[v, 0]);
         let v = m.r32(fe + 0xf8);
-        m.w32(v + 0x15c, logo);
+        m.w32(v + 0x15c, intro);
         let v = m.r32(fe + 0xf8);
         vcall_at(m, e, v, 0xc, 0x60, &[]);
         let v = m.r32(fe + 0xf8);

@@ -932,9 +932,10 @@ pub fn trick_book(mut rider: ResMut<RiderRes>, lib: Res<CharLib>, mut book: ResM
 }
 
 /// Menu and results input. Riding input is read in `ride`.
-pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<Time>, mut game: ResMut<Game>, mut lib: ResMut<CharLib>, mode: Res<Mode>, mut career: ResMut<CareerRes>, mut roster: ResMut<RosterRes>, list: Res<LevelList>, book: Res<crate::book::Book>, tutorial: Res<crate::tutorial::TutorialHost>) {
+pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<Time>, mut game: ResMut<Game>, mut lib: ResMut<CharLib>, mode: Res<Mode>, mut career: ResMut<CareerRes>, mut roster: ResMut<RosterRes>, list: Res<LevelList>, book: Res<crate::book::Book>, tutorial: Res<crate::tutorial::TutorialHost>, films: Res<crate::bootfilms::Boot>) {
     game.since += time.delta_secs();
-    if *mode != Mode::Ride { return; }
+    // a film's video screen on top of the stack takes the frame (`cFE3D` vf5 0x265398 / vf6 0x264fd8)
+    if *mode != Mode::Ride || films.showing() { return; }
     let pad = |b: GamepadButton| pads.iter().any(|p| p.just_pressed(b));
     let ok = keys.just_pressed(KeyCode::Enter) || pad(GamepadButton::South) || pad(GamepadButton::Start);
     let back = keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::East);

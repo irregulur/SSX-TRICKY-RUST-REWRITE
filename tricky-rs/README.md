@@ -153,6 +153,10 @@ per-character stats, the other snow types (ice, powder), rail speeds and trick s
 
 ## The game around the riding
 
+With `TRICKY_DISC` the app starts as the game does: the EA logo film (it can't be skipped), then the intro film
+(Enter, Space or the pad's X or Start skips it), then the menus. Left a minute on the title, the intro plays again.
+`TRICKY_NOBOOT=1` leaves the two films out.
+
 The game opens on its own front end's screens, in the game's words (read from your disc with `TRICKY_DISC`), and they
 lead where the game's do: Start Game, then the mode (Practice, Single Event, World Circuit), the players, the rider,
 the rider's setup (Continue, Outfit, Board, Rider Profile, Trick Book, User Name), the event, the difficulty for a

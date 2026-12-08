@@ -306,6 +306,38 @@ Of the 66 mutants, 65 are caught. The survivor is equivalent: the PS2 manager's 
 before the base destructor overwrites it. Three were first missed and are now covered: the results path for two
 players, and a canary run that reaches the stack's bottom (twice).
 
+## E1k1: the boot films and the attract film in the app (`src/bootfilms.rs`, played by `src/movie.rs`)
+
+What the game does (proven, from `cFE3D` vf4 0x2637a0, vf5 0x265398 and `cPS2VideoPlayer` vf2 0x2ba9f8):
+- **The boot films are the front end's, not `cVideoModule`'s.** The career's +0x3260 is 1 on a first start
+  (`Career_InitNewGame` 0x1617a0, and `cFE3D::cFE3D` 0x263280 when the app's stage 1 makes the front end with 1).
+  `cFE3D` vf4 then makes two video screens (`cFE3DStateVideo`, 0x160 bytes): `data/video/eabig.mpc` (0x3a8d60, its
+  word +0x158 0) pushed first, and `data/video/ssxintro.mpc` (0x3a8d48, its word 1) as its next screen; the
+  intro's next is the title (0x3471fc). +0x3260 becomes 2, so the front end made again after a race plays neither.
+  `cVideoModule` (E1g) is the other film path: a film the career asks for after a race (its +0x3260 bit 0x20).
+- **The skip.** The screen's word goes to the player's +0xc. While it is set, vf2 reads each input frame still
+  pending (`InputRecorder_Playback` 0x17a740, at most 10) and the two devices' keys (+0x2c, `Input_GetDevice`
+  0x17a830): 0xd (start) or 0x64 (X with no shoulder held, `PadDevice_UpdateRepeat` 0x17a958) finishes the film
+  (+8 1). So the EA logo plays whole, the intro can be skipped.
+- **The attract film.** With no film up (+0xf8 0), a key from either connected pad (the front-end player's +0, the
+  device's key) clears the idle count +0xf4. Otherwise, while the top screen's kind (its +0x70 virtual) is 0, the
+  count goes up a frame; at 0xe11 (60 s) a video screen of `ssxintro.mpc` (word 1, no next screen) is pushed. The
+  video screen's `Deactivate` clears the count. The kinds: title 0, mode select 1, event select 2, players 3,
+  character select 4, accept 5, modify 6, trick book 7, venue 8, difficulty 9, user name 0xa, DVD content 0xb,
+  video 0xc, the others (options, custom body and board, hint book, rider profile) 0xf. Only the title counts.
+
+In the app:
+- At start, with the app on its menus and `TRICKY_DISC` set, the two films are queued (the app's menus stand for
+  the front end's stage 1; the start screen and loading screen before it are rows E1k2 and E1k3).
+- Each game tick the first pad and the keyboard (as `padhost::bevy_to_record` maps them) go through
+  `PadDevice::read` and `KeyRepeat::update`, so the skip and the idle count see the game's keys.
+- The idle count runs while the app's flow is on its title (`fe_flow::Screen::Title`).
+- While a film is up the menus take no input (`ui::menus`), as the video screen is on top of the stack.
+
+Stand-ins (`STANDIN:` in the code): `TRICKY_NOBOOT=1` (and `TRICKY_MOVIE`) leaves the boot films out; the menu
+song is held back while a film plays, until the music under the video screens is read (row E1k4). Corrected on the
+way: `fe_manager::fe_start`'s names and the frontend note had the two films swapped (the code was right).
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.

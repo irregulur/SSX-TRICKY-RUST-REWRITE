@@ -2814,9 +2814,11 @@ Left unnamed (no references, meaning open): 0x1818c0 (renderer vf +0x108 and the
   - It loads the twelve models. Each is waited on frame by frame (its +0x68 each frame) until it says loaded, then
     finished.
   - It closes and destroys the scene at +0xc and sets both players' +0x4c to 10.
-  - On a career's first start (+0x3260 1) it makes the two boot films as video screens: the logo's (its next screen
-    the menus' first, the word at 0x3471fc) and the intro's (its next the logo). It pushes the intro and sets +0x3260
-    to 2. Otherwise it pushes the first screen.
+  - On a career's first start (+0x3260 1) it makes the two boot films as video screens: the intro's
+    (`data/video/ssxintro.mpc` 0x3a8d48, its next screen the menus' first, the word at 0x3471fc) and the EA logo's
+    (`data/video/eabig.mpc` 0x3a8d60, its word +0x158 0 by 0x2aba70, so it can't be skipped; its next the intro). It
+    pushes the logo and sets +0x3260 to 2. Otherwise it pushes the first screen. (Corrected 2026-12-07, row E1k1: this
+    note and the port's names had the two films swapped; the code was right.)
 - **Leftover registers.** The renderer's +0x140 call, and the first model's loaded test, carry whatever a1 held. The
   test does not log them.
 

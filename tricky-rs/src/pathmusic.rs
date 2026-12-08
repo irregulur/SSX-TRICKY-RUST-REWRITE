@@ -506,7 +506,7 @@ pub struct PfPlayer;
 #[allow(clippy::too_many_arguments)]
 pub fn path_music(
     mut pm: ResMut<PathMusic>, sounds: Res<crate::sound::Sounds>, list: Res<LevelList>, game: Res<ui::Game>, mode: Res<Mode>, race: Res<RaceRes>,
-    rider: Res<RiderRes>, opponents: Res<Opponents>, lib: Res<crate::CharLib>, (course, levels): (Res<crate::coursemusic::CourseMusic>, Res<ui::AudioLevels>), time: Res<Time>,
+    rider: Res<RiderRes>, opponents: Res<Opponents>, lib: Res<crate::CharLib>, (course, levels, films): (Res<crate::coursemusic::CourseMusic>, Res<ui::AudioLevels>, Res<crate::bootfilms::Boot>), time: Res<Time>,
     mut streams: ResMut<Assets<PfStream>>, mut audio: ResMut<Assets<AudioSource>>, mut commands: Commands, mut sinks: Query<&mut AudioSink, With<PfPlayer>>,
     mut last: Local<Option<(ui::Screen, RaceState, usize)>>,
 ) {
@@ -603,7 +603,9 @@ pub fn path_music(
     } else { ((r.boost * 1.5).clamp(0.0, 1.0) * 99.0) as u8 };
     pm.shared.var.store(var, Ordering::Relaxed);
     // the song starts at GO (held back during the intro and countdown), in the menus at once
-    let start = menu || (st != RaceState::Countdown && !course.holding);
+    // STANDIN: the menu song held back while a boot film plays (its own sound), until the game's music under the
+    // video screens is ported (row E1k4)
+    let start = (menu && !films.showing()) || (!menu && st != RaceState::Countdown && !course.holding);
     if pm.playing.is_none() && start && matches!(game.screen, ui::Screen::Menu | ui::Screen::Playing | ui::Screen::Results) {
         let shared = Arc::new(Shared::default());
         shared.var.store(var, Ordering::Relaxed);
