@@ -1206,6 +1206,25 @@ the course's code (the first 4 letters of the course table's +0x10, 0x332f28 + 0
 string 0x1cb; handed to the card (`o`+0x224, its vf at +0x130, vf37: into its +0x50 as ASCII) and copied to
 `o`+0xd8. The library's `strncpy` (0x2fd630) is done in the module.
 
+
+## The virtual memory card (row E1k2a, part done)
+
+`tricky_game::libmc::VirtualCard` hosts Sony's `sceMc*` calls (0x2f1428..0x2f2180, `sceMcSync` 0x2f1ac8) on a
+folder of the PC (STANDIN: the folder for the card in port 0; port 1 has none). Every call starts and answers 0,
+the next `sceMcSync` hands back the result (1 finished, -1 nothing pending), the way the driver's `sync`
+(0x23edc8's `sceMcSync(1, 0, RESULT)`) polls it. Answers are libmc's documented codes: `sceMcGetInfo` -1 the
+first time (new formatted card), then 0, type 2, formatted 1, free = 8 MB less the folder in 1 KB clusters;
+open the handle or -4; read / write the bytes moved; mkdir -4 when there; delete -4 missing, -5 a folder not
+empty; getdir the entries (`sceMcTblGetDir`, 0x40 bytes, "." and ".." first in a subfolder), -4 for a missing
+folder (inferred, not read). Paths can't leave the folder. Unit test `libmc::tests` (no game files).
+
+`memcard::call(m, e, f, a, sp)`: every `cPS2MemCard` function and `MemCard_Process` 0x23e0d0 by address
+(the table `tests/memcard.rs` checks), so an env can route the driver's virtuals and `MemCard_Process` to the port.
+
+Left (E1k2a): a save and load round trip on the game's bytes (TRICKY_ELF): an env routing the driver's table
+(0x3a4598) through `memcard::call`, the `sceMc*` through `VirtualCard`, `sprintf` 0x2fca28 (`wstr::sprintf` /
+`speechhost::sprintf`), `EA_Free` 0x2ccfc0, the icon load 0x2c5e20 and the text calls; drive `update` 0x23edc8
+per frame from `start_get_info` through `begin_save` / `begin_load`.
 ## The course's lookups (row E3f; `game/src/course_lookup.rs`, `tests/course_lookup.rs`, proven)
 
 Checked in the runner (18,000 cases on random courses, 12 of 12 mutants). The world 0x346488 keeps the resolved

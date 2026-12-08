@@ -546,6 +546,88 @@ pub fn constant(m: &Mem, c: u32, func: u32) -> Option<u32> {
 }
 
 /// `MemCard_GetCurrentSlotError` 0x23ffb0(c), `cPS2MemCard::vf52` 0x23fff0(c): the current port's error, changed
+/// One of `cPS2MemCard`'s functions (0x23d908..0x2400f8) by its address, the way the game's tables and calls
+/// reach them: `a[0]` the driver, then its arguments; `sp` the caller's stack pointer for the ones that keep a
+/// frame. The answer (0 for the ones without), `None` for an address that is not the driver's (board row E1k2a).
+pub fn call(m: &mut Mem, e: &mut dyn FeEnv, f: u32, a: &[u32], sp: u32) -> Option<u32> {
+    let arg = |k: usize| a.get(k).copied().unwrap_or(0);
+    let (c, a1, a2, a3) = (arg(0), arg(1), arg(2), arg(3));
+    Some(match f {
+            0x23d908 => construct(m, c),
+            0x23d940 => { destruct(m, e, c, a1); 0 }
+            0x23d998 => { reset(m, c); 0 }
+            0x23db08 | 0x23de98 | 0x23dea0 | 0x23ed10 => 0,
+            0x23db10 => { set_dir(m, e, c, a1); 0 }
+            0x23db40 => { read_dir(m, e, c); 0 }
+            0x23dbc8 => named_files(m, c),
+            0x23dc40 => { pick_22(m, e, c, a1); 0 }
+            0x23dc50 => { stat_picked(m, e, c); 0 }
+            0x23dd10 => { state_11(m, e, c); 0 }
+            0x23dd18 => { format(m, e, c); 0 }
+            0x23dd70 => { pick_13(m, e, c, a1); 0 }
+            0x23dd80 => entry_word(m, c),
+            0x23dd88 => { set_24(m, c, a1); 0 }
+            0x23dd90 => { build_save_path(m, e, c); 0 }
+            0x23ddf8 => { set_port(m, e, c, a1); 0 }
+            0x23de08 => { clear_changed(m, c); 0 }
+            0x23de48 => { open_dir(m, e, c, a1); 0 }
+            0x23dea8 => { begin_save(m, e, c, a1, a2, a3); 0 }
+            0x23df20 => { begin_save_slot(m, e, c, a1, a2, a3, sp); 0 }
+            0x23df80 => { save_more(m, e, c, a1, a2); 0 }
+            0x23df98 => saving(m, c),
+            0x23dfa8 => { flag_44(m, c); 0 }
+            0x23dfb8 => { end_save(m, e, c); 0 }
+            0x23dfc0 => { begin_load(m, e, c, a1, a2, a3); 0 }
+            0x23e038 => { begin_load_slot(m, e, c, a1, a2, a3, sp); 0 }
+            0x23e090 => { load_more(m, e, c, a1, a2); 0 }
+            0x23e0a8 => loading(m, c),
+            0x23e0b8 => { flag_40(m, c); 0 }
+            0x23e0c8 => { end_load(m, e, c); 0 }
+            PROCESS => { process_state(m, e, c, a1, sp); 0 }
+            0x23e928 => { start_get_info(m, e, c); 0 }
+            0x23e988 => busy(m, c),
+            0x23e9b0 => result_is_card_error(m, c),
+            0x23ea18 => slot_error(m, c, a1),
+            0x23ea78 => has_error(m, c),
+            0x23ea98 => { clear_current_status(m, c); 0 }
+            0x23eac0 => { reset_state(m, c); 0 }
+            0x23eb18 => { clear_name(m, c); 0 }
+            0x23eb28 => no_card(m, c, a1),
+            0x23eb48 => slot_status(m, c, a1),
+            0x23eb60 => current_status(m, c),
+            0x23eb80 => usable(m, c, a1),
+            0x23ebd8 => formatted(m, c, a1),
+            0x23ebf0 => changed(m, c, a1),
+            0x23ec08 => { slot_text(m, e, c, a1, a2); 0 }
+            0x23ecf0 => { copy_name(m, c, a1, a2); 0 }
+            0x23ed08 => vf37(m, e, c, a1, a2),
+            0x23ed18 => has_name(m, c, a1),
+            0x23ed48 => { flag_file(m, c, a1, 0x19c); 0 }
+            0x23ed60 => { flag_file(m, c, a1, 0x1a0); 0 }
+            0x23ed78 => file_flagged(m, c, a1),
+            0x23edb0 => file_1a4(m, c, a1),
+            0x23fda8 => { close(m, e, c); 0 }
+            0x23fe38 => is_error_code(a1),
+            0x23fe48 => { vf59(m, e, c, a1, a2); 0 }
+            0x23fea8 => { set_name(m, c, a1, a2); 0 }
+            0x23ff18 => blocks_for(a1),
+            0x23fed8 => forward(m, e, c, 0x198, 0x10),
+            0x23ff38 => forward(m, e, c, 0x98, 0x24),
+            0x23ff70 => forward(m, e, c, 0x158, 0x10),
+            0x240010 => forward(m, e, c, 0x180, 0x10),
+            0x240040 => forward(m, e, c, 0x168, 0x10),
+            0x240070 => forward(m, e, c, 0x148, 0x10),
+            0x2400f8 => { memcard_destruct(m, e, c, a1); 0 }
+            0x23fcb8 => { check_room(m, e, c); 0 }
+            0x23ffe0 => { current_text(m, e, c, a1); 0 }
+            0x23fb60 => { file_line(m, e, c, a1, a2, sp); 0 }
+            0x23edc8 => { update(m, e, c); 0 }
+            0x23ffb0 => current_error(m, c),
+            0x23fff0 => current_changed(m, c),
+            f => return constant(m, c, f),
+    })
+}
+
 pub fn current_error(m: &Mem, c: u32) -> u32 {
     slot_error(m, c, m.r32(c + 0x10))
 }
