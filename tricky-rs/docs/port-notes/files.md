@@ -1207,7 +1207,7 @@ string 0x1cb; handed to the card (`o`+0x224, its vf at +0x130, vf37: into its +0
 `o`+0xd8. The library's `strncpy` (0x2fd630) is done in the module.
 
 
-## The virtual memory card (row E1k2a, part done)
+## The virtual memory card (row E1k2a)
 
 `tricky_game::libmc::VirtualCard` hosts Sony's `sceMc*` calls (0x2f1428..0x2f2180, `sceMcSync` 0x2f1ac8) on a
 folder of the PC (STANDIN: the folder for the card in port 0; port 1 has none). Every call starts and answers 0,
@@ -1221,10 +1221,22 @@ folder (inferred, not read). Paths can't leave the folder. Unit test `libmc::tes
 `memcard::call(m, e, f, a, sp)`: every `cPS2MemCard` function and `MemCard_Process` 0x23e0d0 by address
 (the table `tests/memcard.rs` checks), so an env can route the driver's virtuals and `MemCard_Process` to the port.
 
-Left (E1k2a): a save and load round trip on the game's bytes (TRICKY_ELF): an env routing the driver's table
-(0x3a4598) through `memcard::call`, the `sceMc*` through `VirtualCard`, `sprintf` 0x2fca28 (`wstr::sprintf` /
-`speechhost::sprintf`), `EA_Free` 0x2ccfc0, the icon load 0x2c5e20 and the text calls; drive `update` 0x23edc8
-per frame from `start_get_info` through `begin_save` / `begin_load`.
+The round trip (`tests/memcard_roundtrip.rs`, TRICKY_ELF; proven on the game's bytes): the driver built in an
+arena over the exe's image, every call through its table (0x3a4598) and `memcard::call`, the update (vf +0x18) run
+per frame. Port 0 answers a formatted PS2 card; the start screen's pattern `"BASLUS-20326-SET*"` (`"%s-%s*"`
+0x387840 with the game code and `"SET"`) finds nothing; making the folder `BASLUS-20326-SET1` (vf +0xe0) runs states
+0x24..0x2b: mkdir, `icon.sys` (0x3c4 bytes from "PS2D"), the icon file (only one: the three icon names at 0x345f40
+are all `ssx1.ico` and the update stops after 0x2b), then idle; the save (vf +0xf0, +0x120) writes the block to
+`/BASLUS-20326-SET1/BASLUS-20326-SET1`; the pattern then finds it as file 0 (its name's last digit is the file's
+number + 1); `BeginLoadSlot` (vf +0xb8, the start screen's call) reads it back through states 0x1c, 0x1d, 0x35.
+
+Fixed on the way: `BeginSave`, `BeginSaveSlot`, `SaveMore`, the load's `BeginSave`, `BeginLoadSlot` and `LoadMore`
+take `(buf, size)`, not `(size, buf)`: +0x2c is the buffer and +0x20 the size (`sceMcWrite(fd, +0x2c, +0x20)`,
+the read checked against +0x20, `MCOverlay_SaveMore` adding its size argument). Only the names were wrong.
+
+Seen, not yet followed: the icon's source path is `+0x4c0` + `"/ssx1.ico"`; `+0x4c0` is empty unless the game sets
+it (vf +0x108 `set_name` 0x23fea8 is the likely setter). A save with no file picked (+0x1c -1) writes its record at
+file -1, inside the driver (+0x12c..+0x178), as the original does; the save screens pick a file first.
 ## The course's lookups (row E3f; `game/src/course_lookup.rs`, `tests/course_lookup.rs`, proven)
 
 Checked in the runner (18,000 cases on random courses, 12 of 12 mutants). The world 0x346488 keeps the resolved

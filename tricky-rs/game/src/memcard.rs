@@ -4,7 +4,7 @@
 //! `MemCard_FormatSaveTitle` 0x1ce8f8.
 //!
 //! The driver (`c` below): +0 its table, +4 the state, +0xc, +0x10 the port, +0x14 the files' count (4), +0x18,
-//! +0x1c the file picked, +0x20 / +0x2c the buffer and size handed to a save or load, +0x24, +0x30 a buffer,
+//! +0x1c the file picked, +0x20 / +0x2c the size and buffer handed to a save or load, +0x24, +0x30 a buffer,
 //! +0x34..+0x4c flags; +0x71, +0xb1, +0xf1, +0x131 strings of 0x40 (the name, the directory, the path, the
 //! game's directory); the two ports' words from +0x174 (0x14 a port: +0x174, +0x178 the status, +0x17c the
 //! result, +0x180 formatted, +0x184 changed); the files from +0x19c (0x70 a file: +0x19c, +0x1a0 flags, +0x1a4,
@@ -250,11 +250,12 @@ pub fn open_dir(m: &mut Mem, e: &mut dyn FeEnv, c: u32, name: u32) {
     process(m, e, c, 0x14);
 }
 
-/// `cPS2MemCard::BeginSave` 0x23dea8(c, name, size, buf): the path, size +0x2c, buffer +0x20, state 0x15
-pub fn begin_save(m: &mut Mem, e: &mut dyn FeEnv, c: u32, name: u32, size: u32, buf: u32) {
+/// `cPS2MemCard::BeginSave` 0x23dea8(c, name, buf, size): the path, the buffer +0x2c, the size +0x20 (as
+/// `sceMcWrite(fd, buf, size)` takes them in state 0x17), state 0x15
+pub fn begin_save(m: &mut Mem, e: &mut dyn FeEnv, c: u32, name: u32, buf: u32, size: u32) {
     path_of_name(m, e, c, name);
-    m.w32(c + 0x2c, size);
-    m.w32(c + 0x20, buf);
+    m.w32(c + 0x2c, buf);
+    m.w32(c + 0x20, size);
     process(m, e, c, 0x15);
 }
 
@@ -263,18 +264,18 @@ pub fn copy_name(m: &mut Mem, c: u32, i: u32, dst: u32) {
     strcpy(m, dst, file(c, i) + 0x1a8);
 }
 
-/// `cPS2MemCard::BeginSaveSlot` 0x23df20(c, i, size, buf): file `i`'s name (on the stack, `sp` the stack pointer
+/// `cPS2MemCard::BeginSaveSlot` 0x23df20(c, i, buf, size): file `i`'s name (on the stack, `sp` the stack pointer
 /// on entry) handed to the driver's own vf at +0xf0 (`BeginSave`)
-pub fn begin_save_slot(m: &mut Mem, e: &mut dyn FeEnv, c: u32, i: u32, size: u32, buf: u32, sp: u32) {
+pub fn begin_save_slot(m: &mut Mem, e: &mut dyn FeEnv, c: u32, i: u32, buf: u32, size: u32, sp: u32) {
     let name = sp - 0x80;
     copy_name(m, c, i, name);
-    vcall(m, e, c, 0xf0, &[name, size, buf]);
+    vcall(m, e, c, 0xf0, &[name, buf, size]);
 }
 
-/// `cPS2MemCard::SaveMore` 0x23df80(c, size, buf): state 0x17
-pub fn save_more(m: &mut Mem, e: &mut dyn FeEnv, c: u32, size: u32, buf: u32) {
-    m.w32(c + 0x2c, size);
-    m.w32(c + 0x20, buf);
+/// `cPS2MemCard::SaveMore` 0x23df80(c, buf, size): state 0x17
+pub fn save_more(m: &mut Mem, e: &mut dyn FeEnv, c: u32, buf: u32, size: u32) {
+    m.w32(c + 0x2c, buf);
+    m.w32(c + 0x20, size);
     process(m, e, c, 0x17);
 }
 
@@ -293,25 +294,25 @@ pub fn end_save(m: &mut Mem, e: &mut dyn FeEnv, c: u32) {
     process(m, e, c, 0x18);
 }
 
-/// 0x23dfc0(c, name, size, buf) (no function in the index; the load's `BeginSave`): state 0x1b
-pub fn begin_load(m: &mut Mem, e: &mut dyn FeEnv, c: u32, name: u32, size: u32, buf: u32) {
+/// 0x23dfc0(c, name, buf, size) (no function in the index; the load's `BeginSave`): state 0x1b
+pub fn begin_load(m: &mut Mem, e: &mut dyn FeEnv, c: u32, name: u32, buf: u32, size: u32) {
     path_of_name(m, e, c, name);
-    m.w32(c + 0x2c, size);
-    m.w32(c + 0x20, buf);
+    m.w32(c + 0x2c, buf);
+    m.w32(c + 0x20, size);
     process(m, e, c, 0x1b);
 }
 
-/// `cPS2MemCard::BeginLoadSlot` 0x23e038(c, i, size, buf): file `i`'s name (on the stack) to [`begin_load`]
-pub fn begin_load_slot(m: &mut Mem, e: &mut dyn FeEnv, c: u32, i: u32, size: u32, buf: u32, sp: u32) {
+/// `cPS2MemCard::BeginLoadSlot` 0x23e038(c, i, buf, size): file `i`'s name (on the stack) to [`begin_load`]
+pub fn begin_load_slot(m: &mut Mem, e: &mut dyn FeEnv, c: u32, i: u32, buf: u32, size: u32, sp: u32) {
     let name = sp - 0x80;
     copy_name(m, c, i, name);
-    begin_load(m, e, c, name, size, buf);
+    begin_load(m, e, c, name, buf, size);
 }
 
-/// `cPS2MemCard::LoadMore` 0x23e090(c, size, buf): state 0x1d
-pub fn load_more(m: &mut Mem, e: &mut dyn FeEnv, c: u32, size: u32, buf: u32) {
-    m.w32(c + 0x2c, size);
-    m.w32(c + 0x20, buf);
+/// `cPS2MemCard::LoadMore` 0x23e090(c, buf, size): state 0x1d
+pub fn load_more(m: &mut Mem, e: &mut dyn FeEnv, c: u32, buf: u32, size: u32) {
+    m.w32(c + 0x2c, buf);
+    m.w32(c + 0x20, size);
     process(m, e, c, 0x1d);
 }
 
