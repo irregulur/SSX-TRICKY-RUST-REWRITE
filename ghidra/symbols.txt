@@ -4244,7 +4244,7 @@ G 2759c8 FE_GetSpriteRect
 F 17cf50 cBxObjNode cBxObjNode
 G 2309a8 Speech_GetModeMask
 G 222cc0 SndSys_ScheduleEvent
-G 215488 Audio_StopAll
+G 215488 Audio_UnpauseAll
 G 1f9d28 SpriteSet_PollLoad
 G 1e85b0 PS2Render_UpdateModelMatrices
 G 1a8688 Overlay_GetNewButtons
@@ -4275,7 +4275,7 @@ G 26e538 FE3DMenu_NextSelectable
 G 243c78 FlakeSpinnerLoad_Init
 G 234698 Speech_CharacterBit
 G 226dd8 SndSys_SetPendingVolume
-G 225240 MusicSys_StopCurrent
+G 225240 MusicSys_PauseSong
 G 19d370 Font_DrawRightAligned
 G 19cf70 Font_DrawStringRaw
 G 19c1e8 Draw_Line
@@ -4334,7 +4334,7 @@ G 221a00 IniReader_NextSection
 G 2217d8 IniReader_GetChar
 G 21a6a8 Sfx_ImpactSpeed
 G 215998 SndSys_QueueSounds
-G 2153f8 Audio_ResumeAll
+G 2153f8 Audio_PauseAll
 G 214d10 Audio_StopLoadScreenLoop
 G 20f908 Sfx_SurfaceSoundType
 G 20d928 Sfx_EvalCurve
@@ -4761,7 +4761,7 @@ G 210a38 Audio_InitRiderSounds
 G 20f8c0 Audio_CancelMusicDuck
 G 20f578 Audio_Shutdown
 G 20d9f0 Audio_MusicStateToMode
-G 20c040 Audio_StopAllVoices
+G 20c040 BankMonitor_UnpauseAll
 G 20b0b8 SndVoice_Stop
 G 20a8e0 SndVoice_IsDone
 G 20ae28 SndVoice_SetVolume
@@ -5154,7 +5154,7 @@ G 1ace00 PauseMenu_UpdateMainPage
 G 1ac7e0 PauseMenu_DrawMainPage
 G 1add28 PauseMenu_UpdateOptionsPage
 G 1ad628 PauseMenu_DrawOptionsPage
-G 1ac410 PauseMenu_Resume
+G 1ac410 PauseMenu_PushPage
 G 129628 Boarder_UpdatePose
 G 17f390 Game_UpdateCameras
 G 14c2d0 LessonOverlay_DrawTrickBookPage
@@ -5576,10 +5576,10 @@ G 2293e0 Stream_UpdateVolume
 G 2294d8 Stream_GetPlayInfo
 G 2295c0 Stream_HasReached
 G 2296c0 Stream_GetPlayTime
-G 229e00 StreamSys_ResumeAll
-G 229e68 StreamSys_PauseAll
-G 229710 Stream_Resume
-G 229740 Stream_Pause
+G 229e00 StreamSys_FreezeAll
+G 229e68 StreamSys_UnfreezeAll
+G 229710 Stream_Freeze
+G 229740 Stream_Unfreeze
 G 229f18 StreamSys_Play
 G 22a178 StreamSys_IsSlotPlaying
 G 22a5f0 AudioTGroups_Bind

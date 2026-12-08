@@ -320,7 +320,7 @@ fn bank_monitor_matches_the_original() {
             22 => Some(find_free(&mut m, &mut e, x(0), x(1)) as u32),
             23 => Some(add_instance(&mut m, &mut e, x(0), x(1), x(2), x(3))),
             24 => { pause_all(&mut m, &mut e, x(0)); None }
-            25 => { resume_all(&mut m, &mut e, x(0)); None }
+            25 => { unpause_all(&mut m, &mut e, x(0)); None }
             26 => { stop_bank_sound_soft(&mut m, &mut e, x(0), x(1), x(2), y(0)); None }
             27 => { reset_instance(&mut m, &mut e, x(0), x(1)); None }
             28 => { reset_all(&mut m, &mut e, x(0)); None }

@@ -194,8 +194,8 @@ pub fn audio_update_crowd_boxes(
     }
 }
 
-/// `Audio_ResumeAll` 0x2153f8
-pub fn audio_resume_all(mem: &mut dyn SndMem, env: &mut dyn AudioSfxEnv, this: u32) {
+/// `Audio_PauseAll` 0x2153f8
+pub fn audio_pause_all(mem: &mut dyn SndMem, env: &mut dyn AudioSfxEnv, this: u32) {
     if mem.r32(this.wrapping_add(0x3830)) != 0 {
         return;
     }
@@ -212,8 +212,8 @@ pub fn audio_play_pause_sound(mem: &mut dyn SndMem, env: &mut dyn AudioSfxEnv, t
     vcall_play_fe(mem, env, this, 0, 0x7e);
 }
 
-/// `Audio_StopAll` 0x215488
-pub fn audio_stop_all(mem: &mut dyn SndMem, env: &mut dyn AudioSfxEnv, this: u32) {
+/// `Audio_UnpauseAll` 0x215488
+pub fn audio_unpause_all(mem: &mut dyn SndMem, env: &mut dyn AudioSfxEnv, this: u32) {
     if mem.r32(this.wrapping_add(0x3830)) == 0 {
         return;
     }

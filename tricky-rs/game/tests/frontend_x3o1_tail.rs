@@ -228,7 +228,7 @@ fn pause_menu_resume_pop_and_build_match() {
     let snd = HEAP_BASE + 0x2a00;
     let vt = HEAP_BASE + 0x2c00;
 
-    // PauseMenu_Resume 0x1ac410 (from sp=-1 -> sp=0 with non-virtual PMF, then sp=0 -> sp=1 with virtual PMF)
+    // PauseMenu_PushPage 0x1ac410 (from sp=-1 -> sp=0 with non-virtual PMF, then sp=0 -> sp=1 with virtual PMF)
     {
         let mut mem = TestMem::new();
         let z = vec![0u8; 0x900];

@@ -644,8 +644,8 @@ pub fn pause_all(m: &mut Mem, e: &mut dyn SongEnv, mon: u32) {
     }
 }
 
-/// `Audio_StopAllVoices` 0x20c040: every instance resumed (its pitch back), the monitor unpaused
-pub fn resume_all(m: &mut Mem, e: &mut dyn SongEnv, mon: u32) {
+/// `BankMonitor_UnpauseAll` 0x20c040: every instance resumed (its pitch back), the monitor unpaused
+pub fn unpause_all(m: &mut Mem, e: &mut dyn SongEnv, mon: u32) {
     for k in 0..COUNT {
         let s = instance(m, mon, k);
         resume(m, e, s);

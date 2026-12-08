@@ -2485,7 +2485,7 @@ address,size,name,system,status
 0x1abe70,528,cCountdownOverlay::vf31_1abe70,frontend,checked
 0x1ac080,176,cCountdownOverlay::vf32_1ac080,frontend,checked
 0x1ac130,732,cCountdownOverlay::vf33_1ac130,frontend,checked
-0x1ac410,368,PauseMenu_Resume,frontend,checked
+0x1ac410,368,PauseMenu_PushPage,frontend,checked
 0x1ac580,248,PauseMenu_PopLevel,frontend,checked
 0x1ac678,356,PauseMenu_BuildMainPage,frontend,checked
 0x1ac7e0,1568,PauseMenu_DrawMainPage,frontend,checked
@@ -3517,7 +3517,7 @@ address,size,name,system,status
 0x20bce8,124,BankMonitor_FindFreeInstance,audio,checked
 0x20bd68,640,BankMonitor_AddInstance,audio,checked
 0x20bfe8,88,BankMonitor_PauseAll,audio,checked
-0x20c040,84,Audio_StopAllVoices,audio,checked
+0x20c040,84,BankMonitor_UnpauseAll,audio,checked
 0x20c098,68,SndSys_StopBankSoundSoft,audio,checked
 0x20c0e0,20,BankMonitor_ResetInstance,audio,checked
 0x20c0f8,76,cBankMonitor::vf5_20c0f8,audio,checked
@@ -3617,9 +3617,9 @@ address,size,name,system,status
 0x215220,100,Audio_StartRaceMusic,audio,checked
 0x215288,232,Audio_OnRaceGo,audio,checked
 0x215370,136,Audio_UpdateCrowdBoxes,audio,checked
-0x2153f8,92,Audio_ResumeAll,audio,checked
+0x2153f8,92,Audio_PauseAll,audio,checked
 0x215458,48,Audio_PlayPauseSound,audio,checked
-0x215488,88,Audio_StopAll,audio,checked
+0x215488,88,Audio_UnpauseAll,audio,checked
 0x2154e0,372,SndSys_IsQueued,audio,checked
 0x215658,828,SndSys_UpdateQueuedSounds,audio,checked
 0x215998,652,SndSys_QueueSounds,audio,checked
@@ -3855,7 +3855,7 @@ address,size,name,system,status
 0x224cf8,360,MusicSys_LoadMusicMap,audio,checked
 0x224e68,548,MusicSys_PlaySong,audio,checked
 0x225090,428,MusicSys_StartSong,audio,checked
-0x225240,28,MusicSys_StopCurrent,audio,checked
+0x225240,28,MusicSys_PauseSong,audio,checked
 0x225260,28,Audio_ResumeSong,audio,checked
 0x225280,148,MusicSys_StopSong,audio,checked
 0x225318,100,Audio_MusicEvent,audio,checked
@@ -3963,8 +3963,8 @@ address,size,name,system,status
 0x229680,44,Stream_GetHandle,audio,checked
 0x2296b0,12,Stream_ClearRequestPrebuffer,audio,checked
 0x2296c0,80,Stream_GetPlayTime,audio,checked
-0x229710,48,Stream_Resume,audio,checked
-0x229740,48,Stream_Pause,audio,checked
+0x229710,48,Stream_Freeze,audio,checked
+0x229740,48,Stream_Unfreeze,audio,checked
 0x229770,128,Stream_PlayFile,audio,checked
 0x2297f0,116,Stream_OpenInBig,audio,checked
 0x229868,8,Stream_Stop,audio,checked
@@ -3976,8 +3976,8 @@ address,size,name,system,status
 0x229d18,40,StreamSys_SetFile,audio,checked
 0x229d40,84,StreamSys_DestroyStream,audio,checked
 0x229d98,104,StreamSys_StopAll,audio,checked
-0x229e00,104,StreamSys_ResumeAll,audio,checked
-0x229e68,104,StreamSys_PauseAll,audio,checked
+0x229e00,104,StreamSys_FreezeAll,audio,checked
+0x229e68,104,StreamSys_UnfreezeAll,audio,checked
 0x229ed0,72,StreamSys_PlayFile,audio,checked
 0x229f18,72,StreamSys_Play,audio,checked
 0x229f60,60,StreamSys_GetSlotState,audio,checked

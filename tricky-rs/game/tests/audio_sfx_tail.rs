@@ -9,8 +9,8 @@ use r5900::Runner;
 use tricky_data::snowsfx::{compile_all, MODES, SURFACES};
 use tricky_game::audio_sfx_check::{
     audio_big_air_music_duck, audio_get_rider_pos, audio_on_race_go, audio_play_countdown_beep,
-    audio_play_pause_sound, audio_play_score_tick, audio_resume_all, audio_rider_count,
-    audio_set_music_mode4, audio_start_race_music, audio_stop_all, audio_stop_intro_stream,
+    audio_play_pause_sound, audio_play_score_tick, audio_pause_all, audio_rider_count,
+    audio_set_music_mode4, audio_start_race_music, audio_unpause_all, audio_stop_intro_stream,
     audio_update_crowd_boxes, sfx_mute_rider_loops, sfx_on_boost, sfx_on_grab_held,
     sfx_on_meter_add, sfx_pickup_multiplier, sfx_pickup_time, sfx_play_wipeout_slide,
     sfx_spin_trick_start, sfx_spin_trick_stop, sfx_unmute_rider_loops, sfx_update_boost_stop,
@@ -456,7 +456,7 @@ fn check_race_control_and_bigair_helpers() {
             st.borrow_mut().calls.clear();
         }
         run_call(&mut r, 0x0021_53f8, &[AUDIO_ADDR]);
-        audio_resume_all(&mut sm, &mut env, AUDIO_ADDR);
+        audio_pause_all(&mut sm, &mut env, AUDIO_ADDR);
         assert_eq!(st_r.borrow().calls, st_o.borrow().calls);
 
         w32_both(&mut r, &mut sm, AUDIO_ADDR + 0x3830, paused);
@@ -464,7 +464,7 @@ fn check_race_control_and_bigair_helpers() {
             st.borrow_mut().calls.clear();
         }
         run_call(&mut r, 0x0021_5488, &[AUDIO_ADDR]);
-        audio_stop_all(&mut sm, &mut env, AUDIO_ADDR);
+        audio_unpause_all(&mut sm, &mut env, AUDIO_ADDR);
         assert_eq!(st_r.borrow().calls, st_o.borrow().calls);
     }
     for &(addr, f) in &[

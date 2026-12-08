@@ -139,8 +139,8 @@ fn install_stubs(r: &mut Runner, st: Rc<RefCell<EnvState>>) {
         0x2294d8,    // Stream_GetPlayInfo
         0x2295f8,    // Stream_IsQueued
         0x2296b0,    // Stream_ClearRequestPrebuffer
-        0x229710,    // Stream_Resume
-        0x229740,    // Stream_Pause
+        0x229710,    // Stream_Freeze
+        0x229740,    // Stream_Unfreeze
         0x229770,    // Stream_PlayFile
         0x2297f0,    // Stream_OpenInBig
     ] {
@@ -483,17 +483,17 @@ fn speech_sys_and_stream_methods() {
         speechsys::stream_clear_request_prebuffer(&mut m, &mut env, req);
         assert_eq!(env.calls, st.borrow().calls, "clrreq {case}");
 
-        // Stream_Resume 0x229710 & Stream_Pause 0x229740
+        // Stream_Freeze 0x229710 & Stream_Unfreeze 0x229740
         sync(&st);
         call_fn(&mut r, 0x229710, &[stream_obj]);
         let mut env = mk();
-        speechsys::stream_resume(&mut m, &mut env, stream_obj);
+        speechsys::stream_freeze(&mut m, &mut env, stream_obj);
         assert_eq!(env.calls, st.borrow().calls, "resume {case}");
 
         sync(&st);
         call_fn(&mut r, 0x229740, &[stream_obj]);
         let mut env = mk();
-        speechsys::stream_pause(&mut m, &mut env, stream_obj);
+        speechsys::stream_unfreeze(&mut m, &mut env, stream_obj);
         assert_eq!(env.calls, st.borrow().calls, "pause {case}");
 
         // Stream_PlayFile 0x229770 & Stream_OpenInBig 0x2297f0
@@ -595,8 +595,8 @@ fn speech_sys_and_stream_methods() {
             let mut env = mk();
             match which {
                 0 => speechsys::stream_sys_stop_all(&mut m, &mut env, sys),
-                1 => speechsys::stream_sys_resume_all(&mut m, &mut env, sys),
-                _ => speechsys::stream_sys_pause_all(&mut m, &mut env, sys),
+                1 => speechsys::stream_sys_freeze_all(&mut m, &mut env, sys),
+                _ => speechsys::stream_sys_unfreeze_all(&mut m, &mut env, sys),
             }
             assert_eq!(env.calls, st.borrow().calls, "all {addr:#x} case {case}");
         }

@@ -166,8 +166,8 @@ pub fn start_song(m: &mut Mem, e: &mut dyn SongEnv, sys: u32, name: u32, bank: u
     m.w32(sys + 0x3700, 1);
 }
 
-/// `MusicSys_StopCurrent` 0x225240: the song paused
-pub fn stop_current(m: &mut Mem, e: &mut dyn SongEnv, sys: u32) {
+/// `MusicSys_PauseSong` 0x225240: the song paused
+pub fn pause_song(m: &mut Mem, e: &mut dyn SongEnv, sys: u32) {
     let s = cur(m, sys);
     if s != 0 {
         song::pause(m, e, s);

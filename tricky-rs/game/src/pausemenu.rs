@@ -1,4 +1,4 @@
-//! The pause menu's stack of pages and its main page (board row G9a): `PauseMenu_Resume` 0x1ac410,
+//! The pause menu's stack of pages and its main page (board row G9a): `PauseMenu_PushPage` 0x1ac410,
 //! `PauseMenu_PopLevel` 0x1ac580, `PauseMenu_BuildMainPage` 0x1ac678 and `PauseMenu_UpdateMainPage` 0x1ace00.
 //!
 //! The menu object `p` keeps a stack of page records at +0x7e0 (the top's index at +0x7e8; each is a 0x138-byte
@@ -22,10 +22,10 @@ pub const COUNT_PAGES: u32 = 0x164060;
 pub const PAGE_FIRST: u32 = 0x164110;
 pub const SYNC_AUDIO: u32 = 0x161928;
 pub const HIDE_ITEM: u32 = 0x1a7860;
-pub const RESUME_ALL: u32 = 0x2153f8;
+pub const PAUSE_ALL: u32 = 0x2153f8;
 pub const PLAY_PAUSE: u32 = 0x215458;
-pub const STOP_ALL: u32 = 0x215488;
-pub const STOP_SONG: u32 = 0x225240;
+pub const UNPAUSE_ALL: u32 = 0x215488;
+pub const PAUSE_SONG: u32 = 0x225240;
 
 const GAPP: u32 = 0x337c58;
 const SYS: u32 = 0x343050;
@@ -67,7 +67,7 @@ pub fn resume(m: &mut dyn Mem, e: &mut dyn LoadEnv, p: u32, page: u32) {
     m.w32(p.wrapping_add(0x7e0).wrapping_add((top as u32).wrapping_mul(4)), p.wrapping_add(page.wrapping_mul(0x138)).wrapping_add(0x438));
     if top == 0 {
         let s = m.r32(SYS);
-        e.call(m, RESUME_ALL, &[s]);
+        e.call(m, PAUSE_ALL, &[s]);
         let s = m.r32(SYS);
         e.call(m, PLAY_PAUSE, &[s]);
     }
@@ -91,7 +91,7 @@ pub fn pop_level(m: &mut dyn Mem, e: &mut dyn LoadEnv, p: u32) {
     m.w32(p + 0x7e8, top as u32);
     if top >= 0 {
         let s = m.r32(SYS);
-        e.call(m, STOP_SONG, &[s]);
+        e.call(m, PAUSE_SONG, &[s]);
         return;
     }
     let g = m.r32(GAPP);
@@ -102,7 +102,7 @@ pub fn pop_level(m: &mut dyn Mem, e: &mut dyn LoadEnv, p: u32) {
     let race = m.r32(g.wrapping_add(0x730));
     if m.r32(race.wrapping_add(0x54)) != 1 {
         let s = m.r32(SYS);
-        e.call(m, STOP_ALL, &[s]);
+        e.call(m, UNPAUSE_ALL, &[s]);
     }
 }
 

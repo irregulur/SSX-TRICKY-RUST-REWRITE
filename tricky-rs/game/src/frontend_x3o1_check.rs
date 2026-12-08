@@ -166,7 +166,7 @@ pub fn cresults_overlay_update(mem: &mut dyn SndMem, env: &mut dyn RenderX3Env, 
     }
 }
 
-/// `PauseMenu_Resume` 0x1ac410
+/// `PauseMenu_PushPage` 0x1ac410
 pub fn pause_menu_resume(mem: &mut dyn SndMem, env: &mut dyn RenderX3Env, this: u32, page_idx: i32) {
     let mut sp = mem.r32(this.wrapping_add(0x7e8)) as i32;
     if sp >= 0 {

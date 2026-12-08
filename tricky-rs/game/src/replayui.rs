@@ -74,9 +74,9 @@ pub trait OverlayEnv {
     fn emitters_update(&mut self);
     /// `Audio_UpdateCrowdBoxes` 0x215370 (the audio system, the race's +0x290)
     fn crowd_boxes(&mut self, v: u32);
-    /// `Audio_ResumeAll` 0x2153f8
+    /// `Audio_PauseAll` 0x2153f8
     fn resume_all(&mut self);
-    /// `Audio_StopAll` 0x215488
+    /// `Audio_UnpauseAll` 0x215488
     fn stop_all(&mut self);
     /// `Replay_SetPlaylist` 0x191b18 (`rm::set_playlist`)
     fn set_playlist(&mut self, m: &mut Mem, mgr: u32, pl: u32);

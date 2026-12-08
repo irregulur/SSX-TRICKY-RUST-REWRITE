@@ -614,7 +614,7 @@ the entry and the box fills in the newest one before 0x222358 plays it.
   read them first, and the port keeps the machine code's order of loads and stores so it does the same.
 - Events: `Audio_MusicEvent` / `MusicSys_SetSection` pass an event to the song (the end, 10, only while playing,
   and it stops it playing); `Music_SetPathVar`, 0x225408 (latency), `Audio_SetSongVolume`, 0x225448 / 0x225c30
-  (fade out, 4 s), `Audio_UpdateSongVolume`, `MusicSys_StopCurrent` / `Audio_ResumeSong` (pause, resume) forward to the
+  (fade out, 4 s), `Audio_UpdateSongVolume`, `MusicSys_PauseSong` / `Audio_ResumeSong` (pause, resume) forward to the
   song; the front end's `Music_SetFEEvent0..5` post their event when it changes (+0x3714).
 - `MusicSys_FadeTo` sets a fade (target, the volume now, a step of a twenty-fifth of the way over the seconds) and
   schedules its step (40 ms); the step 0x2254f8 moves the volume, writes it truncated to the song's volume byte while
@@ -1809,7 +1809,7 @@ functions, 0x20a888..0x20c3e8, nine hand mutations all caught):
   square of the distance past half a metre to none at the fall-off distance, then is scaled.
 - Stopping fades over 25 (hundredths) by `SndVoice_Stop` 0x20b0b8; `BankInstance_Stop` 0x20ba00 sets or fades to a
   volume (−1 stops; a stream stops at once). Pause sets pitch and volume to 0 and pauses MIDI;
-  `Audio_StopAllVoices` 0x20c040 really resumes every instance (its pitch back to 0x1000) and clears the paused flag.
+  `BankMonitor_UnpauseAll` 0x20c040 resumes every instance (its pitch back to 0x1000) and clears the paused flag.
 - `cBankMonitor::vf6` 0x20c148 resets the instances matching a 64-bit key in a1: the halfword at +0x9e against key
   bits 16..31, then the halfword at +0xa0 against bits 32..47 (unless bits 16..31 were −1) or the word at +0xa0
   against bits 32..63.
@@ -2112,13 +2112,13 @@ Proven (`SLUS_203.26` disassembly + runner):
   streams with `+0x7c >= 121` or updates scaled volume `0..=127` under `SND_Lock`/`SND_Unlock`; `Stream_GetStatus`
   `0x229490`, `Stream_GetPlayInfo` `0x2294d8`, `Stream_GetPlayedMs` `0x229530`, `Stream_IsQueued` `0x2295f8`,
   `Stream_ClearPrebuffer` `0x229658`, `Stream_GetHandle` `0x229680`, `Stream_ClearRequestPrebuffer` `0x2296b0`,
-  `Stream_Resume` `0x229710` (pitch `0`), `Stream_Pause` `0x229740` (pitch `0x1000`), `Stream_PlayFile` `0x229770`,
+  `Stream_Freeze` `0x229710` (pitch `0`), `Stream_Unfreeze` `0x229740` (pitch `0x1000`), `Stream_PlayFile` `0x229770`,
   and `Stream_OpenInBig` `0x2297f0` (`BIG_Find` + `SndStream_QueueFile`).
 - **11 `StreamSys_*` + `SndHandle_IsPlaying` + `SndEvent_ClearStreamPrebuffer` (`0x229890..0x22a2d0`)**
   (`speechsys.rs`): `StreamSys_Init` `0x229890` (`MidiSys_Init`, vtable `0x3a0598`, zeroed `4*count` pointer array
   at `+0xa50` filled `0xdeadc0ed` before zeroing), `StreamSys_CreateStream` `0x2299f8` (`0x80`-byte object filled
   `0` or `0xdeadc0de` + `Stream_Init`), `StreamSys_StopAll` `0x229d98` (actually iterates `Stream_UpdateVolume`),
-  `StreamSys_ResumeAll` `0x229e00`, `StreamSys_PauseAll` `0x229e68`, `StreamSys_PlayFile` `0x229ed0`, `StreamSys_Play`
+  `StreamSys_FreezeAll` `0x229e00`, `StreamSys_UnfreezeAll` `0x229e68`, `StreamSys_PlayFile` `0x229ed0`, `StreamSys_Play`
   `0x229f18`, `StreamSys_IsSlotQueued` `0x22a088`, `SndHandle_IsPlaying` `0x22a120` (`state == 2 && rc >= 0`),
   `StreamSys_ClearRequestPrebuffer` `0x22a1e0`, `StreamSys_SetVolume` `0x22a228`, `StreamSys_GetStream` `0x22a2b8`,
   and `SndEvent_ClearStreamPrebuffer` `0x22a2d0`.
@@ -2838,7 +2838,7 @@ Proven (`SLUS_203.26` R5900 disassembly + runner):
 
 - **Race control & pause (`Audio_SetMusicMode4` `0x214e00`, `Audio_StopIntroStream` `0x214e08`,
   `Audio_StartRaceMusic` `0x215220`, `Audio_OnRaceGo` `0x215288`, `Audio_UpdateCrowdBoxes` `0x215370`,
-  `Audio_ResumeAll` `0x2153f8`, `Audio_PlayPauseSound` `0x215458`, `Audio_StopAll` `0x215488`,
+  `Audio_PauseAll` `0x2153f8`, `Audio_PlayPauseSound` `0x215458`, `Audio_UnpauseAll` `0x215488`,
   `Audio_PlayCountdownBeep` `0x216930`, `Audio_GetRiderPos` `0x21c010`, `Audio_RiderCount` `0x21c078`)**:
   `StopIntroStream` stops stream 2 and queues fade `0x3e8`/seg `0x10` when `+0x7448 != 0`, then sets mode 5.
   `StartRaceMusic` opens Pathfinder song `0x225ce0()+8` on slot 1, seeks 0, sets intensity `0x50`.

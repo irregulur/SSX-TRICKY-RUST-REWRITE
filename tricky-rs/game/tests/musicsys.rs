@@ -390,7 +390,7 @@ fn music_system_matches_the_original() {
             0 => { destroy(&mut m, e, SYS, x[0] & 3); None }
             1 => { play_song(&mut m, e, SYS, name, x[1], args[3], STACK_TOP - 0x80); None }
             2 => { start_song(&mut m, e, SYS, name, x[1], STACK_TOP - 0x40); None }
-            3 => { stop_current(&mut m, e, SYS); None }
+            3 => { pause_song(&mut m, e, SYS); None }
             4 => { resume_song(&mut m, e, SYS); None }
             5 => { stop_song(&mut m, e, SYS); None }
             6 => { music_event(&mut m, e, SYS, args[1]); None }

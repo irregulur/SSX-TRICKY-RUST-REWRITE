@@ -843,16 +843,16 @@ pub fn stream_clear_request_prebuffer(m: &mut Mem, e: &mut dyn SysEnv, req: u32)
     e.call(m, SND_STREAM_SET_PREBUFFER_MS, &[req, 0]);
 }
 
-/// `Stream_Resume` 0x229710(st): `SND_Lock`, `SndStream_SetPitch(*(st+4), 0)`, `SND_Unlock`
-pub fn stream_resume(m: &mut Mem, e: &mut dyn SysEnv, st: u32) {
+/// `Stream_Freeze` 0x229710(st): `SND_Lock`, `SndStream_SetPitch(*(st+4), 0)`, `SND_Unlock`
+pub fn stream_freeze(m: &mut Mem, e: &mut dyn SysEnv, st: u32) {
     e.call(m, SND_LOCK, &[]);
     let h = m.r32(st + 4);
     e.call(m, SND_STREAM_SET_PITCH, &[h, 0]);
     e.call(m, SND_UNLOCK, &[]);
 }
 
-/// `Stream_Pause` 0x229740(st): `SND_Lock`, `SndStream_SetPitch(*(st+4), 0x1000)`, `SND_Unlock`
-pub fn stream_pause(m: &mut Mem, e: &mut dyn SysEnv, st: u32) {
+/// `Stream_Unfreeze` 0x229740(st): `SND_Lock`, `SndStream_SetPitch(*(st+4), 0x1000)`, `SND_Unlock`
+pub fn stream_unfreeze(m: &mut Mem, e: &mut dyn SysEnv, st: u32) {
     e.call(m, SND_LOCK, &[]);
     let h = m.r32(st + 4);
     e.call(m, SND_STREAM_SET_PITCH, &[h, 0x1000]);
@@ -942,26 +942,26 @@ pub fn stream_sys_stop_all(m: &mut Mem, e: &mut dyn SysEnv, sys: u32) {
     }
 }
 
-/// `StreamSys_ResumeAll` 0x229e00(sys): calls [`stream_resume`] on every non-null stream in `0..*(sys+0xa4c)`
-pub fn stream_sys_resume_all(m: &mut Mem, e: &mut dyn SysEnv, sys: u32) {
+/// `StreamSys_FreezeAll` 0x229e00(sys): calls [`stream_freeze`] on every non-null stream in `0..*(sys+0xa4c)`
+pub fn stream_sys_freeze_all(m: &mut Mem, e: &mut dyn SysEnv, sys: u32) {
     let mut i = 0u32;
     while (i as i32) < m.r32(sys + 0xa4c) as i32 {
         let s = stream(m, sys, i);
         i += 1;
         if s != 0 {
-            stream_resume(m, e, s);
+            stream_freeze(m, e, s);
         }
     }
 }
 
-/// `StreamSys_PauseAll` 0x229e68(sys): calls [`stream_pause`] on every non-null stream in `0..*(sys+0xa4c)`
-pub fn stream_sys_pause_all(m: &mut Mem, e: &mut dyn SysEnv, sys: u32) {
+/// `StreamSys_UnfreezeAll` 0x229e68(sys): calls [`stream_unfreeze`] on every non-null stream in `0..*(sys+0xa4c)`
+pub fn stream_sys_unfreeze_all(m: &mut Mem, e: &mut dyn SysEnv, sys: u32) {
     let mut i = 0u32;
     while (i as i32) < m.r32(sys + 0xa4c) as i32 {
         let s = stream(m, sys, i);
         i += 1;
         if s != 0 {
-            stream_pause(m, e, s);
+            stream_unfreeze(m, e, s);
         }
     }
 }

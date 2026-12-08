@@ -734,3 +734,12 @@
 21b440 Sfx_UpdateAirLoop Sfx_UpdateScrapeLoop
 20e730 cBXAudio::vf8 cBXAudio::ListenerLocate
 11e9d8 Boarder_GetGateStartTimer Boarder_GetGateBodyOffset
+2153f8 Audio_ResumeAll Audio_PauseAll
+215488 Audio_StopAll Audio_UnpauseAll
+20c040 Audio_StopAllVoices BankMonitor_UnpauseAll
+225240 MusicSys_StopCurrent MusicSys_PauseSong
+229e00 StreamSys_ResumeAll StreamSys_FreezeAll
+229e68 StreamSys_PauseAll StreamSys_UnfreezeAll
+229710 Stream_Resume Stream_Freeze
+229740 Stream_Pause Stream_Unfreeze
+1ac410 PauseMenu_Resume PauseMenu_PushPage
