@@ -14,7 +14,7 @@
 //! [`update_placed`] runs `BankInstance_UpdatePositional` 0x20b700 on it each frame: the cull (stopped past it with
 //! the driver's fade, started again from its beginning within it), the Doppler pitch, the pan and the fall-off.
 
-use bevy::audio::{AddAudioSource, Decodable, PlaybackMode, Source, Volume};
+use bevy::audio::{AddAudioSource, Decodable, PlaybackMode, Source};
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -396,7 +396,7 @@ impl Fade {
 fn spawn_voice(commands: &mut Commands, src: Handle<PannedSound>, speed: f32, looped: bool) -> Entity {
     // `SndSys_PlayPending` starts a placed sound silent; its first update sets the volume
     let mode = if looped { PlaybackMode::Loop } else { PlaybackMode::Despawn };
-    let settings = PlaybackSettings { mode, volume: Volume::Linear(0.0), speed, ..default() };
+    let settings = PlaybackSettings { mode, volume: crate::ui::snd_volume(0.0), speed, ..default() };
     commands.spawn((AudioPlayer(src), settings, Voice { fade: None })).id()
 }
 
@@ -549,7 +549,7 @@ pub fn update_placed(
             if pl.sent < 0 || (v.wrapping_sub(pl.sent).wrapping_add(4) as u32) >= 9 {
                 pl.sent = v;
                 if let Some(Ok((_, Some(mut sink)))) = pl.voice.map(|v| voices.get_mut(v)) {
-                    sink.set_volume(Volume::Linear(pl.spec.gain * v as f32 / 127.0));
+                    sink.set_volume(crate::ui::snd_volume(pl.spec.gain * v as f32 / 127.0));
                 }
             }
         }
@@ -573,7 +573,7 @@ pub fn fade_voices(time: Res<Time<Real>>, mut commands: Commands, mut voices: Qu
         if stopped {
             commands.entity(e).try_despawn();
         } else if let Some(mut sink) = sink {
-            sink.set_volume(Volume::Linear(f.gain * (f.raw >> 16) as f32 / 127.0));
+            sink.set_volume(crate::ui::snd_volume(f.gain * (f.raw >> 16) as f32 / 127.0));
         }
     }
 }

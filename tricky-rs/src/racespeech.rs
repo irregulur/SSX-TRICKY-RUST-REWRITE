@@ -8,7 +8,7 @@
 
 use crate::rider::RaceState;
 use crate::{ui, Mode, RaceRes};
-use bevy::audio::{PlaybackMode, Volume};
+use bevy::audio::PlaybackMode;
 use bevy::prelude::*;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -229,7 +229,7 @@ fn spawn_bank_play(
     let mode = if layer.loops() { PlaybackMode::Loop } else { PlaybackMode::Despawn };
     let gain = vol * (play.volume as f32 / 127.0) * (play.velocity as f32 / 127.0) * (layer.vol as f32 / 127.0);
     let speed = crowdhost::pitch_speed(layer.root, play.note, layer.detune, layer.bend_range, play.bend, play.pitch);
-    let settings = PlaybackSettings { mode, volume: Volume::Linear(gain), speed, ..default() };
+    let settings = PlaybackSettings { mode, volume: crate::ui::snd_volume(gain), speed, ..default() };
     let e = commands.spawn((AudioPlayer(src), settings, PlacingSound)).id();
     // `SndSys_PlayPending`'s instance of the bank monitor (row X6h7): none free stops the sound
     monitor.add_shot(e, commands).then_some(e)
@@ -1168,7 +1168,7 @@ pub fn race_speech(
                 let entity = commands
                     .spawn((
                         AudioPlayer(src.clone()),
-                        PlaybackSettings { mode, volume: Volume::Linear(gain), speed, ..default() },
+                        PlaybackSettings { mode, volume: crate::ui::snd_volume(gain), speed, ..default() },
                         CrowdPlayer,
                     ))
                     .id();
@@ -1186,7 +1186,7 @@ pub fn race_speech(
                         * (layer_vol as f32 / 127.0)
                         * fx_scale;
                     if let Ok(mut sink) = crowd_sinks.get_mut(v.entity) {
-                        sink.set_volume(Volume::Linear(gain));
+                        sink.set_volume(crate::ui::snd_volume(gain));
                     }
                 }
             }
@@ -1257,7 +1257,7 @@ pub fn race_speech(
         }
         if st.playing.is_none() {
             if let Some((h, secs)) = st.queued.pop_front() {
-                let e = commands.spawn((AudioPlayer(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), ..default() }, SpeechPlayer)).id();
+                let e = commands.spawn((AudioPlayer(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(vol), ..default() }, SpeechPlayer)).id();
                 st.playing = Some((e, secs));
             }
         }

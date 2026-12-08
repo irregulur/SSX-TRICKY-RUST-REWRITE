@@ -629,7 +629,7 @@ pub fn path_music(
         if pm.engine.is_some() { println!("music: {want} on the game's music system"); }
         let driver = pm.engine.as_ref().map(|e| e.1.clone());
         let h = streams.add(PfStream { song, shared, driver });
-        let e = commands.spawn((AudioPlayer::<PfStream>(h), PlaybackSettings { mode: PlaybackMode::Once, volume: Volume::Linear(0.0), ..default() }, PfPlayer)).id();
+        let e = commands.spawn((AudioPlayer::<PfStream>(h), PlaybackSettings { mode: PlaybackMode::Once, volume: crate::ui::snd_volume(0.0), ..default() }, PfPlayer)).id();
         pm.playing = Some(e);
     }
     // the race's calls to the music system, each once: `Audio_MusicEvent` from the lead rider's event bits (row
@@ -702,7 +702,7 @@ pub fn path_music(
     let vol = base * level * if pm.engine.is_some() { 1.0 } else { duck };
     for mut s in &mut sinks {
         let now = s.volume().to_linear();
-        s.set_volume(Volume::Linear(now + (vol - now) * (1.0 - (-10.0 * time.delta_secs()).exp())));
+        s.set_volume(Volume::Linear(now + (crate::ui::snd_gain(vol) - now) * (1.0 - (-10.0 * time.delta_secs()).exp())));
     }
 
     // the air loops on the game's music system (row G10b2c2c2): a take-off whose predicted landing is over 1.5 s
@@ -730,7 +730,7 @@ pub fn path_music(
             if std::env::var("TRICKY_LOOPLOG").is_ok() { println!("air loop: program {} volume {} at race time {:.2}", l.program, l.volume, race.0.time); }
             let name = format!("{want}/loops/loops_{}.wav", l.program);
             let h = match pm.loops.get(&name) { Some(h) => Some(h.clone()), None => std::fs::read(pm.dir.join(&name)).ok().map(|b| { let h = audio.add(AudioSource { bytes: b.into() }); pm.loops.insert(name.clone(), h.clone()); h }) };
-            if let Some(h) = h { commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(base * l.volume as f32 / 127.0), ..default() })); }
+            if let Some(h) = h { commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(base * l.volume as f32 / 127.0), ..default() })); }
         }
         return;
     }
@@ -762,7 +762,7 @@ pub fn path_music(
                 let name = format!("{want}/loops/loops_{prog}.wav");
                 let h = match pm.loops.get(&name) { Some(h) => Some(h.clone()), None => std::fs::read(pm.dir.join(&name)).ok().map(|b| { let h = audio.add(AudioSource { bytes: b.into() }); pm.loops.insert(name.clone(), h.clone()); h }) };
                 let lvl = if left >= 0 { 0.85 } else { 1.0 - duck };
-                if let Some(h) = h { commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(base * params.async_level * lvl), ..default() })); }
+                if let Some(h) = h { commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(base * params.async_level * lvl), ..default() })); }
             }
             pm.air = Some((phrase, (k + 1) % 8, wait + beat, if left > 0 { left - 1 } else { left }));
         } else {

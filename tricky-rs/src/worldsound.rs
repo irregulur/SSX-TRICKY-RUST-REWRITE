@@ -14,7 +14,7 @@
 //! listener (metres), none past 30 m, panned (row X6h5); a knock's volume follows the rider's speed.
 
 use crate::{ui, LevelRes, Mode, Props, RaceRes, RiderRes, World};
-use bevy::audio::{PlaybackMode, Volume};
+use bevy::audio::PlaybackMode;
 use bevy::prelude::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -586,7 +586,7 @@ pub fn world_sound(
                 None => {
                     let (src, _) = crate::panned::play_layers(&layers, &mut panned);
                     let (speed, lvl) = ws.tune(&w);
-                    let v = commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * lvl), speed, ..default() })).id();
+                    let v = commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(vol * lvl), speed, ..default() })).id();
                     monitor.add_shot(v, &mut commands).then_some(v)
                 }
             };
@@ -625,7 +625,7 @@ pub fn world_sound(
         let (speed, lvl) = ws.tune(&file);
         let Some(h) = ws.get(&mut assets, &file) else { continue };
         let mode = if e.looped { PlaybackMode::Loop } else { PlaybackMode::Despawn };
-        let ent = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode, volume: Volume::Linear(g * lvl * 0.6), speed, ..default() }, WorldLoop)).id();
+        let ent = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode, volume: crate::ui::snd_volume(g * lvl * 0.6), speed, ..default() }, WorldLoop)).id();
         // `SndSys_PlayPending`'s instance (+0x7c 1: freed once done); none free stops it, and the emitter keeps its
         // handle (+0x30) and stays silent until the listener leaves its sphere
         monitor.add_shot(ent, &mut commands);
@@ -641,7 +641,7 @@ pub fn world_sound(
         let target = wanted.get(&i).map_or(0.0, |g| g * lvl) * fx;
         let g = if target < gain { (gain - dt / 0.25).max(target) } else { target };
         if let Ok(mut sink) = sinks.get_mut(ent) {
-            sink.set_volume(Volume::Linear(g * 0.6));
+            sink.set_volume(crate::ui::snd_volume(g * 0.6));
             if g <= 0.0 && target <= 0.0 { commands.entity(ent).try_despawn(); monitor.release_shot(ent); ws.active.remove(&i); } else { ws.active.insert(i, (ent, g, true)); }
         } else if target <= 0.0 {
             if !started { commands.entity(ent).try_despawn(); }

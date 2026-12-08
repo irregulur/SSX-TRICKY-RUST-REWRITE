@@ -258,7 +258,7 @@ impl RiderLoops {
             // the monitor's instance, shared with the placed one-shots (`panned::Monitor`, row X6h6)
             let Some(slot) = monitor.add(crate::panned::Use::Loop, commands) else { continue };
             if let Some((src, panner)) = crate::panned::play(sources, &h0, midi_pan, panned) {
-                let e = commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, RiderLoop)).id();
+                let e = commands.spawn((AudioPlayer(src), PlaybackSettings { mode: PlaybackMode::Loop, volume: crate::ui::snd_volume(0.0), ..default() }, RiderLoop)).id();
                 if std::env::var("TRICKY_BOARDLOG").is_ok() {
                     println!("board loop {name}: slot {slot} handle {h}, update {update:#x}");
                 }
@@ -303,7 +303,7 @@ impl RiderLoops {
         if let Ok(mut sink) = sinks.get_mut(v.e) {
             // the volume (0..127) on the bank program's own level; the bend as the driver bends the voice
             // (`SndHandle_SetPitchBend` 0x2d6a18 → `SNDVoice_CalcPitchMult`) on the monitor's pitch (4096 = 1).
-            sink.set_volume(Volume::Linear(vol as f32 / 127.0 * bs.level(&v.name) * fx));
+            sink.set_volume(crate::ui::snd_volume(vol as f32 / 127.0 * bs.level(&v.name) * fx));
             let p = tricky_game::sndlib::cvt_w((pitch * F(4096.0)).ee()).clamp(0, 0x3fff) as f32 / 4096.0;
             sink.set_speed((bs.pitch(&v.name, v.bend as f32) * p).clamp(0.25, 4.0));
         }
@@ -566,7 +566,7 @@ pub fn board_sound(
     let play = |commands: &mut Commands, monitor: &mut crate::panned::Monitor, name: &str, vol: f32, speed: f32| {
         if fx <= 0.0 { return; }
         if let Some(h) = bs.get(name) {
-            let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol * bs.level(name) * 0.9), speed: speed * bs.pitch(name, 64.0), ..default() })).id();
+            let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(vol * bs.level(name) * 0.9), speed: speed * bs.pitch(name, 64.0), ..default() })).id();
             monitor.add_shot(e, commands);
         }
     };
@@ -608,7 +608,7 @@ pub fn board_sound(
     match wind {
         None if ducking && fx > 0.0 => {
             if let Some(h) = bs.get_loop("sfx_32") {
-                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(if exact { want * fx } else { 0.0 }), ..default() }, BoardLoop::Wind)).id();
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: crate::ui::snd_volume(if exact { want * fx } else { 0.0 }), ..default() }, BoardLoop::Wind)).id();
                 monitor.add_shot(e, &mut commands);
             }
         }
@@ -621,10 +621,10 @@ pub fn board_sound(
     for (_, kind, mut sink) in &mut loops {
         if *kind == BoardLoop::Wind {
             if exact {
-                sink.set_volume(Volume::Linear(want * fx));
+                sink.set_volume(crate::ui::snd_volume(want * fx));
             } else {
                 let now = sink.volume().to_linear();
-                sink.set_volume(Volume::Linear(now + (want * fx - now) * (1.0 - (-dt * 30.0).exp())));
+                sink.set_volume(Volume::Linear(now + (crate::ui::snd_gain(want * fx) - now) * (1.0 - (-dt * 30.0).exp())));
             }
         }
     }
@@ -656,7 +656,7 @@ pub fn board_sound(
         let id = if r.boost > 0.666 || r.tricky() { 120 } else if r.boost > 0.334 { 121 } else { 122 };
         if let Some(h) = bs.get(&format!("sfx_{id}")) {
             if fx > 0.0 {
-                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(0.8), ..default() }, BoardLoop::Boost)).id();
+                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(0.8), ..default() }, BoardLoop::Boost)).id();
                 monitor.add_shot(e, &mut commands);
             }
         }

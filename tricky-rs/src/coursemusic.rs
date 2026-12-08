@@ -14,7 +14,7 @@
 
 use crate::rider::RaceState;
 use crate::{ui, LevelList, Mode, RaceRes};
-use bevy::audio::{PlaybackMode, Volume};
+use bevy::audio::PlaybackMode;
 use bevy::prelude::*;
 
 #[derive(Resource, Default)]
@@ -105,7 +105,7 @@ pub fn course_music(
     if go || (quit && !parts.is_empty() && was.is_some_and(|w| w.2 == RaceState::Countdown || w.3 != now.3)) { clear(&mut commands, None); }
     if !have || !playing || r.state != RaceState::Countdown { return; }
     let vol = if sounds.music { 0.4 } else { 0.0 };
-    for mut s in &mut sinks { s.set_volume(Volume::Linear(vol)); }
+    for mut s in &mut sinks { s.set_volume(crate::ui::snd_volume(vol)); }
     let load = |i: usize| match &from_disc { Some(s) => s.get(i).cloned(), None => std::fs::read(dir.join(format!("seg_{i:02}.wav"))).ok() };
     // the sound system's own random is `Rand_Fx` (cBXAudio::vf3 0x21e6c0 tail-calls it); `Music_StartCourseSong`
     // 0x214e60 turns a draw into a segment as `(r & 0x7fff) * n / 0x7fff`, so n + 1 values and the top one is rare
@@ -128,7 +128,7 @@ pub fn course_music(
             let parts: Option<Vec<Vec<u8>>> = order.iter().map(|i| load(*i)).collect();
             if let Some(bytes) = parts.and_then(|p| join(&p)) {
                 let h = assets.add(AudioSource { bytes: bytes.into() });
-                commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(vol), ..default() }, CoursePart::Intro));
+                commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: crate::ui::snd_volume(vol), ..default() }, CoursePart::Intro));
                 println!("course music: intro, {} segments", order.len());
             }
             return;
@@ -139,7 +139,7 @@ pub fn course_music(
         clear(&mut commands, Some(&CoursePart::Intro));
         if let Some(bytes) = load(16) {
             let h = assets.add(AudioSource { bytes: bytes.into() });
-            commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), ..default() }, CoursePart::End));
+            commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(vol), ..default() }, CoursePart::End));
             println!("course music: end");
         }
     }

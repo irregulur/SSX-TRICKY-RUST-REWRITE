@@ -34,7 +34,7 @@ pub fn setup_sound(mut commands: Commands, level: Res<LevelRes>, mut assets: Res
     let mut loops = 0;
     for (kind, file) in [(Loop::Ride, "ride.wav"), (Loop::Air, "air.wav"), (Loop::Grind, "grind.wav"), (Loop::Slide, "slide.wav"), (Loop::Crowd, "crowd.wav")] {
         if let Some(h) = load(file) {
-            commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, kind));
+            commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: crate::ui::snd_volume(0.0), ..default() }, kind));
             loops += 1;
         }
     }
@@ -61,7 +61,7 @@ pub fn course_music(
     for song in songs {
         let Ok(bytes) = std::fs::read(folder.join(format!("{song}.ogg"))) else { continue };
         let h = assets.add(AudioSource { bytes: bytes.into() });
-        commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: Volume::Linear(0.0), ..default() }, Loop::Music(sounds.songs)));
+        commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Loop, volume: crate::ui::snd_volume(0.0), ..default() }, Loop::Music(sounds.songs)));
         sounds.songs += 1;
     }
     println!("music: {} songs from {}", sounds.songs, folder.display());
@@ -161,7 +161,7 @@ pub fn sound(
         // ease towards the level wanted so nothing clicks on or off
         let now = sink.volume().to_linear();
         let k = 1.0 - (-12.0 * time.delta_secs()).exp();
-        sink.set_volume(Volume::Linear(now + (vol - now) * k));
+        sink.set_volume(Volume::Linear(now + (crate::ui::snd_gain(vol) - now) * k));
         if !matches!(kind, Loop::Music(_) | Loop::Crowd) { sink.set_speed(pitch); }
     }
 
@@ -174,10 +174,10 @@ pub fn sound(
         let game = game_sfx(name).map(|id| format!("sfx_{id}")).and_then(|n| board.get(&n).map(|h| (h, board.level(&n), board.pitch(&n, 64.0))));
         if let Some((h, level, pitch)) = game {
             // through the queue: `SndSys_PlayPending` 0x20c948 takes it an instance of the bank monitor (row X6h7)
-            let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(level), speed: pitch, ..default() })).id();
+            let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(level), speed: pitch, ..default() })).id();
             monitor.add_shot(e, &mut commands);
         } else if let Some(h) = sounds.shots.get(name) {
-            commands.spawn((AudioPlayer::new(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: Volume::Linear(vol), speed, ..default() }));
+            commands.spawn((AudioPlayer::new(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(vol), speed, ..default() }));
         }
     };
     // the show-off's last ten seconds (`cHUDOverlay::Update` 0x1a1f18 → `Audio_PlayCountdownBeep` 0x216930)

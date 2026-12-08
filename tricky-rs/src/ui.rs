@@ -83,8 +83,29 @@ fn career_path() -> std::path::PathBuf {
 /// `cBXAudio::cBXAudio` 0x20db18 starts them: the scales (+0x38a8..) 1.0, channel 0 at 10/11 (0x3f68ba2f),
 /// `Audio_SetVolumePreset`(0) (`career::set_volume_preset`), channels 5 and 6 at 1. Each channel's slot is
 /// `sfxcalc::set_volume`'s (+0 the volume, +4 on its mix level, +8 what plays: `SndMgr_GetSlot` 0x211f38's float).
-// STANDIN: the master volume's call to the sound library (`SND_SetMasterVolume` 0x2d2f90) and the music's (0x2256a0)
-// are not made; the host's volumes stand for them
+/// Channel 0's call to the sound library goes to [`SND_MASTER`]; channel 1's to the song's volume
+/// (`Audio_UpdateSongVolume` 0x2256a0) is the one `Audio_UpdateSystems` 0x21ebac makes every frame
+/// (`pathmusic.rs`, `MusicHost::frame` after the channel slots are copied), which nothing plays between.
+/// The sound library's master volume (`G_SND` 0x350fb8 + 0x1d9, a signed byte): 0x7f from `SND_Init` 0x2d0260,
+/// which runs before `cBXAudio::cBXAudio` 0x20db18 sets channel 0 (inferred: the constructor's
+/// `SND_SetMasterVolume` needs the library up). Then the channel's old output × 127 each time channel 0 is set:
+/// 115 from the profile's at start (`Profile_ApplyAudioSettings` 0x161a98) and each course's levels on.
+static SND_MASTER: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(0x7f);
+
+/// `SND_SetMasterVolume` 0x2d2f90: the master byte kept. Its pass over the playing voices is each voice's next
+/// volume set ([`snd_volume`]); a one-shot keeps the master it started with.
+pub fn snd_set_master_volume(v: i8) {
+    SND_MASTER.store(v, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// A voice's volume as the sound library plays it: `SndVoice_CalcVolume` 0x2d5148 scales every voice by the master
+/// byte (base × the two faders × master / 127³; the app's voices carry the rest as floats).
+pub fn snd_gain(v: f32) -> f32 {
+    v * SND_MASTER.load(std::sync::atomic::Ordering::Relaxed) as f32 / 127.0
+}
+pub fn snd_volume(v: f32) -> bevy::audio::Volume {
+    bevy::audio::Volume::Linear(snd_gain(v))
+}
 #[derive(Resource, Clone, Debug)]
 pub struct AudioLevels {
     pub slots: [[f32; 3]; 7],
@@ -127,7 +148,9 @@ impl tricky_game::career::AudioSettings for AudioLevels {
     /// `SndMgr_SetVolume` 0x211db0, the channels' scales 1.0
     fn set_volume(&mut self, ch: u32, v: f32) {
         if let Some(s) = self.slots.get_mut(ch as usize) {
-            let _ = tricky_game::sfxcalc::set_volume(s, ch, v, self.mix, 1.0);
+            if let Some(tricky_game::sfxcalc::VolumeCall::Master(m)) = tricky_game::sfxcalc::set_volume(s, ch, v, self.mix, 1.0) {
+                snd_set_master_volume(m as i8);
+            }
         }
     }
     /// `Audio_SetSpeechLevel` 0x212210
@@ -539,6 +562,22 @@ impl CareerRes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The master byte as a start leaves it: the constructor's call takes channel 0's old output (none yet, 0),
+    /// the profile's the constructor's 10/11 (× 127 truncated, 115); a new career applies the profile too.
+    #[test]
+    fn the_master_follows_channel_zero_one_set_late() {
+        use tricky_game::career::AudioSettings;
+        let mut a = AudioLevels::default();
+        assert_eq!(snd_gain(127.0), 0.0);
+        let _ = tricky_game::career::CareerFile::open(None, 0, 1, Some(&mut a));
+        assert_eq!(snd_gain(127.0), 115.0);
+        a.set_volume(0, 0.0);
+        assert_eq!(snd_gain(127.0), 115.0);
+        a.set_volume(0, 1.0);
+        assert_eq!(snd_gain(127.0), 0.0);
+        snd_set_master_volume(0x7f);
+    }
 
     fn fresh() -> CareerRes {
         let (career, _) = tricky_game::career::CareerFile::open(None, 0, 1, None);
