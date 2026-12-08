@@ -14,7 +14,7 @@
 //! [`update_placed`] runs `BankInstance_UpdatePositional` 0x20b700 on it each frame: the cull (stopped past it with
 //! the driver's fade, started again from its beginning within it), the Doppler pitch, the pan and the fall-off.
 
-use bevy::audio::{AddAudioSource, Decodable, PlaybackMode, Source};
+use bevy::audio::{AddAudioSource, AudioSinkPlayback, Decodable, PlaybackMode, Source};
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -588,11 +588,42 @@ pub fn watch_shots(mut monitor: ResMut<Monitor>, entities: &bevy::ecs::entity::E
     }
 }
 
+/// `Audio_PauseAll` 0x2153f8 / `Audio_UnpauseAll` 0x215488, which the pause menu calls as its first page opens
+/// (`PauseMenu_PushPage` 0x1ac410) and its last one closes (`PauseMenu_PopLevel` 0x1ac580): every voice that plays
+/// stops where it is and goes on from there. Pausing: `BankMonitor_PauseAll` 0x20bfe8 (each instance's pitch and
+/// volume to 0, a MIDI player paused, but not one stopping: +0x54, our [`Voice`]'s fade, which the driver keeps
+/// running), the song (`MusicSys_PauseSong` 0x225240) and the streams (`StreamSys_FreezeAll` 0x229e00, their
+/// pitch to 0). Unpausing undoes the three (`StreamSys_UnfreezeAll` 0x229e68, `Audio_ResumeSong` 0x225260,
+/// `BankMonitor_UnpauseAll` 0x20c040: the pitch back; the volume is the next update's). Bevy's sink pause is the
+/// pitch held at 0. What starts while paused (the pause menu's own sounds) plays on.
+pub fn pause_all(
+    game: Res<crate::ui::Game>, mut was: Local<bool>, mut held: Local<Vec<Entity>>,
+    mut sinks: Query<(Entity, &AudioSink, Option<&Voice>)>,
+) {
+    let paused = game.screen == crate::ui::Screen::Paused;
+    if paused == *was { return; }
+    *was = paused;
+    if paused {
+        held.clear();
+        for (e, sink, v) in &mut sinks {
+            if sink.is_paused() || v.is_some_and(|v| v.fade.is_some()) { continue; }
+            sink.pause();
+            held.push(e);
+        }
+    } else {
+        // `PauseMenu_PopLevel` skips it when race+0x54 is 1; the race's shutdown (`Audio_ShutdownRace` 0x211960)
+        // makes the same call, so every way out of the pause unpauses
+        for e in held.drain(..) {
+            if let Ok((_, sink, _)) = sinks.get(e) { sink.play(); }
+        }
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.add_audio_source::<PannedSound>()
         .init_resource::<Monitor>()
         .add_systems(Update, (update_placed, fade_voices).chain().after(crate::worldsound::world_sound))
-        .add_systems(PreUpdate, watch_shots);
+        .add_systems(PreUpdate, (watch_shots, pause_all));
 }
 
 #[cfg(test)]

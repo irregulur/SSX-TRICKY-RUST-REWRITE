@@ -513,7 +513,9 @@ pub fn world_sound(
         if boxed < ws.script.len() { println!("world sounds: {} of {} script-sound triggers have no touch box", ws.script.len() - boxed, ws.script.len()); }
     }
     let dt = time.delta_secs().clamp(1e-4, 0.1);
-    let fx = if sounds.effects && *mode == Mode::Ride && !matches!(game.screen, ui::Screen::Menu | ui::Screen::Paused) { 1.0 } else { 0.0 };
+    // paused, the world's update (its emitters and triggers) doesn't run and what plays is held (`panned::pause_all`)
+    if game.screen == ui::Screen::Paused { return; }
+    let fx = if sounds.effects && *mode == Mode::Ride && game.screen != ui::Screen::Menu { 1.0 } else { 0.0 };
     let Ok(cam) = cam.single() else { return };
     let ear = cam.translation();
     // the listener as `BankInstance_UpdatePositional` 0x20b700 asks it (`cBXAudio::ListenerLocate` 0x20e730): the

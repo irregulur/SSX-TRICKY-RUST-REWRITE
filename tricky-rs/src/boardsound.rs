@@ -559,8 +559,10 @@ pub fn board_sound(
     if !bs.on { return; }
     let r: &Rider = &rider.0;
     let dt = time.delta_secs().max(1e-4);
-    // STANDIN: silent in the menus and while paused, for the game's pause of every voice (`Audio_PauseAll`)
-    let fx = if sounds.effects && *mode == Mode::Ride && !matches!(game.screen, ui::Screen::Menu | ui::Screen::Paused) { 1.0 } else { 0.0 };
+    // paused, the riders' updates (which drive these) don't run, and what plays is held by `Audio_PauseAll` 0x2153f8
+    // (`panned::pause_all`); in the menus no race runs
+    if game.screen == ui::Screen::Paused { return; }
+    let fx = if sounds.effects && *mode == Mode::Ride && game.screen != ui::Screen::Menu { 1.0 } else { 0.0 };
     // each one-shot takes a bank-monitor instance as it starts (`SndSys_PlayPending` 0x20c948 →
     // `BankMonitor_AddInstance` 0x20bd68; none free stops it), freed when it ends (`panned::watch_shots`)
     let play = |commands: &mut Commands, monitor: &mut crate::panned::Monitor, name: &str, vol: f32, speed: f32| {

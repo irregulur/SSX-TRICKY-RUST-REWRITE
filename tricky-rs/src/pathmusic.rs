@@ -695,9 +695,9 @@ pub fn path_music(
     let floor = if track == "untracked" { 50.0 / 127.0 } else { 16.0 / 127.0 };
     let duck = if air > 1.5 && !menu { (1.0 - (1.0 - floor) * air * 0.5).clamp(floor, 1.0) } else { 1.0 };
     // the game's music system gives the stream its level itself (`Song_UpdateVolume`: PathLevel and the sound
-    // manager's music channel, set above); STANDIN: our levels without it, and the pause's drop for both
-    let base = if !sounds.music { 0.0 } else if pm.engine.is_some() { if game.screen == ui::Screen::Paused { 0.375 } else { 1.0 } }
-        else if menu { 0.5 } else if game.screen == ui::Screen::Paused { 0.15 } else { 0.4 };
+    // manager's music channel, set above); STANDIN: our levels without it. Paused, the song is held
+    // (`panned::pause_all`)
+    let base = if !sounds.music { 0.0 } else if pm.engine.is_some() { 1.0 } else if menu { 0.5 } else { 0.4 };
     let level = if pm.engine.is_some() { 1.0 } else { params.path_level };
     let vol = base * level * if pm.engine.is_some() { 1.0 } else { duck };
     for mut s in &mut sinks {
