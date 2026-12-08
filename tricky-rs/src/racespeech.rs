@@ -169,8 +169,8 @@ impl QueueEnv for EventSfx<'_, '_> {
     fn get_slot(&mut self, ch: u32) -> u32 {
         BankHost::slot_addr(ch)
     }
-    fn rider_listener(&mut self) -> u32 {
-        rider_id(0)
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        rider_listener(rider_index(rider))
     }
     /// `SndSys_PlayPending` 0x20c948: reserves the next `SND_PlayBankSound` handle; caller executes `play_from_queue`.
     fn play_pending(&mut self) -> u64 {
@@ -315,8 +315,8 @@ impl QueueEnv for Placing<'_, '_> {
     fn get_slot(&mut self, ch: u32) -> u32 {
         BankHost::slot_addr(ch)
     }
-    fn rider_listener(&mut self) -> u32 {
-        rider_id(0)
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        rider_listener(rider_index(rider))
     }
     /// `SndSys_PlayPending` 0x20c948: reserves the next `SND_PlayBankSound` handle; caller executes `play_from_queue`.
     fn play_pending(&mut self) -> u64 {
@@ -389,8 +389,8 @@ impl QueueEnv for AirSfx<'_> {
     fn get_slot(&mut self, ch: u32) -> u32 {
         BankHost::slot_addr(ch)
     }
-    fn rider_listener(&mut self) -> u32 {
-        rider_id(0)
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        rider_listener(rider_index(rider))
     }
     /// `SndSys_PlayPending` 0x20c948: reserves the next `SND_PlayBankSound` handle; caller executes `play_from_queue`.
     fn play_pending(&mut self) -> u64 {
@@ -504,6 +504,13 @@ fn game_pos(v: Vec3) -> [f32; 3] {
 /// ordering, or event words.
 fn rider_id(k: usize) -> u32 {
     k as u32 + 1
+}
+
+/// `Audio_GetRiderListener` 0x20fc60 for the app's rider `k`: a game running (gApp+0x730), the player's rider (0) the
+/// only one with +0x41c set and its player word (+0x38) 0, one view (`Audio_RiderCount` 0x21c078, the race's +0x298:
+/// the app has one player)
+pub fn rider_listener(k: Option<usize>) -> u32 {
+    tricky_game::sfxcalc::rider_listener(true, (k == Some(0)) as u32, 0, 1, || unreachable!("one view"))
 }
 
 fn rider_index(id: u32) -> Option<usize> {

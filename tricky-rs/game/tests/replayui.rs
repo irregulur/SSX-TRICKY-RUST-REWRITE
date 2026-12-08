@@ -851,7 +851,7 @@ impl QueueEnv for Snd {
         l.push("slot", which, 0);
         l.take()
     }
-    fn rider_listener(&mut self) -> u32 {
+    fn rider_listener(&mut self, _: u32) -> u32 {
         unreachable!()
     }
     fn play_pending(&mut self) -> u64 {

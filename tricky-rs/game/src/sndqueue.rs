@@ -69,8 +69,8 @@ pub fn set_pending_volume(q: &mut Queue, cull: f32, far: f32) {
 pub trait QueueEnv {
     /// `SndMgr_GetSlot` 0x211f38 (the audio system, 4).
     fn get_slot(&mut self, which: u32) -> u32;
-    /// `Audio_GetRiderListener` 0x20fc60 (the audio system, the rider).
-    fn rider_listener(&mut self) -> u32;
+    /// `Audio_GetRiderListener` 0x20fc60 (the audio system, `rider`).
+    fn rider_listener(&mut self, rider: u32) -> u32;
     /// `SndSys_PlayPending` 0x20c948.
     fn play_pending(&mut self) -> u64;
 }
@@ -85,7 +85,8 @@ pub fn queue_sound(q: &mut Queue, kind: u32, id: u32, volume: Option<i64>, emitt
     if let Some(e) = emitter {
         q.emitter[i] = e;
         q.a40[i] = slot;
-        let l = env.rider_listener();
+        // every caller's emitter is its rider's +0x140, the rider the listener is asked for
+        let l = env.rider_listener(e.wrapping_sub(0x140));
         q.a68[i] = l;
     } else {
         q.a40[i] = slot;
@@ -196,7 +197,7 @@ pub fn update_air(q: &mut Queue, level: f32, rider_id: i64, r: &AirRider, env: &
         vol = 0;
     }
     let surface = env.surface_sound_type();
-    let id = surface * 8 + if own { 1 } else { 5 };
+    let id = surface.wrapping_mul(8).wrapping_add(if own { 1 } else { 5 });
     queue_sound(q, 1, id, Some(vol), Some(r.emitter), env);
 }
 
@@ -932,7 +933,7 @@ fn start_loop(q: &mut Queue, r: &LoopRider, id: u32, update: u32, listen: bool, 
     q.a44[i] = [0xffff_0000, update];
     q.a64[i] = r.addr;
     if listen {
-        q.a68[i] = env.rider_listener();
+        q.a68[i] = env.rider_listener(r.addr);
     }
     q.a7c[i] = 0;
     env.set_pending_volume(vol, -1.0);

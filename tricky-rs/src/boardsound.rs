@@ -173,13 +173,13 @@ struct LoopEnv<'a> {
 }
 
 impl QueueEnv for LoopEnv<'_> {
-    // STANDIN: the sound manager's slots (`SndMgr_GetSlot` 0x211f38), for the volume `SndSys_PlayPending` scales by
-    fn get_slot(&mut self, _: u32) -> u32 {
-        0
+    /// `SndMgr_GetSlot` 0x211f38: channel slot address in `BankHost` (its float is `AudioLevels::slot`)
+    fn get_slot(&mut self, ch: u32) -> u32 {
+        tricky_game::bankhost::BankHost::slot_addr(ch)
     }
-    // STANDIN: the listener's rider (`Audio_GetRiderListener` 0x20fc60); the app has one listener, the player
-    fn rider_listener(&mut self) -> u32 {
-        1
+    /// `Audio_GetRiderListener` 0x20fc60
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        crate::racespeech::rider_listener(Some((rider.wrapping_sub(RIDER) / 0x1_0000) as usize))
     }
     /// `SndSys_PlayPending` 0x20c948: a handle; the queue's top entry is played once the call is back
     fn play_pending(&mut self) -> u64 {

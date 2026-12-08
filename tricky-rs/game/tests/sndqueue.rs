@@ -37,8 +37,8 @@ impl QueueEnv for TEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        self.0.borrow_mut().take("rl", 0, 0) as u32
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        self.0.borrow_mut().take("rl", rider as u64, 0) as u32
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().log.push(("pp", 0, 0));
@@ -135,7 +135,7 @@ fn update_air_matches_the_original() {
                 "near" => (c.f(12).to_bits() as u64, c.gpr(5) as u32 as u64),
                 "curve" => (c.gpr(4) as u32 as u64, c.gpr(5) as u32 as u64),
                 "lr" => (c.gpr(5) as u32 as u64, 0),
-                "slot" => (c.gpr(5) as u32 as u64, 0),
+                "slot" | "rl" => (c.gpr(5) as u32 as u64, 0),
                 _ => (0, 0),
             };
             let v = o.borrow_mut().take(name, x, y);
@@ -211,8 +211,8 @@ impl QueueEnv for EnterEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.o.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        self.o.borrow_mut().take("rl", 0, 0) as u32
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        self.o.borrow_mut().take("rl", rider as u64, 0) as u32
     }
     fn play_pending(&mut self) -> u64 {
         self.o.borrow_mut().log.push(("pp", 0, 0));
@@ -261,7 +261,7 @@ fn on_air_enter_matches_the_original() {
         let o = or.clone();
         r.stub(a, move |c, _| {
             let (x, y) = match name {
-                "lr" | "slot" => (c.gpr(5) as u32 as u64, 0),
+                "lr" | "slot" | "rl" => (c.gpr(5) as u32 as u64, 0),
                 _ => (0, 0),
             };
             let v = o.borrow_mut().take(name, x, y);
@@ -438,8 +438,8 @@ impl QueueEnv for ImpactEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.o.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        self.o.borrow_mut().take("rl", 0, 0) as u32
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        self.o.borrow_mut().take("rl", rider as u64, 0) as u32
     }
     fn play_pending(&mut self) -> u64 {
         self.o.borrow_mut().log.push(("pp", 0, 0));
@@ -474,7 +474,7 @@ fn on_wipeout_impact_matches_the_original() {
             let (x, y) = match name {
                 "near" => (c.f(12).to_bits() as u64, c.gpr(5) as u32 as u64),
                 "curve" => (c.gpr(4) as u32 as u64, c.gpr(5) as u32 as u64),
-                "slot" => (c.gpr(5) as u32 as u64, 0),
+                "slot" | "rl" => (c.gpr(5) as u32 as u64, 0),
                 "rand" => {
                     assert_eq!(c.gpr(4) as u32, sys);
                     (0, 0)
@@ -535,8 +535,8 @@ impl QueueEnv for ResetEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        panic!("no listener")
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        panic!("no listener for {rider:#x}")
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().log.push(("pp", 0, 0));
@@ -648,8 +648,8 @@ impl QueueEnv for WallEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        panic!("not used")
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        panic!("not used: {rider:#x}")
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().take("pp", 0, 0) as u64
@@ -732,8 +732,8 @@ impl QueueEnv for CollEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        self.0.borrow_mut().take("rl", 0, 0) as u32
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        self.0.borrow_mut().take("rl", rider as u64, 0) as u32
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().log.push(("pp", 0, 0));
@@ -757,7 +757,7 @@ fn on_rider_collision_matches_the_original() {
     for (a, name) in [(0x211f38u32, "slot"), (0x20fc60, "rl"), (rand_fn, "rand")] {
         let o = or.clone();
         r.stub(a, move |c, _| {
-            let x = if name == "slot" { c.gpr(5) as u32 as u64 } else { 0 };
+            let x = if name == "slot" || name == "rl" { c.gpr(5) as u32 as u64 } else { 0 };
             let v = o.borrow_mut().take(name, x, 0);
             c.set_gpr(2, v as u64);
         });
@@ -889,8 +889,8 @@ impl QueueEnv for BoostE {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        panic!("not used")
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        panic!("not used: {rider:#x}")
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().take("pp", 0, 0) as u64
@@ -913,7 +913,7 @@ fn update_boost_matches_the_original() {
     for (a, name) in [(0x21bfd0u32, "replay"), (0x211f38, "slot"), (0x20c948, "pp")] {
         let o = or.clone();
         r.stub(a, move |c, _| {
-            let x = if name == "slot" { c.gpr(5) as u32 as u64 } else { 0 };
+            let x = if name == "slot" || name == "rl" { c.gpr(5) as u32 as u64 } else { 0 };
             let v = o.borrow_mut().take(name, x, 0);
             c.set_gpr(2, v as u64);
         });
@@ -968,8 +968,8 @@ impl QueueEnv for ScriptEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        panic!("not used")
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        panic!("not used: {rider:#x}")
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().take("pp", 0, 0) as u64
@@ -1213,8 +1213,8 @@ impl QueueEnv for UEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.or.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        panic!("not used")
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        panic!("not used: {rider:#x}")
     }
     fn play_pending(&mut self) -> u64 {
         self.or.borrow_mut().take("pp", 0, 0) as u64
@@ -1467,8 +1467,8 @@ impl QueueEnv for PlaceEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        panic!("not used")
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        panic!("not used: {rider:#x}")
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().take("pp", 0, 0) as u64
@@ -1770,7 +1770,7 @@ impl QueueEnv for EvEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
+    fn rider_listener(&mut self, _: u32) -> u32 {
         unreachable!()
     }
     fn play_pending(&mut self) -> u64 {
@@ -1991,8 +1991,8 @@ impl QueueEnv for RiderLoopsEnv {
     fn get_slot(&mut self, which: u32) -> u32 {
         self.0.borrow_mut().take("slot", which as u64, 0) as u32
     }
-    fn rider_listener(&mut self) -> u32 {
-        self.0.borrow_mut().take("rl", 0, 0) as u32
+    fn rider_listener(&mut self, rider: u32) -> u32 {
+        self.0.borrow_mut().take("rl", rider as u64, 0) as u32
     }
     fn play_pending(&mut self) -> u64 {
         self.0.borrow_mut().log.push(("pp", 0, 0));
@@ -2052,7 +2052,7 @@ fn rider_loops_match_the_original() {
         r.stub(a, move |c, _| {
             assert_eq!(c.gpr(4) as u32, sys);
             let x = match name {
-                "slot" | "surf" => c.gpr(5) as u32 as u64,
+                "slot" | "surf" | "rl" => c.gpr(5) as u32 as u64,
                 _ => 0,
             };
             let v = o.borrow_mut().take(name, x, 0);
@@ -2166,7 +2166,7 @@ fn loop_updates_match_the_original() {
         r.stub(a, move |c, _| {
             assert_eq!(c.gpr(4) as u32, sys);
             let x = match name {
-                "slot" | "surf" => c.gpr(5) as u32 as u64,
+                "slot" | "surf" | "rl" => c.gpr(5) as u32 as u64,
                 _ => 0,
             };
             let v = o.borrow_mut().take(name, x, 0);
