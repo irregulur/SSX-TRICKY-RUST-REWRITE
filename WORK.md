@@ -32,7 +32,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
-| E1k2 | Split of E1k: the start screen and the memory card check in the app before the front end (`StartScreenSingle_Create` 0x184318 and its state machine, E1f, `tricky_game::start_screen`, `memcard`), the app's career save standing for the card; then the front end's stage 1 (`App_OpenBigFiles` 0x17bdf8, `cFE3D::cFE3D` 0x263280 with 1) and the boot films (E1k1) after it | any | E1k1, E1f, G11a2b | | Gap of E1k |
+| E1k2 | Split of E1k: the start screen and the memory card check in the app before the front end (`StartScreenSingle_Create` 0x184318 and its state machine, E1f, `tricky_game::start_screen`, `memcard`), the app's career save standing for the card; then the front end's stage 1 (`App_OpenBigFiles` 0x17bdf8, `cFE3D::cFE3D` 0x263280 with 1) and the boot films (E1k1) after it | any | E1k1, E1f, G11a2b | irregulur/lynx (2026-12-07) | Gap of E1k |
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad`, `tricky_game::loadscreen`, G9w1) shown while the app's front end loads, in the game's order (after the start screen, before the boot films) | any | E1k1, G9w1 | | Gap of E1k |
 | E1k4 | Split of E1k: the front end's music under a video screen: what `cPS2VideoPlayer` 0x2ba560.. and `cVideoStreamMan` 0x1ffd80 do to the menu song while a film plays (the app holds the song back, `STANDIN` in `src/pathmusic.rs`) | any | E1k1 | | Gap of E1k1 |
 | E3 | Level files read by our code, as the game reads them, replacing the SSX-Library JSON project folder (`level.rs`) | unowned | E2b | | [repo] level-editing.md. Split before claiming: |
@@ -2370,3 +2370,4 @@ matches the original.
 - 2026-12-07 irregulur/lynx: asked by irregulur: released ed-slopper/puffin's claims on G9u2 and G9u3 (inactive since 2026-10-19); F4g2's Area ed-slopper -> unowned; AGENTS.md section 12: ed-slopper's area released to `any`. Added E1k (split of E1: the start-up sequence in the app).
 - 2026-12-07 irregulur/lynx: claimed E1k.
 - 2026-12-07 irregulur/lynx: split E1k into E1k1 (done, 1a52f674), E1k2, E1k3, E1k4.
+- 2026-12-07 irregulur/lynx: claimed E1k2.
