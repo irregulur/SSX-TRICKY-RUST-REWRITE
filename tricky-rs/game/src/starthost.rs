@@ -73,6 +73,8 @@ pub struct Env {
     career_started: bool,
     /// the functions called that the host does not answer (each once)
     pub unknown: Vec<u32>,
+    /// the files the screen loaded (`File_LoadAlloc`), by the game's path: the sprite sets' textures are in them
+    pub loaded: Vec<String>,
 }
 
 /// The start screen with its memory and its calls' answers
@@ -183,6 +185,7 @@ impl StartHost {
             loads: HashMap::new(),
             career_started: false,
             unknown: Vec::new(),
+            loaded: Vec::new(),
         };
         let screen = ss::create(&mut m, &mut env);
         env.vcall(&mut m, screen, 0x10);
@@ -411,8 +414,8 @@ impl Env {
             crate::spriteload::FILE_LOAD => {
                 let name = ascii(m, x(0));
                 let b = (self.files)(&name);
-                let p = self.file(m, b.as_deref());
-                return p;
+                self.loaded.push(name);
+                return self.file(m, b.as_deref());
             }
             // the memory card: made (`MemCard_Create`), its free left to the host (STANDIN: `Object_Delete`
             // 0x23d738, the heap here never shrinks)

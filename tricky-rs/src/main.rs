@@ -41,6 +41,7 @@ mod patchmat;
 mod riderlight;
 mod movie;
 mod bootfilms;
+mod startscreen;
 
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
@@ -670,6 +671,7 @@ fn main() {
     .add_plugins(racespeech::plugin)
     .add_plugins(movie::plugin)
     .add_plugins(bootfilms::plugin)
+    .add_plugins(startscreen::plugin)
     .insert_resource({
         let text = loc::GameText::load();
         match std::env::var("TRICKY_SCREEN").as_deref() {

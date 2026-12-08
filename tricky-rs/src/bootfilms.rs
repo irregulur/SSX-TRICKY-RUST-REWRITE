@@ -35,6 +35,9 @@ pub struct Boot {
     queue: Vec<(&'static str, bool)>,
     /// the film playing and its word
     film: Option<bool>,
+    /// the app's first module still runs (the start screen, [`crate::startscreen`]): the front end, and its films,
+    /// come after it
+    pub held: bool,
     /// the front end's idle frames (+0xf4)
     pub idle: u32,
     /// the first pad's device and its key repeat (`Ps2Pad::play` 0x17b278, `PadDevice_UpdateRepeat` 0x17a958)
@@ -44,7 +47,7 @@ pub struct Boot {
 
 impl Boot {
     /// Whether a film of ours is up: the menus take no input under it
-    pub fn showing(&self) -> bool { self.film.is_some() || !self.queue.is_empty() }
+    pub fn showing(&self) -> bool { self.held || self.film.is_some() || !self.queue.is_empty() }
 }
 
 pub fn plugin(app: &mut App) {
@@ -66,6 +69,9 @@ fn boot(
     mut boot: ResMut<Boot>, mut player: ResMut<MoviePlayer>, mut images: ResMut<Assets<Image>>,
 ) {
     let boot = &mut *boot;
+    if boot.held {
+        return;
+    }
     // a film that ended (or was stopped) leaves its screen: the stack pops, the next screen comes
     if boot.film.is_some() && !player.is_playing() {
         boot.film = None;

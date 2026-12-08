@@ -338,6 +338,46 @@ Stand-ins (`STANDIN:` in the code): `TRICKY_NOBOOT=1` (and `TRICKY_MOVIE`) leave
 song is held back while a film plays, until the music under the video screens is read (row E1k4). Corrected on the
 way: `fe_manager::fe_start`'s names and the frontend note had the two films swapped (the code was right).
 
+## E1k2b: the start screen in the app (`game/src/starthost.rs`, `tests/starthost.rs`, `src/startscreen.rs`)
+
+`StartHost` runs `cStartScreenSingle` (E1f) on the executable's bytes (its `PT_LOAD` segments in a 32 MB memory)
+the way `App_MainLoop` 0x17c6e8 runs the app's first module: `StartScreenSingle_Create` 0x184318, +0x10 (enter)
+and +0x28 (start) once, then each frame +0x18 (may it leave? the next module, `cFirstLoad`, is always ready here),
+else +0x30 (frame) and +0x38 (draw). `gApp` (0x337c58) is built in an arena: +0x24 the input (+0x14 one device,
+the device's +0xc / +0x10 the buttons last frame / now), +0x50 the strings, +0x724 the renderer (its table at
++0x10 answered by slot: 640 × 480, ready, the texture made from a shape by name, the sheet and layer bound),
++0x728 the sprite sets; `gAudio` (0x343050) answers 0. Every function the screen reaches is answered by address
+with its port (the card driver through `memcard::call` and `libmc::VirtualCard`, the text box, the fonts, the
+wide strings, the sprite sets); a function nobody answers is logged once (`env.unknown`; the tests check it stays
+empty).
+
+Proven on the game's bytes and the disc (TRICKY_ELF, TRICKY_DISC):
+- an empty card: states 0, 1, 3, 9, 0x16, 0x1b and the screen leaves with no button pressed; `Career_Start`
+  0x163358 is called (+0x3cb0 0). It draws "Checking for / Memory Card (PS2) / in MEMORY CARD slot 1." (the
+  language file's strings through the text box) and binds `fe_1`, `fe_2`, `ps2c`, `dvd1` from the sprite set's SSH.
+- a card with a save the game's driver wrote (`BASLUS-20326-SET1`, its `icon.sys` and icon): states 0, 1, 3, 5, 6,
+  7, 8, 9, 0x16, 0x1b; state 6 copies the block over the career's saved part (`Career` +8) and sets +0x3cb0.
+- the screen takes a block only when its +0x169c (career +0x16a4, 1 from `Profile_ResetNewGame` 0x161b40) is set,
+  and its CRC is the word at +0x27cc; otherwise it clears 0x32ca34 (no block) or goes to 0x12 (bad CRC).
+- the driver checks each save folder's `icon.sys` and icon against the icon it loads (`+0x4c0` + `"/ssx1.ico"`,
+  the folder `"data/icon/settings"` 0x391f20 or `"data/icon/replay"` 0x391f08, on the disc as
+  `/DATA/ICON/SETTINGS/SSX1.ICO` and `/DATA/ICON/REPLAY/SSX1.ICO`): a folder without them is flagged (+0x19c /
+  +0x1a0, the screen's +0x1b8) and the screen says the save is damaged (0x12). So saves must be made through the
+  driver; a copied block alone is not read.
+
+The app (`src/startscreen.rs`): with `TRICKY_DISC` and the app opening on the menus, the screen runs first, on the
+virtual card `memcard/` next to the program (STANDIN for the card in slot 1). The pad's game bits go to the
+device. Its quads and strings are drawn as UI nodes over black (the renderer's clear, inferred); the strings in the
+menu font at the scale the screen gives. The boot films (`bootfilms::Boot::held`), their music and the menus wait
+until it leaves. When it leaves with a career, the career's saved part takes the block and its audio settings are
+applied (state 6: `Mem_Copy`, `Audio_ApplySettings`); otherwise the app keeps `tricky-career.sav` (STANDIN:
+`Career_Start` would start a new career, but the app still saves to `tricky-career.sav`, not the card: row E1k2d).
+
+Stand-ins left: the heap only grows (`EAMem_Alloc`); `Object_Delete` 0x23d738 of the driver is not run; the next
+module (`cFirstLoad` 0x2455c0) is not made (E1k3). The draws of the screen (the box: `ss::draw_box`, a 1 × 1
+textured rect and sprite 0x28) are drawn as the screen asks; how the PS2's renderer turns them into GS
+primitives is the host's.
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.
