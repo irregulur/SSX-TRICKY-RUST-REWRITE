@@ -79,7 +79,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
-| X1c | The pause menu's own sound: `Audio_PlayPauseSound` 0x215458 (front-end sound 0x7e, after `Audio_PauseAll` 0x2153f8) for `src/sound.rs`'s `menu_move` on any screen change; and `PauseMenu_PopLevel` 0x1ac580's skip of `Audio_UnpauseAll` when race+0x54 is 1 (what +0x54 is) | any | X1b | | Gap of X1b. `panned::pause_all` unpauses on every way out of the pause |
+| X1c | The pause menu's own sound: `Audio_PlayPauseSound` 0x215458 (front-end sound 0x7e, after `Audio_PauseAll` 0x2153f8) for `src/sound.rs`'s `menu_move` on any screen change; and `PauseMenu_PopLevel` 0x1ac580's skip of `Audio_UnpauseAll` when race+0x54 is 1 (what +0x54 is) | any | X1b | irregulur/lynx (2026-12-07) | Gap of X1b. `panned::pause_all` unpauses on every way out of the pause |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
@@ -2361,3 +2361,4 @@ matches the original.
 - 2026-12-07 irregulur/lynx: X6h9 done (b4d8283); added X6h10.
 - 2026-12-07 irregulur/lynx: added X1b (split of X1: the sound's stand-ins); claimed X1b.
 - 2026-12-07 irregulur/lynx: X1b done (6a1e713f); added X1c.
+- 2026-12-07 irregulur/lynx: claimed X1c.
