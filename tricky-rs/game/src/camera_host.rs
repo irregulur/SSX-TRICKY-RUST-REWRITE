@@ -427,6 +427,13 @@ impl Default for ExactCam {
 }
 
 impl ExactCam {
+    /// The view's position as `Game_UpdateCameras` 0x17f390 leaves it at the game object's +0xb0 (the slot's camera
+    /// `Camera_GetFocusPoint` 0x173c18, +0x42c: game cm), which `Audio_GetRiderPos` 0x21c010 hands the sounds
+    pub fn view_pos(&self) -> [f32; 3] {
+        let w = |i: usize| self.obj.get(i / 4).map_or(0.0, |&v| f32::from_bits(v));
+        [w(0x42c), w(0x430), w(0x434)]
+    }
+
     /// Load named camera blocks from the course's / `COMMONOB.CML` / `SCRIPTS.CML` bundle (`Cml`).
     pub fn set_cml(&mut self, cml: Arc<tricky_data::intro::Cml>) {
         if self.cml.as_ref().is_some_and(|c| Arc::ptr_eq(c, &cml)) {

@@ -62,6 +62,9 @@ struct Stream {
 
 #[derive(Resource, Default)]
 pub struct RaceSpeech {
+    /// the audio system's tick (+0x80): one more each game tick while not paused (`cMonitor::vf4` 0x222c30, run by
+    /// the sound manager's update each frame; `Audio_PauseAll` 0x2153f8 sets the pause, +0x8c), from start
+    tick: u32,
     tried: bool,
     loading: Option<Arc<Mutex<Option<Option<Loaded>>>>>,
     sys: Option<Loaded>,
@@ -487,8 +490,8 @@ struct Env<'a> {
     clock: i32,
     /// the riders' positions (the race's order, the game's axes in cm: the rider's +0x140)
     pos: Vec<[f32; 3]>,
-    /// the view's position (`Audio_GetRiderPos` 0x21c010: the race's +0xb0, one view in the app)
-    // STANDIN: the camera's position, for the race's +0xb0 (what writes it is not traced)
+    /// the view's position (`Audio_GetRiderPos` 0x21c010: the race's +0xb0, written by `Game_UpdateCameras`
+    /// 0x17f390; one view in the app)
     view: [f32; 3],
 }
 
@@ -686,9 +689,12 @@ pub fn race_speech(
     (playing, mut crowd_sinks): (Query<Entity, With<PlacingSound>>, Query<&mut AudioSink, With<CrowdPlayer>>),
     mut rider: ResMut<crate::RiderRes>, mut opponents: ResMut<crate::Opponents>,
     cam: Query<&GlobalTransform, With<Camera3d>>, music: Res<crate::pathmusic::PathMusic>,
-    (list, mut levels, career): (Res<crate::LevelList>, ResMut<ui::AudioLevels>, Res<ui::CareerRes>),
+    (list, mut levels, career, game_tick, exact_cam): (Res<crate::LevelList>, ResMut<ui::AudioLevels>, Res<ui::CareerRes>, Res<crate::GameTick>, Res<crate::CamRes>),
     (mut monitor, mut panned, mut placed_q): (ResMut<crate::panned::Monitor>, ResMut<Assets<crate::panned::PannedSound>>, Query<&mut crate::panned::Placed>),
 ) {
+    if game.screen != ui::Screen::Paused {
+        rs.tick = rs.tick.wrapping_add(game_tick.n);
+    }
     // what the riders asked of the audio object this frame, taken whatever happens (rider `k` of the race: the player, then the others)
     let mut asks = vec![(0, std::mem::take(&mut rider.0.speech))];
     asks.extend(opponents.0.iter_mut().enumerate().map(|(i, o)| (i + 1, std::mem::take(&mut o.rider.speech))));
@@ -828,7 +834,8 @@ pub fn race_speech(
     rs.banks.update(|p| sys.files.load(p).ok().flatten());
     let pos = std::iter::once(rider.0.pos).chain(opponents.0.iter().map(|o| o.rider.pos)).map(game_pos).collect();
     let riders = speech_riders(r, &rider.0, &opponents.0, &career);
-    let view = cam.iter().next().map_or([0.0; 3], |t| game_pos(t.translation()));
+    // the game's camera's +0xb0; a camera of ours (the menus', `TRICKY_CAM`) gives where it is
+    let view = if exact_cam.1 { exact_cam.0.view_pos() } else { cam.iter().next().map_or([0.0; 3], |t| game_pos(t.translation())) };
     let mut env = Env { host: &mut sys.host, mode: r.mode, course: r.course_no, clock: r.line_frame, pos, view };
     for &c in &calls[rs.sent..] {
         if std::env::var("TRICKY_SPEECHLOG").is_ok() {
@@ -857,8 +864,7 @@ pub fn race_speech(
                     env,
                     riders: &riders,
                 };
-                // STANDIN: the race clock, for the audio system's tick (+0x80)
-                sndqueue::on_placing_change(&mut rs.queue, r.line_frame as u32, rider_id(rider), (rider == 0) as u32, id(next), id(prev), old as i64, new as i64, &mut p);
+                sndqueue::on_placing_change(&mut rs.queue, rs.tick, rider_id(rider), (rider == 0) as u32, id(next), id(prev), old as i64, new as i64, &mut p);
                 stops.append(&mut p.bank.stops);
                 let played = p.played;
                 env = p.env;
