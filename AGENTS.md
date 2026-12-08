@@ -132,13 +132,14 @@ anyone, gets one line in **Changes to the board** at the bottom of `WORK.md`:
 
 ## 12. Areas
 
-Who owns what. Worked out from who committed what (one person so far); **owners, please correct this table.**
+Who owns what. Worked out from who committed what; **owners, please correct this table.** Files no person holds
+(today all of `tricky-rs/**`, `tools/**`, `notes/**`, `mods/**`, `ghidra/**`) are `any`.
 A row's Area is a person, `unowned` (nobody's yet, anyone may take it), `any` (shared files, anyone) or
 `humans` (decisions agents must not take).
 
 | Person | Branch | Area | Files |
 |---|---|---|---|
-| ed-slopper | `main` | Everything so far: the Rust rewrite, the tools, the notes, the mods | `tricky-rs/**`, `tools/**`, `notes/**`, `mods/**`, `ghidra/**` |
+| ed-slopper | `main` | Nothing now: inactive since 2026-10-19, his area (the Rust rewrite, the tools, the notes, the mods) released to `any` by irregulur (2026-12-07); his work stays credited in the Done table | |
 | trailrig | `main` | Nothing of their own yet: `unowned` and `any` rows | |
 | irregulur | `main` | Nothing of their own yet: `unowned` and `any` rows | |
 
