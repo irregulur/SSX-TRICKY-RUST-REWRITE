@@ -52,8 +52,9 @@ fn slot(m: &mut dyn Mem, p: u32, rec: u32, adj: u32, idx: u32, tbl: u32) -> Opti
     }
 }
 
-/// 0x1ac410: push page `page`, leaving the one on top first.
-pub fn resume(m: &mut dyn Mem, e: &mut dyn LoadEnv, p: u32, page: u32) {
+/// `PauseMenu_PushPage` 0x1ac410: push page `page`, leaving the one on top first; the first page pauses the sound
+/// (`Audio_PauseAll` 0x2153f8) and plays the pause sound (`Audio_PlayPauseSound` 0x215458).
+pub fn push_page(m: &mut dyn Mem, e: &mut dyn LoadEnv, p: u32, page: u32) {
     let mut top = m.r32(p + 0x7e8) as i32;
     if top >= 0 {
         let rec = m.r32(p.wrapping_add(0x7e0).wrapping_add((top as u32).wrapping_mul(4)));
@@ -224,7 +225,7 @@ pub fn update_main_page(m: &mut dyn Mem, e: &mut dyn LoadEnv, p: u32) {
             m.w32(p + 0x7ec, 0);
             dialog(m, e, p, 0, &[0x146, 0x1d6, 0x188]);
         }
-        5 => resume(m, e, p, 1),
+        5 => push_page(m, e, p, 1),
         6 => m.w32(p + 0x7f0, 1),
         7 => {
             m.w32(p + 0x7ec, 1);

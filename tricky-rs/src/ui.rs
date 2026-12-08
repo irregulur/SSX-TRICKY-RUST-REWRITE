@@ -10,6 +10,11 @@ use bevy::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Screen { Menu, Playing, Paused, Results }
+
+/// The pause menu's buttons that leave it: back (0x120: `Overlay_PlayBackSound` 0x1a8658, then
+/// `PauseMenu_PopLevel` 0x1ac580) and select (0x800: `Overlay_PlaySelectSound` 0x1a8668, then the row's action)
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PauseButton { Back, Select }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Event { Race, ShowOff, FreeRide, Tutorial }
 /// A circuit race is two heats and a final (`Circuit_AfterRaceAdvanceHeat`): the top three go through.
@@ -806,6 +811,8 @@ pub struct Game {
     pub attitude: std::collections::HashMap<usize, f32>,
     pub cursor: usize,
     pub pause_cursor: usize,
+    /// the pause menu's last button that leaves it, for its sound (`PauseMenu_UpdateMainPage` 0x1ace00)
+    pub pause_left: Option<PauseButton>,
     /// which menu row is being changed, the player's board (0 to 11), and a pending track change
     pub row: usize,
     pub board: usize,
@@ -815,7 +822,7 @@ pub struct Game {
     pub text: crate::loc::GameText,
 }
 impl Default for Game {
-    fn default() -> Self { Self { screen: Screen::Menu, event: match std::env::var("TRICKY_EVENT").as_deref() { Ok("showoff") => Event::ShowOff, Ok("freeride") => Event::FreeRide, Ok("tutorial") => Event::Tutorial, _ => Event::Race }, round: 0, points: 0, levels: None, rivals: None, attitude: Default::default(), lineup: true, since: 0.0, table: Vec::new(), place: 0, master: false, cursor: 0, pause_cursor: 0, row: 0, board: std::env::var("TRICKY_BOARD").ok().and_then(|b| b.parse().ok()).unwrap_or(0), track_step: 0, flow: tricky_game::fe_flow::Flow::new(), text: crate::loc::GameText::empty() } }
+    fn default() -> Self { Self { screen: Screen::Menu, event: match std::env::var("TRICKY_EVENT").as_deref() { Ok("showoff") => Event::ShowOff, Ok("freeride") => Event::FreeRide, Ok("tutorial") => Event::Tutorial, _ => Event::Race }, round: 0, points: 0, levels: None, rivals: None, attitude: Default::default(), lineup: true, since: 0.0, table: Vec::new(), place: 0, master: false, cursor: 0, pause_cursor: 0, pause_left: None, row: 0, board: std::env::var("TRICKY_BOARD").ok().and_then(|b| b.parse().ok()).unwrap_or(0), track_step: 0, flow: tricky_game::fe_flow::Flow::new(), text: crate::loc::GameText::empty() } }
 }
 impl Game {
     pub fn opponents(&self) -> usize { if self.screen != Screen::Menu && self.event != Event::Race { 0 } else { HEAT - 1 } }
@@ -982,8 +989,9 @@ pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<T
         Screen::Paused => {
             if up { game.pause_cursor = (game.pause_cursor + 2) % 3; }
             if down { game.pause_cursor = (game.pause_cursor + 1) % 3; }
-            if back { game.screen = Screen::Playing; game.since = 0.0; }
+            if back { game.screen = Screen::Playing; game.since = 0.0; game.pause_left = Some(PauseButton::Back); }
             else if ok && game.since > 0.15 {
+                game.pause_left = Some(PauseButton::Select);
                 match game.pause_cursor {
                     0 => game.screen = Screen::Playing,
                     1 => {

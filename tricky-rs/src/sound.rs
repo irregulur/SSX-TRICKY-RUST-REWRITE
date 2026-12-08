@@ -112,11 +112,26 @@ pub fn course_songs(track: &str) -> &'static [&'static str] {
 /// no effect of its own: the music and the announcer; nothing plays a sound when the boost meter passes a third (the
 /// thirds are read only by the speed caps, the HUD, the streaks and `Sfx_UpdateBoost`'s start sound), so neither has
 /// a shot (row X6g). The rest of `SHOTS` have no call found yet and stay on their stand-ins.
+///
+/// The pause menu's: opening it, `Audio_PlayPauseSound` 0x215458 (0x7e, after `Audio_PauseAll` 0x2153f8 in
+/// `PauseMenu_PushPage` 0x1ac410); a move, `Audio_PlayMenuMoveSound` 0x213d60 (0x70); back,
+/// `Audio_PlayMenuBackSound` 0x213f88 and select, `Sfx_PlayMenuSelect` 0x2138f0: the same 0x70, bent (the record's
+/// byte 1, `SND_PlayBankSound` 0x2d1718's bend: [`game_bend`]).
 pub fn game_sfx(name: &str) -> Option<u32> {
     match name {
         "countdown" => Some(0x4e),
-        "menu_move" => Some(0x70),
+        "menu_move" | "menu_back" | "menu_select" => Some(0x70),
+        "pause" => Some(0x7e),
         _ => None,
+    }
+}
+
+/// The bend (64 none) the record gives a [`game_sfx`]: 0x18 back, 0x5c select.
+pub fn game_bend(name: &str) -> f32 {
+    match name {
+        "menu_back" => 24.0,
+        "menu_select" => 92.0,
+        _ => 64.0,
     }
 }
 
@@ -124,7 +139,7 @@ pub fn game_sfx(name: &str) -> Option<u32> {
 pub struct Prev { on_snow: bool, air: f32, crashed: bool, rail: bool, uber: bool, gone: usize, cursor: usize, screen: Option<ui::Screen>, count: i32, master: bool, song: usize, boosting: bool, respawns: u32, pause: usize }
 
 pub fn sound(
-    time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, rider: Res<RiderRes>, race: Res<RaceRes>, game: Res<ui::Game>, props: Res<Props>, mode: Res<Mode>,
+    time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, rider: Res<RiderRes>, race: Res<RaceRes>, mut game: ResMut<ui::Game>, props: Res<Props>, mode: Res<Mode>,
     mut sounds: ResMut<Sounds>, mut sinks: Query<(&Loop, &mut AudioSink)>, mut commands: Commands, mut prev: Local<Prev>,
     (board, world, course, pf): (Res<crate::boardsound::BoardSounds>, Res<crate::worldsound::WorldSounds>, Res<crate::coursemusic::CourseMusic>, Res<crate::pathmusic::PathMusic>),
     (mut hud, mut monitor): (ResMut<crate::gamehud::GameHud>, ResMut<crate::panned::Monitor>),
@@ -171,12 +186,12 @@ pub fn sound(
         if original && matches!(name, "land" | "jump" | "rail_on" | "crash" | "pickup" | "boost" | "reset" | "tricky") { return; }
         // the game's own sound for it where its call is known (row X6e): zbxsfx's program, through the board sounds
         // (from the disc or audio/bnk), at the program's own level and pitch
-        let game = game_sfx(name).map(|id| format!("sfx_{id}")).and_then(|n| board.get(&n).map(|h| (h, board.level(&n), board.pitch(&n, 64.0))));
+        let game = game_sfx(name).map(|id| format!("sfx_{id}")).and_then(|n| board.get(&n).map(|h| (h, board.level(&n), board.pitch(&n, game_bend(name)))));
         if let Some((h, level, pitch)) = game {
             // through the queue: `SndSys_PlayPending` 0x20c948 takes it an instance of the bank monitor (row X6h7)
             let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(level), speed: pitch, ..default() })).id();
             monitor.add_shot(e, &mut commands);
-        } else if let Some(h) = sounds.shots.get(name) {
+        } else if let Some(h) = sounds.shots.get(if game_sfx(name) == Some(0x7e) || game_sfx(name) == Some(0x70) { "menu_move" } else { name }) {
             commands.spawn((AudioPlayer::new(h.clone()), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(vol), speed, ..default() }));
         }
     };
@@ -205,8 +220,17 @@ pub fn sound(
         prev.count = count;
     }
     if game.cursor + game.row * 10 + game.board * 100 != prev.cursor || game.master != prev.master { play_at("menu_move", 0.7, 1.0); }
-    if prev.screen.is_some() && prev.screen != Some(game.screen) { play_at("menu_move", 0.9, 1.0); }
-    if game.screen == ui::Screen::Paused && game.pause_cursor != prev.pause { play_at("menu_move", 0.7, 1.0); }
+    // the pause menu's own sounds (`game_sfx`): opening it, a move, and the button that leaves it
+    let into_pause = prev.screen == Some(ui::Screen::Playing) && game.screen == ui::Screen::Paused;
+    let out_of_pause = prev.screen == Some(ui::Screen::Paused) && game.screen != ui::Screen::Paused;
+    if prev.screen.is_some() && prev.screen != Some(game.screen) && !into_pause && !out_of_pause { play_at("menu_move", 0.9, 1.0); }
+    if into_pause { play_at("pause", 0.9, 1.0); }
+    if game.screen == ui::Screen::Paused && prev.screen == Some(ui::Screen::Paused) && game.pause_cursor != prev.pause { play_at("menu_move", 0.7, 1.0); }
+    match game.pause_left.take() {
+        Some(ui::PauseButton::Back) => play_at("menu_back", 0.9, 1.0),
+        Some(ui::PauseButton::Select) => play_at("menu_select", 0.9, 1.0),
+        None => {}
+    }
     // each new run moves on to the course's next song
     let song = prev.song + (prev.screen == Some(ui::Screen::Menu) && game.screen == ui::Screen::Playing) as usize;
     prev.air = if r.grounded || r.rail.is_some() { 0.0 } else { prev.air + time.delta_secs() };

@@ -1675,7 +1675,7 @@ by `cSndPlayOpts::cSndPlayOpts` 0x226848, reached from `cBXAudio::cBXAudio` 0x20
 0xdeadc0ed) and the queue arrays (+0x38.. +0x7c), pushes the header (+0x20 from −1 to 0, the record at 0 = +8),
 clears the entry's arrays (+0x3c the record's volume, +0x74 row 100, 0, 0x5a, 0x32, +0x7c 1), runs
 `SndPlayOpts_InitCurrent` 0x227708 → `SndPlayOpts_Init` 0x2d4a60 on that record, copies it back to +8 and pops.
-`SndPlayOpts_Init` (checked, `play_opts_init_matches_the_original`): bytes 0..4 = 0x7f (volume), 0x40 (pan), 0x7f,
+`SndPlayOpts_Init` (checked, `play_opts_init_matches_the_original`): bytes 0..4 = 0x7f (volume), 0x40 (the bend: `SND_PlayBankSound` 0x2d1718 reads it so, the menu back and select sounds set 0x18 and 0x5c), 0x7f,
 0x3c (root), 0x7f; half-words at 8..0x16 = 0, 0, 0x1000, 0x1000, 0x1000, 0, 0xffff, 0; bytes 5..7 untouched (0xc0,
 0xad, 0xde from the fill). `sndqueue::play_opts_header` gives the header; the app's queue starts with it. Not ported:
 the rest of the constructor (the arrays' other defaults; the app's `Queue` starts them at 0).
@@ -2941,3 +2941,25 @@ every frame (`panned::update_placed`, with the rider's place). STANDIN: the came
 now only plays without the disc (STANDIN). Heard with `TRICKY_SPEECHLOG=1` (lines `air: rider k landed ...`): the
 player's landings play program 1 (snow) at curve 0's volume, the others' program 5 when near.
 
+
+### The pause in the app (rows X1b, X1c)
+
+Proven (disassembly of `SLUS_203.26`):
+
+- Opening the pause menu (`PauseMenu_PushPage` 0x1ac410, its first page) calls `Audio_PauseAll` 0x2153f8 (+0x3830 1,
+  +0x8c 1, `BankMonitor_PauseAll` 0x20bfe8, `MusicSys_PauseSong` 0x225240, `StreamSys_FreezeAll` 0x229e00), then
+  `Audio_PlayPauseSound` 0x215458 (front-end program 0x7e through the system's virtual +0x6c). Closing its last page
+  (`PauseMenu_PopLevel` 0x1ac580) calls `Audio_UnpauseAll` 0x215488 unless the game's +0x54 is 1 (the results shown:
+  `cGame::Init` 0x17e148 clears it, `Game_UpdateOrShowResults` 0x180e00 runs the race while it is clear).
+- The main page's buttons (`PauseMenu_UpdateMainPage` 0x1ace00): back (0x120) `Overlay_PlayBackSound` 0x1a8658 →
+  `Audio_PlayMenuBackSound` 0x213f88; up/down `Overlay_PlayMoveSound` 0x1a8648 → `Audio_PlayMenuMoveSound` 0x213d60;
+  select (0x800) `Overlay_PlaySelectSound` 0x1a8668 → `Sfx_PlayMenuSelect` 0x2138f0. All three are program 0x70 of
+  bank 0 on slot 4; back and select set the record's byte 1, the bend (`SND_PlayBankSound` 0x2d1718 reads byte 1 as
+  the bend), to 0x18 and 0x5c.
+- While paused the audio update runs with dt 0 (`cController::vf7` 0x21e9d0 reads the monitor's +0x8dc) and the tick
+  (+0x80, `cMonitor::vf4` 0x222c30) stands still (+0x8c).
+
+In the app: `panned::pause_all` (pauses every playing sink but one fading out, plays them on after),
+`sound::game_sfx` / `game_bend` (the four sounds), `ui::PauseButton` (which button left the menu). The app's pause
+opens only while the race runs, so it always unpauses on the way out; a restart or quit in the game unpauses too
+(`Audio_RaceInit` 0x2116d8, `Audio_ShutdownRace` 0x211960).

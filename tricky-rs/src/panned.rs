@@ -611,8 +611,10 @@ pub fn pause_all(
             held.push(e);
         }
     } else {
-        // `PauseMenu_PopLevel` skips it when race+0x54 is 1; the race's shutdown (`Audio_ShutdownRace` 0x211960)
-        // makes the same call, so every way out of the pause unpauses
+        // `PauseMenu_PopLevel` skips it when the game's +0x54 is 1: the results shown (`Game_UpdateOrShowResults`
+        // 0x180e00 runs the race while it is clear; `cGame::Init` 0x17e148 clears it). The app's pause opens only
+        // while the race runs. A restart or a quit unpauses anyway: `Audio_RaceInit` 0x2116d8 (from `cGame::vf4`)
+        // and `Audio_ShutdownRace` 0x211960 (from the destructor) make the same call
         for e in held.drain(..) {
             if let Ok((_, sink, _)) = sinks.get(e) { sink.play(); }
         }

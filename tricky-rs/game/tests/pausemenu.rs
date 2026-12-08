@@ -309,7 +309,7 @@ fn resume_matches() {
         image(&mut w, &mut sm, &mut g, true);
         let (seed, page) = (g.next() as u64 | 1, g.below(2));
         let p = w.p;
-        check(&mut w, &mut sm, case, seed, 0x1ac410, Some(page), &|sm, env| resume(sm, env, p, page));
+        check(&mut w, &mut sm, case, seed, 0x1ac410, Some(page), &|sm, env| push_page(sm, env, p, page));
     }
 }
 
