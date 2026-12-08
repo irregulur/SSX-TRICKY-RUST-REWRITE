@@ -2364,4 +2364,4 @@ matches the original.
 - 2026-12-07 irregulur/lynx: X1b done (6a1e713f); added X1c.
 - 2026-12-07 irregulur/lynx: claimed X1c.
 - 2026-12-07 irregulur/lynx: X1c done (b476787f).
-- 2026-12-07 irregulur/lynx: asked by irregulur: released ed-slopper/puffin's claims on G9u2 and G9u3 (inactive since 2026-10-19); F4g2's Area ed-slopper -> unowned; AGENTS.md section 12: ed-slopper's area released to `any`. Added E1h (split of E1: the start-up sequence in the app).
+- 2026-12-07 irregulur/lynx: asked by irregulur: released ed-slopper/puffin's claims on G9u2 and G9u3 (inactive since 2026-10-19); F4g2's Area ed-slopper -> unowned; AGENTS.md section 12: ed-slopper's area released to `any`. Added E1k (split of E1: the start-up sequence in the app).
