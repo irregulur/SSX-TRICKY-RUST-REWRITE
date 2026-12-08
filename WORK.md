@@ -79,7 +79,6 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
-| X1c | The pause menu's own sound: `Audio_PlayPauseSound` 0x215458 (front-end sound 0x7e, after `Audio_PauseAll` 0x2153f8) for `src/sound.rs`'s `menu_move` on any screen change; and `PauseMenu_PopLevel` 0x1ac580's skip of `Audio_UnpauseAll` when race+0x54 is 1 (what +0x54 is) | any | X1b | irregulur/lynx (2026-12-07) | Gap of X1b. `panned::pause_all` unpauses on every way out of the pause |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
@@ -100,6 +99,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| X1c | The pause menu's own sounds: `Audio_PlayPauseSound` 0x215458 (0x7e) on opening, `Audio_PlayMenuMoveSound` 0x213d60, `Audio_PlayMenuBackSound` 0x213f88 and `Sfx_PlayMenuSelect` 0x2138f0 (0x70, bent 0x40 / 0x18 / 0x5c) in `src/sound.rs` (`game_sfx`, `game_bend`, `ui::PauseButton`); the game's +0x54 (the results shown) read and noted in `panned::pause_all` and `port-notes/audio.md`; `SndPlayOpts` byte 1 corrected to the bend. `pausemenu` runner test and the app's unit tests pass | P4 | irregulur/lynx | 2026-12-07 | b476787f |
 | X1b | The sound's stand-ins ported: `SndMgr_GetSlot` 0x211f38 and `Audio_GetRiderListener` 0x20fc60 in `src/boardsound.rs` and `sndqueue`; `SND_SetMasterVolume` 0x2d2f90 kept as the library's master byte every voice is scaled by (`ui::snd_volume`); `Audio_PauseAll` 0x2153f8 / `Audio_UnpauseAll` 0x215488 holding every voice (`panned::pause_all`); the audio tick +0x80 (`cMonitor::vf4` 0x222c30) and the view's +0xb0 (`Game_UpdateCameras` 0x17f390, `ExactCam::view_pos`) in `src/racespeech.rs`. Nine pause/stream functions renamed for what they do (`ghidra/renamed.txt`). 6 `STANDIN`s gone (72 -> 66); runner tests (`sndqueue`, `bankmon`, `musicsys`, `pausemenu`, `stream_speech_tail`, `audio_sfx_tail`, `replayui`, `frontend_x3o1_tail`) and the app's unit tests pass | P4 | irregulur/lynx | 2026-12-07 | 6a1e713f |
 | X3t | Split of X3: all 8 remaining `ported` `hud` functions (`0x14eee8`, `0x19c858`, `0x19cca8`, `0x19cf70`, `0x19d0c0`, `0x1a91c8`, `0x1f1580`, `0x1fccc8`: `Font_SetColorV`, `Font_ParseSfn`, `Font_BuildTexture`, `Font_DrawStringRaw`, `Font_DrawStringA`, `HUD_DrawScoreDelta`, `SpriteSet_InitFrontEndRects`, `Sprite_DrawTiledGradient`) and all 3 remaining `ported` `lib-eamem` functions (`0x2ced00`, `0x2ceec0`, `0x2cf648`: `Sys_RunPollTasks`, `Sys_InitMainThread`, `Timer_Init`) ported 1:1 in `hud_eamem_x3t_check.rs` and checked bit-for-bit in `tests/hud_eamem_x3t_tail.rs` (`port-notes/hud.md`, `port-notes/app.md`); verified `3` release runner tests (`hud_eamem_x3t_tail`), `function_index.py names`, and `check_no_game_files.py`, bringing **`hud` to 100% `checked` (`82/82`)** and **`lib-eamem` to 100% `checked`/`host` (`37` checked, `48` host)** (`total ported` 368 -> **357**, `total checked` 5,862 -> **5,873**) | P4 | irregulur/neon | 2026-12-06 | 9b503e47 |
 | X1a | Wire player & AI selected outfits (`game.flow.choices.outfit[0]`, `RosterRow::outfit_index`) into `CharLib`, `Opponent`, `RiderVisual`, `sync_visuals`, and `spawn_visual` (`src/main.rs`), loading all 6 disc outfits (`{r}{1..=6}_{suit,boot}.ssh`) via `ssh::rider_texture_path` and removing the hardcoded outfit-1 `STANDIN` (verified `cargo check --bin tricky-rs`, `function_index.py names`, `check_no_game_files.py`) | P4 | irregulur/neon | 2026-12-06 | 6ee666bc |
@@ -2362,3 +2362,4 @@ matches the original.
 - 2026-12-07 irregulur/lynx: added X1b (split of X1: the sound's stand-ins); claimed X1b.
 - 2026-12-07 irregulur/lynx: X1b done (6a1e713f); added X1c.
 - 2026-12-07 irregulur/lynx: claimed X1c.
+- 2026-12-07 irregulur/lynx: X1c done (b476787f).
