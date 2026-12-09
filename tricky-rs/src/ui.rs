@@ -43,8 +43,8 @@ struct OldRecord { race: Option<usize>, showoff: Option<usize> }
 fn save_path() -> std::path::PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default().join("tricky-save.json")
 }
-/// The game's own career block (row E12d), kept as the memory card's image in `tricky-career.sav` next to the
-/// program: loaded when its CRC is right, else a new game. The medals, best times and scores and what is unlocked
+/// The game's own career block (row E12d), saved on the virtual memory card (`memcard/` next to the
+/// program, row E1k2d): loaded when its CRC is right, else a new game. The medals, best times and scores and what is unlocked
 /// live in it (row E12d2): the player is slot 0 on the chosen character, whose character record holds its World
 /// Circuit medals, points and boards.
 #[derive(Resource)]
@@ -80,7 +80,8 @@ impl RosterRes {
         Self { data: tricky_game::roster::RosterData::from_elf(elf), ..Self::default() }
     }
 }
-fn career_path() -> std::path::PathBuf {
+/// The career file of the app before the card (E12d): read once if the card has no save, never written again
+fn old_career_path() -> std::path::PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default().join("tricky-career.sav")
 }
 /// The sound manager's channels the career's profile reads and sets (`career::AudioSettings`: `SndMgr_GetVolume`
@@ -164,18 +165,22 @@ impl tricky_game::career::AudioSettings for AudioLevels {
 }
 
 impl CareerRes {
-    /// The career from the card file, or a new one; its profile's audio settings go to (or, new, come from) `levels`.
+    /// The career from the card's settings save, or a new one; its profile's audio settings go to (or, new, come
+    /// from) `levels`. STANDIN: the save file read straight from the virtual card, for when the start screen
+    /// (`crate::startscreen`, which reads it the game's way) does not run; the old `tricky-career.sav` when the card
+    /// has none.
     pub fn load(levels: &mut AudioLevels) -> Self {
-        let file = std::fs::read(career_path()).ok();
+        let file = std::fs::read(crate::startscreen::card_save_file()).or_else(|_| std::fs::read(old_career_path())).ok();
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u32);
         let (mut career, _) = tricky_game::career::CareerFile::open(file.as_deref(), 0, seed, Some(levels));
         // the player slots are not in the card's part: no one in them until the menus put the player in slot 0
         for k in 0..4 { career.clear_player_slot(k); }
         Self(career)
     }
+    /// The career saved to the virtual card through the game's settings save ([`crate::startscreen::card_save`])
     pub fn save(&mut self) {
-        let image = self.0.save_image(None);
-        let _ = std::fs::write(career_path(), image);
+        self.0.save_image(None);
+        crate::startscreen::card_save(&self.0.bytes);
     }
     /// The game's number of a character (`rivals::NAMES`: Eddie 0 .. Marisol 11)
     pub fn character(name: &str) -> u32 {

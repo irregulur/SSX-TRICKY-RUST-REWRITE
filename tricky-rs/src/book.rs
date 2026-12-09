@@ -3,7 +3,7 @@
 //! (`TRICKY_DISC`, `DATA/TUTORIAL/TRICKDEF.DAT`), checked directly against `Career::trick_book_check` with a
 //! `BookEnv` over the race, score message (`Scoring_PushMessage(1.2, score, 0x11, 0, 0)` `0x157330`), and
 //! `Sfx_OnTrickBookDone` (`0x2190f0`). Progress is kept in the career block (`rec + 0x14`: `+4` committed bits,
-//! `+8` pending/forced bits, `+0x310c` this-race bits), saved in `tricky-career.sav` instead of `tricky-book.json`.
+//! `+8` pending/forced bits, `+0x310c` this-race bits), saved with the career on the virtual memory card instead of `tricky-book.json`.
 //!
 //! When `TRICKY_DISC` is absent, falls back to exported `chars/trickbook.json` name matching (STANDIN).
 

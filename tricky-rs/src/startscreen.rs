@@ -35,6 +35,40 @@ pub fn card_root() -> std::path::PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default().join("memcard")
 }
 
+/// The disc's (`TRICKY_DISC`) executable, its American strings and its files by the game's path
+pub fn disc() -> Option<(Vec<u8>, Option<tricky_data::loc::LocFile>, tricky_game::starthost::Files)> {
+    let p = std::env::var("TRICKY_DISC").ok()?;
+    let mut disc = tricky_data::disc::Disc::open(&p).ok()?;
+    let elf = disc.read_path("/SLUS_203.26").ok().flatten()?;
+    let loc = disc.read_path("/DATA/LANG/AMERICAN.LOC").ok().flatten().map(tricky_data::loc::LocFile::new);
+    let mut files = tricky_data::big::Files::new(disc);
+    let _ = files.mount_game_archives();
+    let files = std::sync::Mutex::new(files);
+    Some((elf, loc, Box::new(move |path: &str| files.lock().ok()?.load(path).ok().flatten())))
+}
+
+/// The settings save's file on the card (`"%s-%s%04d"` 0x391ef8 with the game code, `"SET"` and 1: the folder and
+/// the file are both `BASLUS-20326-SET0001`)
+pub fn card_save_file() -> std::path::PathBuf {
+    card_root().join("BASLUS-20326-SET0001").join("BASLUS-20326-SET0001")
+}
+
+/// The career (`Career`'s bytes, from its start) written to the card the game's way: `Career_SaveToCard`
+/// 0x1d2078 and the memory card overlay ([`tricky_game::cardsave`]) on the disc's executable, the player's answers
+/// all yes (STANDIN until the front end's card screen shows them, G9y4). Whether it was written.
+pub fn card_save(career: &[u8]) -> bool {
+    let Some((elf, loc, read)) = disc() else {
+        eprintln!("career: no disc (TRICKY_DISC), not saved");
+        return false;
+    };
+    let mut s = tricky_game::cardsave::CardSave::new(&elf, loc, read, card_root(), career);
+    let (seen, ok) = s.run_confirmed();
+    if !ok {
+        eprintln!("career: the save to the card failed ({seen:x?}: {})", s.message());
+    }
+    ok
+}
+
 /// The screen made at the app's start, with the disc (`TRICKY_DISC`) and when the app opens on the menus; the boot
 /// films held until it leaves. STANDIN: `TRICKY_NOBOOT=1` leaves it out (ours, for quick runs), as the films.
 fn start(mut st: ResMut<StartScreen>, mut boot: ResMut<bootfilms::Boot>, game: Res<ui::Game>) {
@@ -42,14 +76,7 @@ fn start(mut st: ResMut<StartScreen>, mut boot: ResMut<bootfilms::Boot>, game: R
     if game.screen != ui::Screen::Menu || ours {
         return;
     }
-    let Ok(p) = std::env::var("TRICKY_DISC") else { return };
-    let Ok(mut disc) = tricky_data::disc::Disc::open(&p) else { return };
-    let Some(elf) = disc.read_path("/SLUS_203.26").ok().flatten() else { return };
-    let loc = disc.read_path("/DATA/LANG/AMERICAN.LOC").ok().flatten().map(tricky_data::loc::LocFile::new);
-    let mut files = tricky_data::big::Files::new(disc);
-    let _ = files.mount_game_archives();
-    let files = std::sync::Mutex::new(files);
-    let read = Box::new(move |path: &str| files.lock().ok()?.load(path).ok().flatten());
+    let Some((elf, loc, read)) = disc() else { return };
     st.host = Some(StartHost::new(&elf, loc, read, card_root()));
     boot.held = true;
 }

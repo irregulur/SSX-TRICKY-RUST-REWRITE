@@ -378,6 +378,34 @@ module (`cFirstLoad` 0x2455c0) is not made (E1k3). The draws of the screen (the 
 textured rect and sprite 0x28) are drawn as the screen asks; how the PS2's renderer turns them into GS
 primitives is the host's.
 
+## E1k2d: the career saved to the virtual card (`game/src/cardsave.rs`, `tests/cardsave.rs`, `src/startscreen.rs`)
+
+`CardSave` runs the front end's settings save on the executable's bytes, over the same hosted memory as the start
+screen (`starthost::boot`, `starthost::Env`): the career's bytes at `gCareer` 0x32b390, `cMCOverlayManager`
+0x1ce490 made with its owner's table (`fe_mcard::SECOND_TABLE`) at +0x428, its card (`MemCardOp_Create`
+0x1cee68), then `MemCardOp_StartSave` 0x1ce778 with operation 1 (the options) and `MemCardOp_Update` 0x1ceee0
+once a frame with the pad's bits. `Career_SaveToCard` 0x1d2078 (ported in `memcard::career_save_to_card`,
+proven from its disassembly): the one-shot flag 0x33efbc set, the profile's audio synced (0x161928), the saved
+part's +0x27cc cleared and +0x27d0 = 0x12300003, its CRC (`Mem_Crc16` 0x2ce04c over 0x27d4 bytes) in +0x27cc, the
+name `"%s-%s%04d"` 0x391ef8 (game code, `"SET"`, 1) and `MemCardOp_StartWrite` 0x1d1d80 with the part.
+
+Proven on the game's bytes and the disc (TRICKY_ELF, TRICKY_DISC): an empty card goes through states 0, 2, 3, 6,
+7 (the slot), 0xd, 0xf, 0x10, 0x11, 0x12, 0x13 (the end) to 1, with the game's own messages ("Checking for Memory
+Card (PS2) in MEMORY CARD slot 1.", "Reading Memory Card...", "Saving SSX Tricky Game/Options, please wait."); the
+folder and file `BASLUS-20326-SET0001` with `icon.sys` and `ssx1.ico`, the file equal to `Career::save_image`.
+Saving again asks to overwrite (9) and deletes the old file (0xe) first. The start screen then reads the save back.
+
+The owner's screen (`cFEStateMCOverlay`, table 0x3b1398) runs without its widgets (STANDIN: its pad read is the
+host's buttons, its message the manager's `MemCardUI_SetMessage` text kept as a string, its draws none) until the
+front end's card screen is shown (G9y4). The player's answers: accept on states 7, 9 and 0x13
+(`CardSave::run_confirmed`, STANDIN). `Profile_SyncAudio` 0x161928 is not run in the host: the app syncs the career
+before (`Career::save_image`).
+
+The app: `CareerRes::save` (`src/ui.rs`) syncs the career and calls `startscreen::card_save`, which opens the disc
+(`TRICKY_DISC`) and runs the save to its end on `memcard/`; without a disc nothing is saved. `CareerRes::load`
+reads `memcard/BASLUS-20326-SET0001/BASLUS-20326-SET0001` straight (STANDIN, for when the start screen does not
+run), else the old `tricky-career.sav` once; that file is no longer written.
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.
