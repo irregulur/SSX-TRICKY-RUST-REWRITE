@@ -22,8 +22,41 @@ use crate::spriteload::SpriteEnv;
 use crate::textbox::{TextBoxEnv, DRAWER};
 use crate::{fontdraw as fd, memcard as mc, start_screen as ss, textbox as tb};
 
-/// The files the host reads (the disc's, by the game's path)
-pub type Files = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send + Sync>;
+/// The files the host reads (the disc's, by the game's path), and the archives the app's stage 1 mounts
+pub type Files = Box<dyn HostFiles>;
+
+/// The game's file system as the host has it: a file's bytes, whether a path opens, an archive mounted
+/// (STANDIN: `tricky_data::big::Files`, the port of the game's file system, stands for its queue 0x2c7e38..0x2c9070)
+pub trait HostFiles: Send + Sync {
+    /// A file's bytes, unpacked (`File_LoadAndUnpack` 0x2c8938)
+    fn load(&mut self, path: &str) -> Option<Vec<u8>>;
+    /// `FileSys_Exists` 0x2c7e38: the path opens
+    fn exists(&mut self, path: &str) -> bool {
+        self.load(path).is_some()
+    }
+    /// `FileSys_MountBig` 0x2c8f50: the archive mounted (its directory read, first in the search order)
+    fn mount(&mut self, path: &str) -> bool {
+        self.exists(path)
+    }
+}
+
+impl<T: FnMut(&str) -> Option<Vec<u8>> + Send + Sync> HostFiles for T {
+    fn load(&mut self, path: &str) -> Option<Vec<u8>> {
+        self(path)
+    }
+}
+
+impl HostFiles for tricky_data::big::Files {
+    fn load(&mut self, path: &str) -> Option<Vec<u8>> {
+        tricky_data::big::Files::load(self, path).ok().flatten()
+    }
+    fn exists(&mut self, path: &str) -> bool {
+        self.open(path, true).is_some()
+    }
+    fn mount(&mut self, path: &str) -> bool {
+        tricky_data::big::Files::mount(self, path).unwrap_or(false)
+    }
+}
 
 /// What the screen drew this frame, in the game's 640 × 480 screen. The colours are (r, g, b, a), 0..1.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,7 +70,8 @@ pub enum Draw {
 
 const RAM: u32 = 0x0200_0000;
 const ARENA: u32 = 0x0100_0000;
-const APP: u32 = ARENA;
+/// `gApp`'s object (the word at 0x337c58 points here)
+pub const APP: u32 = ARENA;
 const INPUT: u32 = ARENA + 0x800;
 const DEVICE: u32 = ARENA + 0x840;
 const RENDERER: u32 = ARENA + 0x900;
@@ -71,6 +105,8 @@ pub struct Env {
     loads: HashMap<u32, Option<Vec<u8>>>,
     /// `Career_Start` 0x163358 was called (no career came from the card)
     career_started: bool,
+    /// the archives mounted (`FileSys_MountBig` 0x2c8f50)
+    mounts: u32,
     /// the functions called that the host does not answer (each once)
     pub unknown: Vec<u32>,
     /// the memory card manager run by [`crate::cardsave`] (`cMCOverlayManager`, its owner the front end's
@@ -127,6 +163,8 @@ pub struct StartHost {
     /// the screen (`StartScreenSingle_Create` 0x184318)
     pub screen: u32,
     done: bool,
+    /// the front end the app's stage 1 made
+    front_end: u32,
 }
 
 struct Snd<'a>(&'a mut Mem);
@@ -187,10 +225,36 @@ impl StartHost {
     pub fn new(elf: &[u8], loc: Option<tricky_data::loc::LocFile>, files: Files, card: impl Into<std::path::PathBuf>) -> Self {
         let mut m = boot(elf);
         let mut env = Env::new(loc, files, card);
-        let screen = ss::create(&mut m, &mut env);
+        // `cApplication` vf3 at stage 0: the start screen (`StartScreenSingle_Create` 0x184318), stage 1 next
+        m.w32(APP + 0x73c, 0);
+        let screen = crate::app::next_module(&mut m, &mut env, APP);
         env.vcall(&mut m, screen, 0x10);
         env.vcall(&mut m, screen, 0x28);
-        StartHost { m, env, screen, done: false }
+        StartHost { m, env, screen, done: false, front_end: 0 }
+    }
+
+    /// `cApplication` vf3 0x17bbd8 at stage 1, as `App_MainLoop` takes the next module once the start screen has
+    /// left: the archives opened (`App_OpenBigFiles` 0x17bdf8) and the front end made (`cFE3D::cFE3D` 0x263280 with
+    /// 1); stage 3 next. STANDIN: the start screen is not destroyed first (its heap block and font stay, the heap
+    /// only grows).
+    fn stage_one(&mut self) {
+        self.front_end = crate::app::next_module(&mut self.m, &mut self.env, APP);
+    }
+
+    /// The front end the app's stage 1 made (`cFE3D`, 0x130 bytes), 0 before
+    pub fn front_end(&self) -> u32 {
+        self.front_end
+    }
+
+    /// The app's stage (`gApp` +0x73c): 1 while the start screen runs, 3 after stage 1
+    pub fn stage(&self) -> u32 {
+        self.m.r32(APP + 0x73c)
+    }
+
+    /// The career's first start (its +0x3260 1, from `cFE3D::cFE3D` 0x263280 with 1): the front end's start
+    /// (`cFE3D` vf4 0x2637a0) plays the boot films
+    pub fn first_start(&self) -> bool {
+        self.m.r32(crate::game_main::CAREER + 0x3260) == 1
     }
 
     /// One frame of `App_MainLoop` with the pad's buttons (the game's bits) last frame and now: the module is
@@ -206,6 +270,7 @@ impl StartHost {
         e.draws.clear();
         if e.vcall(m, s, 0x18) != 0 {
             self.done = true;
+            self.stage_one();
             return true;
         }
         e.draws.clear();
@@ -254,6 +319,7 @@ impl Env {
             layer: 0,
             loads: HashMap::new(),
             career_started: false,
+            mounts: 0,
             unknown: Vec::new(),
             loaded: Vec::new(),
             manager: 0,
@@ -334,7 +400,7 @@ impl Env {
     fn font_parse_sfn(&mut self, m: &mut Mem, font: u32, path: u32, flag: u32) {
         m.w32(font, flag);
         let name = ascii(m, path);
-        let sfn = (self.files)(&name).unwrap_or_default();
+        let sfn = self.files.load(&name).unwrap_or_default();
         let count = if sfn.len() > 0xc { u16::from_le_bytes([sfn[0xa], sfn[0xb]]) as u32 } else { 0 };
         let table = self.alloc(12 * count.max(1));
         crate::font::parse_glyphs(m, font, &sfn, 0, 0, table);
@@ -436,6 +502,35 @@ impl Env {
             }
             0x1843a0 | 0x184578 => {}
             ss::INPUT_DEVICE => return DEVICE,
+            // the app's stage 0 and 1 (`cApplication` vf3 0x17bbd8)
+            crate::app::START_SCREEN => return ss::create(m, self),
+            crate::app::OPEN_BIG_FILES => crate::game_helpers::open_big_files(m, self, x(0)),
+            crate::app::FRONT_END_CTOR => return crate::fe_manager::fe_ctor(m, self, x(0), x(1)),
+            crate::game_helpers::BIGS_INIT => crate::asyncbig::clear_table(m, self),
+            crate::asyncbig::MEMSET => crate::eamem::set(m, x(0), x(1), x(2)),
+            crate::game_helpers::FILE_EXISTS => return self.files.exists(&ascii(m, x(0))) as u32,
+            // the archive's handle: its number in the mount order, from 1 (STANDIN: the host's, see `HostFiles`)
+            crate::game_helpers::BIG_OPEN => {
+                let ok = self.files.mount(&ascii(m, x(0)));
+                self.mounts += ok as u32;
+                m.w32(x(3), if ok { self.mounts } else { 0 });
+                return ok as u32;
+            }
+            // the front end's set-up (`cFE3D::cFE3D` 0x263280): its lists, the lesson's animation block, the
+            // career's player count
+            crate::fe_manager::setup::LIST_CTOR => return crate::fe_helpers::init(m, x(0)),
+            crate::fe_manager::setup::LESSON_INIT => crate::animdata::init(m, self, x(0), x(1)),
+            crate::fe_manager::setup::TWO_PLAYERS => {
+                let mut c = crate::career::Career::default();
+                let n = c.bytes.len() as u32;
+                c.bytes = (0..n).map(|k| m.r8(crate::game_main::CAREER + k)).collect();
+                return c.count_profiles();
+            }
+            crate::app::STRCPY => {
+                let s = ascii(m, x(1));
+                put_ascii(m, x(0), &s);
+                return x(0);
+            }
             // the font
             ss::FONT_LOAD => self.font_parse_sfn(m, x(0), x(1), x(2)),
             ss::FONT_CTOR => return fd::font_init(m, x(0), x(1)),
@@ -446,7 +541,7 @@ impl Env {
             ss::SPRITES_PICK => crate::spriteload::load(m, self, 0, x(0), x(1), x(2)),
             crate::spriteload::FILE_LOAD => {
                 let name = ascii(m, x(0));
-                let b = (self.files)(&name);
+                let b = self.files.load(&name);
                 self.loaded.push(name);
                 return self.file(m, b.as_deref());
             }
@@ -457,7 +552,7 @@ impl Env {
             mc::ASCII_TO_SJIS => mc::ascii_string_to_sjis(m, x(1), x(2)),
             mc::ASYNC_LOAD => {
                 let name = ascii(m, x(0));
-                let b = (self.files)(&name);
+                let b = self.files.load(&name);
                 let h = 0x100 + self.loads.len() as u32;
                 self.loads.insert(h, b);
                 return h;
@@ -726,5 +821,17 @@ impl crate::mcoverlay::CardEnv for Env {
         let m = host_mem(m.pf());
         let o = self.manager;
         self.vcall_fn(m, o, 0x428, off, args)
+    }
+}
+
+impl crate::asyncbig::BigEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+}
+
+impl crate::animseq::SeqEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
     }
 }

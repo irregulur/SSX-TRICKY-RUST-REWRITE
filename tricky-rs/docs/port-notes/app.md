@@ -406,6 +406,29 @@ The app: `CareerRes::save` (`src/ui.rs`) syncs the career and calls `startscreen
 reads `memcard/BASLUS-20326-SET0001/BASLUS-20326-SET0001` straight (STANDIN, for when the start screen does not
 run), else the old `tricky-career.sav` once; that file is no longer written.
 
+## E1k2c: the app's stage 1 after the start screen (`game/src/starthost.rs`, `tests/stage_one.rs`)
+
+`StartHost` now takes its modules from `cApplication` vf3 0x17bbd8 (`app::next_module`) as `App_MainLoop` 0x17c6e8
+does: at stage 0 (`gApp` +0x73c) it makes the start screen (`StartScreenSingle_Create` 0x184318) and sets stage 1;
+when the screen agrees to leave (+0x18), stage 1 runs: `App_OpenBigFiles` 0x17bdf8 (`game_helpers::open_big_files`)
+and `cFE3D::cFE3D` 0x263280 with 1 (`fe_manager::fe_ctor`, 0x130 bytes), stage 3 next. What the two reach is answered
+with its port: `BigFile_ClearTable` 0x23be28, `Course_OpenModelsBig` 0x186268's table, the front end's lists
+(`List_Init` 0x2abfb0), the lesson's animation block (`AnimData_Init` 0x158d18 on 0x3211a8, 0x7d3e8 bytes),
+`Career_CountProfiles` 0x164288 on the hosted career.
+
+Proven on the game's bytes and the disc (TRICKY_ELF, TRICKY_DISC), over an empty card: the start screen runs and
+leaves with **no archive mounted** (everything it loads is loose on the disc: the font, `fe_1.ssh`'s set, the card
+icons, the strings); stage 1 then mounts the seven archives the disc has into the app's words (+0x4c speech, +0x44
+audio, +0x38, +0x3c, +0x34, +0x40 the character archives, +0x48 music); the front end has its table (0x3a90c0) and the
+career's +0x3260 is 1 (first start), so the front end's start (`cFE3D` vf4 0x2637a0) plays the boot films. Every call
+is answered.
+
+The app: the start screen's files are the disc's with no archive mounted (`startscreen::disc(false)`); when it
+leaves, `Boot::release` lets the films go on when the hosted career says first start (and drops them otherwise).
+STANDIN: the file system (`FileSys_Exists` 0x2c7e38, `FileSys_MountBig` 0x2c8f50, its queue) is `tricky_data::big::Files`
+through `starthost::HostFiles`, an archive's handle its number in the mount order; the start screen is not destroyed
+before stage 1 (the heap only grows); the front end made here is not run (the app's menus stand for it).
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.

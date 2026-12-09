@@ -35,16 +35,18 @@ pub fn card_root() -> std::path::PathBuf {
     std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default().join("memcard")
 }
 
-/// The disc's (`TRICKY_DISC`) executable, its American strings and its files by the game's path
-pub fn disc() -> Option<(Vec<u8>, Option<tricky_data::loc::LocFile>, tricky_game::starthost::Files)> {
+/// The disc's (`TRICKY_DISC`) executable, its American strings and its files by the game's path, with the game's
+/// archives mounted or (`mounted` false: the app before its stage 1, which mounts them) not
+pub fn disc(mounted: bool) -> Option<(Vec<u8>, Option<tricky_data::loc::LocFile>, tricky_game::starthost::Files)> {
     let p = std::env::var("TRICKY_DISC").ok()?;
     let mut disc = tricky_data::disc::Disc::open(&p).ok()?;
     let elf = disc.read_path("/SLUS_203.26").ok().flatten()?;
     let loc = disc.read_path("/DATA/LANG/AMERICAN.LOC").ok().flatten().map(tricky_data::loc::LocFile::new);
     let mut files = tricky_data::big::Files::new(disc);
-    let _ = files.mount_game_archives();
-    let files = std::sync::Mutex::new(files);
-    Some((elf, loc, Box::new(move |path: &str| files.lock().ok()?.load(path).ok().flatten())))
+    if mounted {
+        let _ = files.mount_game_archives();
+    }
+    Some((elf, loc, Box::new(files)))
 }
 
 /// The settings save's file on the card (`"%s-%s%04d"` 0x391ef8 with the game code, `"SET"` and 1: the folder and
@@ -57,7 +59,7 @@ pub fn card_save_file() -> std::path::PathBuf {
 /// 0x1d2078 and the memory card overlay ([`tricky_game::cardsave`]) on the disc's executable, the player's answers
 /// all yes (STANDIN until the front end's card screen shows them, G9y4). Whether it was written.
 pub fn card_save(career: &[u8]) -> bool {
-    let Some((elf, loc, read)) = disc() else {
+    let Some((elf, loc, read)) = disc(true) else {
         eprintln!("career: no disc (TRICKY_DISC), not saved");
         return false;
     };
@@ -76,7 +78,7 @@ fn start(mut st: ResMut<StartScreen>, mut boot: ResMut<bootfilms::Boot>, game: R
     if game.screen != ui::Screen::Menu || ours {
         return;
     }
-    let Some((elf, loc, read)) = disc() else { return };
+    let Some((elf, loc, read)) = disc(false) else { return };
     st.host = Some(StartHost::new(&elf, loc, read, card_root()));
     boot.held = true;
 }
@@ -139,8 +141,10 @@ fn run(
             c.bytes[tricky_game::career::SAVE_START..tricky_game::career::SAVE_START + block.len()].copy_from_slice(&block);
             c.apply_audio(&mut Some(&mut *levels as &mut dyn tricky_game::career::AudioSettings));
         }
+        // stage 1 (`App_OpenBigFiles` 0x17bdf8, `cFE3D::cFE3D` 0x263280 with 1) ran in the host as the screen left:
+        // on the career's first start the front end's start plays the boot films
+        boot.release(host.first_start());
         st.host = None;
-        boot.held = false;
         if let Some(r) = st.root.take() {
             commands.entity(r).despawn();
         }

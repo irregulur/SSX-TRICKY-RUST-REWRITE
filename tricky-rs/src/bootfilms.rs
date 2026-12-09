@@ -48,6 +48,14 @@ pub struct Boot {
 impl Boot {
     /// Whether a film of ours is up: the menus take no input under it
     pub fn showing(&self) -> bool { self.held || self.film.is_some() || !self.queue.is_empty() }
+    /// The start screen has left and the app's stage 1 made the front end: the films go on, or (the career's
+    /// +0x3260 not 1: not its first start) are dropped, as `cFE3D` vf4 0x2637a0 makes them only then
+    pub fn release(&mut self, first_start: bool) {
+        self.held = false;
+        if !first_start {
+            self.queue.clear();
+        }
+    }
 }
 
 pub fn plugin(app: &mut App) {

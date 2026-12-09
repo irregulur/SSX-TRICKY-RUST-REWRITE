@@ -25,7 +25,7 @@ fn loc(files: &std::sync::Arc<Mutex<Files>>) -> Option<LocFile> {
     files.lock().unwrap().load("data/lang/american.loc").ok().flatten().map(LocFile::new)
 }
 
-fn reader(files: &std::sync::Arc<Mutex<Files>>) -> Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send + Sync> {
+fn reader(files: &std::sync::Arc<Mutex<Files>>) -> tricky_game::starthost::Files {
     let f = files.clone();
     Box::new(move |p: &str| f.lock().unwrap().load(p).ok().flatten())
 }
