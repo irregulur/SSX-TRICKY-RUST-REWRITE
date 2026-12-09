@@ -32,7 +32,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
-| E1k2c | Split of E1k2b: the front end's stage 1 after the start screen: `App_OpenBigFiles` 0x17bdf8 and `cFE3D::cFE3D` 0x263280 with 1, as `App_MainLoop` 0x17c6e8 runs them once the start screen leaves (`src/startscreen.rs`, `tricky_game::starthost`) | any | E1k2b | | Gap of E1k2b |
+| E1k2c | Split of E1k2b: the front end's stage 1 after the start screen: `App_OpenBigFiles` 0x17bdf8 and `cFE3D::cFE3D` 0x263280 with 1, as `App_MainLoop` 0x17c6e8 runs them once the start screen leaves (`src/startscreen.rs`, `tricky_game::starthost`) | any | irregulur/lynx (2026-12-08) | | Gap of E1k2b |
 | E1k2e | Gap of E1k2d: the card save's questions (the slot, overwrite, the end) shown to the player with the front end's card screen (`cFEStateMCOverlay` table 0x3b1398, G9y4) instead of answered yes by `CardSave::run_confirmed` (STANDIN), and the save run over frames, not in one call | any | E1k2d | | Gap of E1k2d |
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad`, `tricky_game::loadscreen`, G9w1) shown while the app's front end loads, in the game's order (after the start screen, before the boot films) | any | E1k1, G9w1 | | Gap of E1k |
 | E1k4 | Split of E1k: the front end's music under a video screen: what `cPS2VideoPlayer` 0x2ba560.. and `cVideoStreamMan` 0x1ffd80 do to the menu song while a film plays (the app holds the song back, `STANDIN` in `src/pathmusic.rs`) | any | E1k1 | | Gap of E1k1 |
@@ -2384,3 +2384,4 @@ matches the original.
 - 2026-12-08 irregulur/lynx: E1k2b done (caa3a4fd); its front end stage 1 split off as E1k2c, gap E1k2d (saves to the virtual card).
 - 2026-12-08 irregulur/lynx: claimed E1k2d.
 - 2026-12-08 irregulur/lynx: E1k2d done (0fbed020), gap E1k2e added.
+- 2026-12-08 irregulur/lynx: claimed E1k2c.
