@@ -1729,6 +1729,160 @@ pub fn mc_overlay_save_more(m: &mut Mem, e: &mut dyn FeEnv, o: u32, data: u32, n
     vcall_slot(m, e, card, 0, 0x110, &[data, n]);
 }
 
+/// `"%s-%s%04d"` (0x391ef8): a save's folder and file name, of the game code, the tag and a number
+pub const SAVE_NAME_FMT: u32 = 0x391ef8;
+/// `gCareer` (0x32b390), `Profile_SyncAudioSettings` 0x161928 and `Crc_Compute16` 0x2ce04c
+pub const G_CAREER: u32 = 0x32b390;
+pub const PROFILE_SYNC_AUDIO: u32 = 0x161928;
+pub const CRC16: u32 = 0x2ce04c;
+
+/// `Career_SaveToCard` 0x1d2078(o) (`sp` the stack pointer on entry): the one-shot save flag (0x33efbc) set, the
+/// career's sound settings synced (`Profile_SyncAudioSettings`), the saved part's CRC word (`gCareer` +8 +0x27cc)
+/// cleared, the version 0x12300003 at +0x27d0, the part's CRC (0x27d4 bytes) stored; the name `"%s-%s%04d"` of the
+/// game code, `"SET"` and 1 built at `sp - 0x100` (the tag at +0x50, the game code at +0xa0), and
+/// [`memcard_op_start_write`] with the name, the part and 0x27d4. The [`crate::career::Career::save_image`] of
+/// the career in memory.
+pub fn career_save_to_card(m: &mut Mem, e: &mut dyn FeEnv, o: u32, sp: u32) {
+    let buf = sp - 0x100;
+    m.w32(MC_SAVE_FLAG, 1);
+    e.call(m, PROFILE_SYNC_AUDIO, &[G_CAREER]);
+    let part = G_CAREER + 8;
+    m.w32(part + 0x27cc, 0);
+    m.w32(part + 0x27d0, 0x1230_0003);
+    let crc = e.call(m, CRC16, &[part, 0x27d4]);
+    m.w32(part + 0x27cc, crc);
+    let (tag, code) = (buf + 0x50, buf + 0xa0);
+    e.call(m, 0x1d2fc8, &[tag, 0x41]);
+    e.call(m, 0x1d2f60, &[code, 0x10]);
+    e.call(m, SPRINTF, &[buf, SAVE_NAME_FMT, code, tag, 1]);
+    memcard_op_start_write(m, e, o, buf, part, 0x27d4);
+}
+
+/// The memory card manager's functions (`cMCOverlayManager` 0x1ce490..0x1d3b08) ported here, by address, for an
+/// env that runs the manager on the game's memory (`sp` the stack pointer for the ones that use the stack); `None`
+/// for any other address
+pub fn manager_call(m: &mut Mem, e: &mut dyn FeEnv, f: u32, a: &[u32], sp: u32) -> Option<u32> {
+    let x = |k: usize| a.get(k).copied().unwrap_or(0);
+    Some(match f {
+        0x1ce490 => mc_overlay_manager_new(m, e, x(0)),
+        0x1ce580 => {
+            mc_overlay_manager_drop(m, e, x(0), x(1));
+            0
+        }
+        0x1ce6b8 => {
+            mc_overlay_begin_load(m, e, x(0), x(1), x(2), x(3));
+            0
+        }
+        0x1ce700 => {
+            mc_overlay_end_load(m, e, x(0));
+            0
+        }
+        0x1ce730 | 0x1ce8b0 => {
+            mc_overlay_set_save_bytes(m, e, x(0), x(1));
+            0
+        }
+        0x1ce880 => {
+            mc_overlay_end_save(m, e, x(0));
+            0
+        }
+        0x1ce8f8 => {
+            format_save_title(m, e, x(0), x(1), sp);
+            0
+        }
+        0x1cee28 => {
+            mc_overlay_set_mode(m, x(0), x(1));
+            0
+        }
+        0x1cee68 => {
+            memcard_op_create(m, e, x(0));
+            0
+        }
+        0x1ceeb0 => {
+            memcard_op_destroy(m, e, x(0));
+            0
+        }
+        0x1cf628 => {
+            mc_overlay_draw(m, e, x(0));
+            0
+        }
+        0x1cf698 => {
+            mc_overlay_dispatch_by_mode(m, e, x(0));
+            0
+        }
+        0x1cf6e8 => {
+            mc_overlay_draw_state(m, e, x(0));
+            0
+        }
+        0x1d1d80 => {
+            memcard_op_start_write(m, e, x(0), x(1), x(2), x(3));
+            0
+        }
+        0x1d1e88 => {
+            mc_overlay_reset_card(m, e, x(0));
+            0
+        }
+        0x1d1eb8 => memcard_ui_get_slot_count(m, e, x(0)),
+        0x1d1f18 => {
+            mc_overlay_save_more(m, e, x(0), x(1), x(2));
+            0
+        }
+        0x1d1fd0 => {
+            mc_overlay_load_more(m, e, x(0), x(1), x(2));
+            0
+        }
+        0x1d2078 => {
+            career_save_to_card(m, e, x(0), sp);
+            0
+        }
+        0x1d21a0 => memcard_op_is_done(m, x(0)),
+        0x1d21b0 => memcard_op_is_failed(m, x(0)),
+        0x1d21c0 => memcard_op_get_result(m, x(0)),
+        0x1d21c8 => {
+            mc_overlay_vf47(m, x(0));
+            0
+        }
+        0x1d2200 => {
+            mc_overlay_vf48(m, x(0));
+            0
+        }
+        0x1d2230 => {
+            mc_overlay_vf51(m, e, x(0));
+            0
+        }
+        0x1d2278 => {
+            mc_overlay_vf50(m, e, x(0));
+            0
+        }
+        0x1d22c8 => {
+            mc_overlay_vf17(m, e, x(0), sp);
+            0
+        }
+        0x1d2d50 => {
+            mc_slot_get_label(m, e, x(0), x(1), x(2));
+            0
+        }
+        0x1d2f60 => {
+            save_get_game_code(m, x(0));
+            0
+        }
+        0x1d2fa0 => {
+            memcard_write_tag_rep(m, x(0));
+            0
+        }
+        0x1d2fc8 => {
+            memcard_write_tag_set(m, x(0));
+            0
+        }
+        0x1d2fe8 => {
+            memcard_ui_set_message(m, e, x(0), x(1), x(2));
+            0
+        }
+        // the manager's empty virtuals (0x1d3a48..0x1d3b08 answer nothing or 0)
+        0x1d3a48..=0x1d3b07 => 0,
+        _ => return None,
+    })
+}
+
 /// `MCOverlay_LoadMore` 0x1d1fd0(o, data, n): +0x28 += n, the card system's virtual at +0xc0 with `(data, n)`
 pub fn mc_overlay_load_more(m: &mut Mem, e: &mut dyn FeEnv, o: u32, data: u32, n: u32) {
     let v = m.r32(o + 0x28).wrapping_add(n);

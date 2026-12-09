@@ -73,8 +73,51 @@ pub struct Env {
     career_started: bool,
     /// the functions called that the host does not answer (each once)
     pub unknown: Vec<u32>,
+    /// the memory card manager run by [`crate::cardsave`] (`cMCOverlayManager`, its owner the front end's
+    /// `cFEStateMCOverlay`), the buttons it is handed (its bits: 0x800 accept, 0x20 back, 0x20001 up, 0x40002 down)
+    /// and its message for its state
+    pub manager: u32,
+    pub pad: u32,
+    pub message: String,
     /// the files the screen loaded (`File_LoadAlloc`), by the game's path: the sprite sets' textures are in them
     pub loaded: Vec<String>,
+}
+
+/// The PS2's memory for a host: the executable `elf` (`SLUS_203.26`)'s segments at their addresses, `gApp`
+/// (0x337c58) and its objects in the arena, `gAudio` (0x343050) answering nothing
+pub fn boot(elf: &[u8]) -> Mem {
+    let mut m = Mem { regions: vec![(0, vec![0; RAM as usize])] };
+    // the ELF's segments at their addresses
+    let r32 = |o: usize| elf.get(o..o + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+    let r16 = |o: usize| elf.get(o..o + 2).map_or(0, |b| u16::from_le_bytes(b.try_into().unwrap()) as u32);
+    let (phoff, phn) = (r32(0x1c) as usize, r16(0x2c) as usize);
+    for k in 0..phn {
+        let p = phoff + 0x20 * k;
+        if r32(p) != 1 {
+            continue;
+        }
+        let (off, at, size) = (r32(p + 4) as usize, r32(p + 8), r32(p + 0x10) as usize);
+        for (i, b) in elf.get(off..off + size).unwrap_or(&[]).iter().enumerate() {
+            m.w8(at + i as u32, *b);
+        }
+    }
+    m.w32(GAPP, APP);
+    m.w32(APP + 0x24, INPUT);
+    m.w32(INPUT + 0x14, 1);
+    m.w32(APP + 0x50, STRINGS);
+    m.w32(APP + 0x724, RENDERER);
+    m.w32(APP + 0x728, SETS);
+    m.w32(RENDERER + 0x10, RVT);
+    for off in (0..0x400).step_by(8) {
+        m.w32(RVT + off, 0);
+        m.w32(RVT + off + 4, REND_BASE + off + 4);
+    }
+    m.w32(crate::game_main::SOUND, SOUND);
+    m.w32(SOUND + 4, SOUND_VT);
+    for off in (0..0x40).step_by(8) {
+        m.w32(SOUND_VT + off + 4, SOUND_FN);
+    }
+    m
 }
 
 /// The start screen with its memory and its calls' answers
@@ -93,6 +136,9 @@ impl SndMem for Snd<'_> {
     }
     fn w8(&mut self, a: u32, v: u8) {
         self.0.w8(a, v)
+    }
+    fn pf(&mut self) -> Option<&mut Mem> {
+        Some(self.0)
     }
 }
 
@@ -139,54 +185,8 @@ impl StartHost {
     /// The screen made on the executable `elf` (`SLUS_203.26`), the language's strings, the files and the card's
     /// folder; then entered and started as `App_MainLoop` does the first module (its +0x10, then +0x28)
     pub fn new(elf: &[u8], loc: Option<tricky_data::loc::LocFile>, files: Files, card: impl Into<std::path::PathBuf>) -> Self {
-        let mut m = Mem { regions: vec![(0, vec![0; RAM as usize])] };
-        // the ELF's segments at their addresses
-        let r32 = |o: usize| elf.get(o..o + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
-        let r16 = |o: usize| elf.get(o..o + 2).map_or(0, |b| u16::from_le_bytes(b.try_into().unwrap()) as u32);
-        let (phoff, phn) = (r32(0x1c) as usize, r16(0x2c) as usize);
-        for k in 0..phn {
-            let p = phoff + 0x20 * k;
-            if r32(p) != 1 {
-                continue;
-            }
-            let (off, at, size) = (r32(p + 4) as usize, r32(p + 8), r32(p + 0x10) as usize);
-            for (i, b) in elf.get(off..off + size).unwrap_or(&[]).iter().enumerate() {
-                m.w8(at + i as u32, *b);
-            }
-        }
-        m.w32(GAPP, APP);
-        m.w32(APP + 0x24, INPUT);
-        m.w32(INPUT + 0x14, 1);
-        m.w32(APP + 0x50, STRINGS);
-        m.w32(APP + 0x724, RENDERER);
-        m.w32(APP + 0x728, SETS);
-        m.w32(RENDERER + 0x10, RVT);
-        for off in (0..0x400).step_by(8) {
-            m.w32(RVT + off, 0);
-            m.w32(RVT + off + 4, REND_BASE + off + 4);
-        }
-        m.w32(crate::game_main::SOUND, SOUND);
-        m.w32(SOUND + 4, SOUND_VT);
-        for off in (0..0x40).step_by(8) {
-            m.w32(SOUND_VT + off + 4, SOUND_FN);
-        }
-        let mut env = Env {
-            card: VirtualCard::new(card),
-            loc,
-            files,
-            strings: HashMap::new(),
-            heap: HEAP,
-            sp: STACK_TOP,
-            textures: Vec::new(),
-            pending_name: None,
-            draws: Vec::new(),
-            sheet: NO_SHEET,
-            layer: 0,
-            loads: HashMap::new(),
-            career_started: false,
-            unknown: Vec::new(),
-            loaded: Vec::new(),
-        };
+        let mut m = boot(elf);
+        let mut env = Env::new(loc, files, card);
         let screen = ss::create(&mut m, &mut env);
         env.vcall(&mut m, screen, 0x10);
         env.vcall(&mut m, screen, 0x28);
@@ -238,6 +238,30 @@ impl StartHost {
 }
 
 impl Env {
+    /// The calls' answers with the language's strings, the files and the card's folder
+    pub fn new(loc: Option<tricky_data::loc::LocFile>, files: Files, card: impl Into<std::path::PathBuf>) -> Self {
+        Env {
+            card: VirtualCard::new(card),
+            loc,
+            files,
+            strings: HashMap::new(),
+            heap: HEAP,
+            sp: STACK_TOP,
+            textures: Vec::new(),
+            pending_name: None,
+            draws: Vec::new(),
+            sheet: NO_SHEET,
+            layer: 0,
+            loads: HashMap::new(),
+            career_started: false,
+            unknown: Vec::new(),
+            loaded: Vec::new(),
+            manager: 0,
+            pad: 0,
+            message: String::new(),
+        }
+    }
+
     /// A virtual call on `obj` (its table at +0)
     fn vcall(&mut self, m: &mut Mem, obj: u32, off: u32) -> u32 {
         let vt = m.r32(obj);
@@ -247,13 +271,13 @@ impl Env {
     }
 
     /// `n` bytes of the stack (freed when the call that took them returns)
-    fn stack(&mut self, n: u32) -> u32 {
+    pub(crate) fn stack(&mut self, n: u32) -> u32 {
         self.sp = (self.sp - n) & !0xf;
         self.sp
     }
 
     /// STANDIN: a heap that only grows, for `EAMem_Alloc` 0x2ccf70 (the screen frees nothing it needs again)
-    fn alloc(&mut self, n: u32) -> u32 {
+    pub(crate) fn alloc(&mut self, n: u32) -> u32 {
         let p = self.heap;
         self.heap = (self.heap + n + 0xf) & !0xf;
         assert!(self.heap < STACK_TOP - 0x10_0000, "start screen host: out of heap");
@@ -328,9 +352,18 @@ impl Env {
                 continue;
             }
             let arg = args.get(k).copied().unwrap_or(0);
-            match it.next() {
-                Some('s') => s += &ascii(m, arg),
-                Some('d') => s += &(arg as i32).to_string(),
+            // a `0` flag and a width (`"%04d"`, the save's number)
+            let mut spec = String::new();
+            let mut c = it.next();
+            while let Some(d) = c.filter(|d| d.is_ascii_digit()) {
+                spec.push(d);
+                c = it.next();
+            }
+            let width: usize = spec.parse().unwrap_or(0);
+            let pad = |v: String, zero: bool| if v.len() >= width { v } else if zero { "0".repeat(width - v.len()) + &v } else { " ".repeat(width - v.len()) + &v };
+            match c {
+                Some('s') => s += &pad(ascii(m, arg), false),
+                Some('d') => s += &pad((arg as i32).to_string(), spec.starts_with('0')),
                 Some('%') => {
                     s.push('%');
                     continue;
@@ -357,7 +390,7 @@ impl Env {
     }
 
     /// Every function the screen and what it calls reach, by address
-    fn game(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[F]) -> u32 {
+    pub(crate) fn game(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[F]) -> u32 {
         let saved = self.sp;
         let r = self.dispatch(m, f, a, fl);
         self.sp = saved;
@@ -534,6 +567,41 @@ impl Env {
                 fd::wstr_set_ascii(m, w, x(1));
                 return self.wformat(m, x(0), w, &a[2.min(a.len())..]);
             }
+            // the memory card manager (`cMCOverlayManager`, [`crate::cardsave`]): its state's set-up and reset
+            0x1ce9f8 => {
+                let scratch = self.stack(0x30);
+                crate::frontend_x3o2_check::cselect_next_event_overlay_vf54(&mut Snd(m), self, x(0), x(1), scratch);
+            }
+            0x1d0ec8 => crate::frontend_x3o1_check::cselect_next_event_overlay_vf1(&mut Snd(m), self, x(0)),
+            // its owner, the front end's `cFEStateMCOverlay` (its second table 0x3b1398), without its widgets
+            // (STANDIN: the front end's screen for the card, row G9y4, is not shown; the host keeps the message):
+            // the buttons, the state's set-up with the message, the clear, the show
+            0x290de0 => return self.pad,
+            0x2917b0 => {
+                self.game(m, 0x1ce9f8, &[x(0), x(1)], &[]);
+                let buf = self.stack(0x400);
+                crate::eamem::set(m, buf, 0, 0x400);
+                mc::memcard_ui_set_message(m, self, x(0), buf, 0x200);
+                self.message = wide(m, buf);
+            }
+            0x292c70 => return self.game(m, 0x1d0ec8, &[x(0)], &[]),
+            0x292d40 => mc::mc_overlay_set_mode(m, x(0), x(1)),
+            0x290fd0 | 0x2914d0 | 0x2916c8 | 0x2914a0 | 0x293210 | 0x293218 => {}
+            0x291498 => return 0,
+            0x291470 => return crate::fe_mcard::vf3(m, self, x(0)),
+            0x2914a8 => return crate::fe_mcard::vf5(m, self, x(0)),
+            0x291178 => crate::fe_mcard::career_save_mark(m, self, x(0), false),
+            0x291450 => crate::fe_mcard::career_save_mark(m, self, x(0), true),
+            0x291198 => return crate::fe_mcard::begin(m, self, x(0)),
+            0x291240 => return crate::fe_mcard::read_more(m, self, x(0), x(1)),
+            0x2912e8 => return crate::fe_mcard::finish(m, self, x(0)),
+            0x291648 => return self.game(m, 0x1d21c8, &[x(0)], &[]),
+            0x291688 => return self.game(m, 0x1d2200, &[x(0)], &[]),
+            0x292918 => return self.game(m, 0x1d2278, &[x(0)], &[]),
+            0x292940 => return self.game(m, 0x1d2230, &[x(0)], &[]),
+            // the career's sound settings synced (`Profile_SyncAudioSettings` 0x161928): STANDIN, the app's career
+            // is synced before it is handed over (`Career::save_image`)
+            0x161928 => {}
             // the memory library
             0x2ccf70 => return self.alloc(x(1)),
             0x2cc808 => crate::eamem::set(m, x(0), x(1), x(2)),
@@ -547,6 +615,9 @@ impl Env {
                 let top = self.sp;
                 self.sp -= 0x2000;
                 if let Some(r) = mc::call(m, self, f, a, top) {
+                    return r;
+                }
+                if let Some(r) = mc::manager_call(m, self, f, a, top) {
                     return r;
                 }
                 if !self.unknown.contains(&f) {
@@ -611,5 +682,49 @@ impl SpriteEnv for Env {
     }
     fn async_finish(&mut self, _m: &mut Mem, _h: u32) -> u32 {
         0
+    }
+}
+
+/// The calls of the ports written over the engine's memory as a trait object (`speechlib::Mem`, `SndMem`): the host's
+/// memory taken back from it
+fn host_mem<'a>(m: Option<&'a mut Mem>) -> &'a mut Mem {
+    m.expect("a host's call on memory that is not the host's")
+}
+
+impl crate::speechload::LoadEnv for Env {
+    fn call(&mut self, m: &mut dyn crate::speechlib::Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(host_mem(m.pf()), f, args, &[])
+    }
+}
+
+impl crate::render_x3_check::RenderX3Env for Env {
+    fn call(&mut self, m: &mut dyn SndMem, f: u32, args: &[u32]) -> u32 {
+        self.game(host_mem(m.pf()), f, args, &[])
+    }
+}
+
+impl Env {
+    /// A virtual call through the table at `obj + at`, its function at `off` and its adjust at `off - 4` (the
+    /// manager's state machine counts its slots this way), `this` the object's start plus the adjust
+    fn vcall_fn(&mut self, m: &mut Mem, obj: u32, at: u32, off: u32, args: &[u32]) -> i64 {
+        let vt = m.r32(obj + at);
+        let me = obj.wrapping_add(m.r16(vt + off - 4) as i16 as u32);
+        let f = m.r32(vt + off);
+        let mut a = vec![me];
+        a.extend_from_slice(args);
+        self.game(m, f, &a, &[]) as i32 as i64
+    }
+}
+
+impl crate::mcoverlay::CardEnv for Env {
+    fn card(&mut self, m: &mut dyn crate::speechlib::Mem, off: u32, args: &[u32]) -> i64 {
+        let m = host_mem(m.pf());
+        let c = m.r32(self.manager + 0x224);
+        self.vcall_fn(m, c, 0, off, args)
+    }
+    fn owner(&mut self, m: &mut dyn crate::speechlib::Mem, off: u32, args: &[u32]) -> i64 {
+        let m = host_mem(m.pf());
+        let o = self.manager;
+        self.vcall_fn(m, o, 0x428, off, args)
     }
 }

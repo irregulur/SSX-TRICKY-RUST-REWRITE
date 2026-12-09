@@ -43,6 +43,11 @@ pub trait SndMem {
     fn wf32(&mut self, addr: u32, val: f32) {
         self.w32(addr, val.to_bits());
     }
+    /// The engine's memory itself when this is one (a host's, [`crate::starthost`]), for calls into the parts that
+    /// work on it
+    fn pf(&mut self) -> Option<&mut crate::pf::Mem> {
+        None
+    }
 }
 
 /// Callback dispatch for indirect FX chain pull/process calls and `Snd_MemCopy` (`0x2decac`).
