@@ -33,7 +33,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
 | E1k2c | Split of E1k2b: the front end's stage 1 after the start screen: `App_OpenBigFiles` 0x17bdf8 and `cFE3D::cFE3D` 0x263280 with 1, as `App_MainLoop` 0x17c6e8 runs them once the start screen leaves (`src/startscreen.rs`, `tricky_game::starthost`) | any | E1k2b | | Gap of E1k2b |
-| E1k2d | Gap of E1k2b: the app saves the career to the virtual card (`memcard/`) through the game's settings save (the save overlay, `Career_SaveToCard` 0x1d2078, the driver with `"data/icon/settings"` 0x391f20 as its icon folder), so the start screen finds it, and `tricky-career.sav` (STANDIN) goes | any | E1k2b | | Gap of E1k2b; a block copied without the driver's `icon.sys` and icon is flagged damaged (`port-notes/app.md` E1k2b) |
+| E1k2d | Gap of E1k2b: the app saves the career to the virtual card (`memcard/`) through the game's settings save (the save overlay, `Career_SaveToCard` 0x1d2078, the driver with `"data/icon/settings"` 0x391f20 as its icon folder), so the start screen finds it, and `tricky-career.sav` (STANDIN) goes | any | E1k2b | irregulur/lynx (2026-12-08)
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad`, `tricky_game::loadscreen`, G9w1) shown while the app's front end loads, in the game's order (after the start screen, before the boot films) | any | E1k1, G9w1 | | Gap of E1k |
 | E1k4 | Split of E1k: the front end's music under a video screen: what `cPS2VideoPlayer` 0x2ba560.. and `cVideoStreamMan` 0x1ffd80 do to the menu song while a film plays (the app holds the song back, `STANDIN` in `src/pathmusic.rs`) | any | E1k1 | | Gap of E1k1 |
 | E3 | Level files read by our code, as the game reads them, replacing the SSX-Library JSON project folder (`level.rs`) | unowned | E2b | | [repo] level-editing.md. Split before claiming: |
@@ -2381,3 +2381,4 @@ matches the original.
 - 2026-12-08 irregulur/lynx: E1k2a done (round trip in `tests/memcard_roundtrip.rs`).
 - 2026-12-08 irregulur/lynx: claimed E1k2b.
 - 2026-12-08 irregulur/lynx: E1k2b done (caa3a4fd); its front end stage 1 split off as E1k2c, gap E1k2d (saves to the virtual card).
+- 2026-12-08 irregulur/lynx: claimed E1k2d.
