@@ -290,7 +290,7 @@ pub fn nothing() {}
 // ---- the application's life and its loop (board row E1e)
 
 /// The calls out of the application's life: a message printed (0x23d5d0), the world's set-up (0x2e5838, then
-/// 0x2575b8 on 0x346480), the renderer made (0x1dba58), the fades made (0x1fecc8), the GS's set-up (0x1db9f0), the
+/// 0x2575b8 on 0x346480), the renderer made (0x1dba58), the fades made (0x1fecc8), the lights' manager made (`PS2LightMan_Create` 0x1db9f0), the
 /// display's wait (0x2ced00), the strings for the region (`Loc_LoadForRegion` 0x17c150), the career's and sound's
 /// starts (0x1617a0, 0x20da50, 0x22be18, 0x161928, 0x161a98), the start screen made (`StartScreenSingle_Create`
 /// 0x184318), the archives opened (`App_OpenBigFiles` 0x17bdf8), the front end made (`cFE3D::cFE3D` 0x263280), a film
@@ -304,7 +304,7 @@ pub const WORLD_INIT: u32 = 0x2575b8;
 pub const WORLD_SLOT: u32 = 0x346480;
 pub const RENDERER_NEW: u32 = 0x1dba58;
 pub const FADES_CTOR: u32 = 0x1fecc8;
-pub const GS_INIT: u32 = 0x1db9f0;
+pub const LIGHTS_NEW: u32 = 0x1db9f0;
 pub const VSYNC_WAIT: u32 = 0x2ced00;
 pub const LOC_FOR_REGION: u32 = 0x17c150;
 pub const CAREER_STARTS: [u32; 5] = [0x1617a0, 0x20da50, 0x22be18, 0x161928, 0x161a98];
@@ -378,7 +378,7 @@ pub fn device_set(m: &mut Mem, d: u32, src: u32) {
 }
 
 /// `cApplication` vf1 0x17ba50(app), the start: the world (0x346480), the renderer (+0x724, its +0x10), the fades
-/// (0x7c bytes; +0x72c), the GS; 200 records (0x1614 bytes; +0x728: each -1, 1, 1, 0, 0, 1, 1); the message, the
+/// (0x7c bytes; +0x72c), the lights' manager; 200 records (0x1614 bytes; +0x728: each -1, 1, 1, 0, 0, 1, 1); the message, the
 /// display's wait, the strings (+0x738 0, the region's 0), the career's and sound's starts, +0x73c 0
 pub fn app_start(m: &mut Mem, e: &mut dyn FeEnv, app: u32) {
     nothing();
@@ -393,7 +393,7 @@ pub fn app_start(m: &mut Mem, e: &mut dyn FeEnv, app: u32) {
     let a = alloc(m, e, FADES_NAME, 0x7c);
     let f = e.call(m, FADES_CTOR, &[a]);
     m.w32(app + 0x72c, f);
-    e.call(m, GS_INIT, &[]);
+    e.call(m, LIGHTS_NEW, &[]);
     let s = alloc(m, e, RECORDS_NAME, 0x1614);
     m.w32(s + 4, 0);
     for i in 0..200u32 {

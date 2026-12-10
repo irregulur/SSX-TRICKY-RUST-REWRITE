@@ -87,7 +87,7 @@ fn arity(f: u32) -> (usize, usize) {
     match f {
         ap::ALLOC | ap::FILL | ap::START_SCREEN | ap::VIDEO_MODULE_CTOR | ap::CAREER_COURSE => (3, 0),
         ap::FONT_DTOR | ap::BLOCK_FREE | ap::RECORDS_DTOR | ap::BIG_DTOR | ap::LOC_FOR_REGION | ap::FRONT_END_CTOR => (2, 0),
-        ap::GS_INIT | ap::RENDERER_NEW | 0x22be18 => (0, 0),
+        ap::LIGHTS_NEW | ap::RENDERER_NEW | 0x22be18 => (0, 0),
         f if f == slot_app(0x10) => (3, 0),
         f if f == slot_app(0x18) || f == slot_app(0x20) => (1, 0),
         f if f & 0xffff_0000 == 0x0181_0000 => (2, 0),
@@ -192,7 +192,7 @@ fn app_life_and_loop_match_the_original() {
     let ans = Rc::new(Answers { seed: Cell::new(0), n: Cell::new(0), heap: Cell::new(HEAP.0) });
     let mut stubs = vec![
         ap::ALLOC, ap::FILL, ap::HEAP_FREE, ap::FREE, ap::FILE_SIZE, ap::PRINT, ap::WORLD_NEW, ap::WORLD_INIT,
-        ap::RENDERER_NEW, ap::FADES_CTOR, ap::GS_INIT, ap::VSYNC_WAIT, ap::LOC_FOR_REGION, ap::START_SCREEN,
+        ap::RENDERER_NEW, ap::FADES_CTOR, ap::LIGHTS_NEW, ap::VSYNC_WAIT, ap::LOC_FOR_REGION, ap::START_SCREEN,
         ap::OPEN_BIG_FILES, ap::FRONT_END_CTOR, ap::VIDEO_MODULE_CTOR, ap::CAREER_COURSE, ap::CAREER_PREPARE_RACE,
         ap::FONT_DTOR, ap::BLOCK_FREE, ap::RECORDS_DTOR, ap::BIG_DTOR, ap::INPUT_CTOR, ap::INPUT_DTOR,
         ap::INPUT_FRAME, ap::INPUT_PENDING, ap::INPUT_STEP,

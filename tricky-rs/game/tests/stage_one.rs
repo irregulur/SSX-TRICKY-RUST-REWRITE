@@ -20,6 +20,15 @@ fn stage_one_opens_the_archives_and_makes_the_front_end() {
     let _ = std::fs::remove_dir_all(&card);
     let mut h = StartHost::new(&elf, loc, Box::new(files), &card);
     assert_eq!(h.stage(), 1, "the start screen is stage 0's module");
+    // the app's own constructor and start (`App_Run` 0x17c570): its two fonts, fades and sprite records, the strings
+    for at in [0x5cu32, 0x60, 0x72c, 0x728, 0x50] {
+        assert_ne!(h.m.r32(APP + at), 0, "gApp +{at:#x}");
+    }
+    assert_eq!(h.m.r32(APP + 0x2c), tricky_game::app::APP_VTABLE);
+    // the last of the 200 sprite records as the start made it (-1, 1, 1, 0, 0, 1, 1); the first ones the start
+    // screen's icons rebind
+    let last = h.m.r32(APP + 0x728) + 8 + 0x1c * 199;
+    assert_eq!((h.m.r32(last), h.m.r32(last + 4)), (u32::MAX, 0x3f80_0000), "the last sprite record");
     assert_eq!(h.front_end(), 0);
     let mut frames = 0;
     while !h.frame(0, 0) {

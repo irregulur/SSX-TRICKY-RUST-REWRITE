@@ -83,6 +83,9 @@ const SOUND: u32 = ARENA + 0xe00;
 const SOUND_VT: u32 = ARENA + 0xe40;
 const SOUND_FN: u32 = 0xf100_0000;
 const STRINGS: u32 = ARENA + 0xf00;
+/// The execution manager `main` makes and its table: every slot `SOUND_FN` (nothing)
+const EXEC: u32 = ARENA + 0x1700;
+const EXEC_VT: u32 = ARENA + 0x1740;
 const SETS: u32 = ARENA + 0x1000;
 const HEAP: u32 = ARENA + 0x10_0000;
 const STACK_TOP: u32 = RAM - 0x1_0000;
@@ -147,6 +150,10 @@ pub fn boot(elf: &[u8]) -> Mem {
     for off in (0..0x400).step_by(8) {
         m.w32(RVT + off, 0);
         m.w32(RVT + off + 4, REND_BASE + off + 4);
+    }
+    m.w32(EXEC, EXEC_VT);
+    for off in (0..0x40).step_by(8) {
+        m.w32(EXEC_VT + off + 4, SOUND_FN);
     }
     m.w32(crate::game_main::SOUND, SOUND);
     m.w32(SOUND + 4, SOUND_VT);
@@ -221,15 +228,33 @@ fn int_args(f: u32) -> Option<usize> {
     })
 }
 
+/// `App_Run` 0x17c570 up to its loop, as `main` hands it the app: `cApplication`'s constructor 0x17b748 (its two
+/// fonts at +0x5c, +0x60), +4, +0xc and +0x20 cleared, the execution manager's +0x10, the app's start (vf1 0x17ba50:
+/// the renderer, the fades at +0x72c, the lights' manager, the 200 sprite records at +0x728, the strings for region
+/// 0, the career's and sound's starts, stage 0), the input (+0x24) and the first module (vf3 0x17bbd8 at stage 0:
+/// the start screen, stage 1 next). STANDIN: the execution manager (`EXEC`, every slot nothing) for `main`'s, and the
+/// input (`INPUT`, the host's pad at `DEVICE`) for `Input_Init` 0x17a420's
+fn run_app(m: &mut Mem, e: &mut Env) -> u32 {
+    use crate::app;
+    app::app_ctor(m, e, APP, EXEC);
+    for at in [4u32, 0xc, 0x20] {
+        m.w32(APP + at, 0);
+    }
+    let ex = m.r32(APP + 0x28);
+    e.vcall(m, ex, 0x10);
+    app::app_start(m, e, APP);
+    m.w32(APP + 0x24, INPUT);
+    m.w32(INPUT + 0x14, 1);
+    app::next_module(m, e, APP)
+}
+
 impl StartHost {
     /// The screen made on the executable `elf` (`SLUS_203.26`), the language's strings, the files and the card's
     /// folder; then entered and started as `App_MainLoop` does the first module (its +0x10, then +0x28)
     pub fn new(elf: &[u8], loc: Option<tricky_data::loc::LocFile>, files: Files, card: impl Into<std::path::PathBuf>) -> Self {
         let mut m = boot(elf);
         let mut env = Env::new(loc, files, card);
-        // `cApplication` vf3 at stage 0: the start screen (`StartScreenSingle_Create` 0x184318), stage 1 next
-        m.w32(APP + 0x73c, 0);
-        let screen = crate::app::next_module(&mut m, &mut env, APP);
+        let screen = run_app(&mut m, &mut env);
         env.vcall(&mut m, screen, 0x10);
         env.vcall(&mut m, screen, 0x28);
         StartHost { m, env, screen, done: false, front_end: 0, took_card: false }
@@ -546,6 +571,33 @@ impl Env {
             }
             0x2637a0 => crate::fe_manager::fe_start(m, self, x(0)),
             0x265398 => crate::fe_manager::update(m, self, x(0)),
+            // the app's start (`cApplication` vf1 0x17ba50)
+            0x17ba50 => crate::app::app_start(m, self, x(0)),
+            crate::app::BIG_INIT => return crate::asyncbig::archive_init(m, self, x(0)),
+            crate::app::FADES_CTOR => return crate::fe_transition::construct(m, x(0)),
+            crate::app::LOC_FOR_REGION => crate::game_helpers::loc_load_for_region(m, self, x(0), x(1)),
+            crate::app::FILE_SIZE => return self.files.load(&ascii(m, x(0))).map_or(0, |b| b.len() as u32),
+            crate::game_helpers::STRINGS_LOAD => {
+                let b = self.files.load(&ascii(m, x(0))).unwrap_or_default();
+                let n = (b.len() as u32).min(x(2));
+                for k in 0..n {
+                    m.w8(x(1) + k, b[k as usize]);
+                }
+                return n;
+            }
+            // STANDIN: the host's renderer (`RENDERER`, its table records the draws) for the game's graphics
+            // manager (`PS2GraphicsMan_Create` 0x1dba58)
+            crate::app::RENDERER_NEW => return RENDERER,
+            // the hardware's: the DMA channel (`sceDmaGetChan` 0x2e5838) and the VU0 chain on it
+            // (`App_SendVu0InitChain` 0x2575b8), the display's wait (0x2ced00: the host's frame is the wait);
+            // `Debug_Printf` 0x23d5d0
+            crate::app::WORLD_NEW | crate::app::WORLD_INIT | crate::app::VSYNC_WAIT | crate::app::PRINT => {}
+            // STANDIN: not hosted yet: the lights' manager (`PS2LightMan_Create` 0x1db9f0), the career's new game
+            // (`Career_InitNewGame` 0x1617a0), the audio system (`Audio_CreateSystem` 0x20da50; the host's sound
+            // object stands for it), the triggers' manager (`WorldTriggerMgr_Create` 0x22be18) and the profile's
+            // sound settings (0x161928, 0x161a98)
+            crate::app::LIGHTS_NEW => {}
+            f if crate::app::CAREER_STARTS.contains(&f) => {}
             crate::app::STRCPY => {
                 let s = ascii(m, x(1));
                 put_ascii(m, x(0), &s);
