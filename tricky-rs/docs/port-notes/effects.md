@@ -61,6 +61,13 @@ every random number from `Rand_Fx` 0x23d4a8 (`tricky_game::rand::rand_fx`):
 - Spin-boost glow trails (`cBoarderRender::vf7` 0x1356f8 on `rider+0x13c`, `Rider::spin_timer > 0`): two
   `cParticleMan` trail groups (`ParticleGroup_Add` 0x1d9060, `ParticleGroup_UpdateTrail` 0x1d9208,
   `ParticleGroup_Remove` 0x1d9138) using the exact `0xe0`-byte config from `0x135758..0x135900` (texture `str3`).
+  Their tips (row E1b2g9, proven from 0x135904..0x135b8c and 0x135c8c..0x135e4c): the skeleton's matrices
+  `*(rider+0x4494)+4`, the first trail (+0x3f0) at hand bone 12 (+0x330) from arm bone 11 (+0x2f0), the second (+0x3f4)
+  at 8 (+0x230) from 7 (+0x1f0): the hand moved 3.0836 (0x40445956) on along the arm. As they are added the
+  direction is by the FPU (`Vec3_Dot` 0x137140, its root, `Vec3_Div` 0x137108; the difference itself for length 0),
+  w 1; each tick by VU0 (four lanes, `vrsqrt`, `Vec4_Scale` 0x102f50). `riderdraw::trail_tip`, on the pose's
+  `body_world_mats` in `src/spray.rs`. Before, the tips were 110 cm ahead of the board and 35 cm to its sides (a
+  guess), so the trails did not leave the hands.
 - Drawing: `BoarderRender_DrawEffects` 0x135170 (`boardfx::draw_effects` -> `puff_draw`, `trail_draw`,
   `fxdraw::surface_spray_draw`, `spray_draw` -> `fxdraw::spray_draw_particles`, `fxdraw::speed_dust_draw`) and
   `cParticleMan::vf2` 0x1d9900 (`particleman::draw` -> `draw_slot`). `Fx_SurfaceSpray_Draw` submits its 20-quadword
@@ -72,8 +79,7 @@ every random number from `Rand_Fx` 0x23d4a8 (`tricky_game::rand::rand_fx`):
 STANDINs left in `src/spray.rs`:
 - fixed snow light colour (`LIGHT_COLOUR`) matching `src/tracks.rs`'s fixed sun (for `*(rider+0x5ae0) + 0x470`, G7b);
 - ground point as `rider.pos` on snow (as `src/tracks.rs`);
-- `cParticleMan` hand trail tip positions derived from `board_bone_frame` (for skeleton bones `0x2f0/0x330` and
-  `0x1f0/0x230`, G5);
+- the spin-boost trails' tips in front of the board bone frame, only for a rider with no skeleton (no animation).
 - a soft dot for the particle sprites without the player's disc. With TRICKY_DISC the sheet is the game's (row
   E1b2g8, below).
 

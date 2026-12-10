@@ -116,6 +116,36 @@ pub fn get_hand_streak_points(m: &mut Mem, br: u32, out: u32) {
     }
 }
 
+/// The skeleton's bones (row 3 of the matrices at `*(rider+0x4494)+4`) `cBoarderRender::vf7` 0x1356f8 makes its
+/// two spin-boost trails from: the first trail (+0x3f0) the hand 12 from the arm 11, the second (+0x3f4) 8 from 7
+pub const TRAIL_BONES: [(usize, usize); 2] = [(12, 11), (8, 7)];
+
+/// `cBoarderRender::vf7` 0x1356f8's trail tip: the hand's place moved 3.0836 (0x40445956) on along the arm (from
+/// the bone before), w 1. `start`: as the trails are added (0x135904.., 0x135a50..), the direction by the FPU (the
+/// length the root of `Vec3_Dot` 0x137140 of the difference with itself, `Vec3_Div` 0x137108 by it; the
+/// difference itself when the length is 0), scaled by `Vec3_Scale` 0x102f80; else each tick (0x135c8c..,
+/// 0x135d74..) on VU0: the difference over all four lanes times 1/√ its square (`vrsqrt`, `vmulq`), scaled by
+/// `Vec4_Scale` 0x102f50, added to the hand over four lanes (its w 1 plus 0).
+pub fn trail_tip(hand: V, arm: V, start: bool) -> V {
+    let k = F(f32::from_bits(0x4044_5956));
+    let one = F(1.0);
+    let d: V = [0, 1, 2, 3].map(|j| hand[j] - arm[j]);
+    if start {
+        let len = sqrt((d[0] * d[0] + d[1] * d[1]) + d[2] * d[2]);
+        let dir = if len == F(0.0) {
+            d
+        } else {
+            let r = div(one, len);
+            [d[0] * r, d[1] * r, d[2] * r, d[3]]
+        };
+        [hand[0] + dir[0] * k, hand[1] + dir[1] * k, hand[2] + dir[2] * k, one]
+    } else {
+        let sq = d.map(|x| x * x);
+        let q = div(one, sqrt(((sq[0] + sq[1]) + one * sq[2]) + one * sq[3]));
+        [0, 1, 2, 3].map(|j| hand[j] + (d[j] * q) * k)
+    }
+}
+
 /// `BoarderRender_PickLod` 0x136370(br): the rider's place (+0x140) through the renderer's view (+0xf8, its
 /// rows by the place's lanes); its depth × tan(the field of view, +0xc8) × 0.05: below 26.02 LOD 0 for both,
 /// below 45.18 1 for both, else 2 and 1; each then at most the rider's LODs (+0x46b8) less 2

@@ -292,9 +292,17 @@ fn pm_add_tip(m: &mut Mem, tip: V4) -> i32 {
     particleman::group_add(m, PM, SCRATCH)
 }
 
-/// STANDIN: approximate left/right hand trail points from the board bone frame (until the full rider
-/// skeleton bones `0x2f0/0x330` and `0x1f0/0x230` run, row G5).
-fn trail_tips(bone: &[V4; 4]) -> [V4; 2] {
+/// `cBoarderRender::vf7` 0x1356f8's two trail tips from the rider's skeleton (`riderdraw::trail_tip` on the bones
+/// `riderdraw::TRAIL_BONES`, from the pose `Boarder_UpdateSkeleton` 0x12ae18 left); `start` as the trails are added.
+/// STANDIN: points in front of the board bone frame when the rider has no skeleton (no animation loaded).
+fn trail_tips(r: &Rider, bone: &[V4; 4], start: bool) -> [V4; 2] {
+    use tricky_game::ps2f::F;
+    let snap = r.anim.as_ref().and_then(|a| a.pose_snapshot());
+    if let Some(m) = snap.as_ref().map(|s| &s.body_world_mats).filter(|m| m.len() > 12) {
+        return tricky_game::riderdraw::TRAIL_BONES.map(|(hand, arm)| {
+            tricky_game::riderdraw::trail_tip(m[hand][3].map(F), m[arm][3].map(F), start).map(|x| x.0)
+        });
+    }
     let mut tips = [[0.0f32; 4]; 2];
     for (i, sgn) in [-1.0f32, 1.0].into_iter().enumerate() {
         for k in 0..3 {
@@ -474,7 +482,6 @@ impl Spray {
         }
 
         // `cBoarderRender::vf7` 0x1356f8: spin-boost glow trails via `cParticleMan`
-        let tips = trail_tips(&bone);
         if f13c == 0 {
             if fx.pm_active {
                 fx.pm_active = false;
@@ -488,9 +495,11 @@ impl Spray {
         } else {
             if !fx.pm_active {
                 fx.pm_active = true;
+                let tips = trail_tips(r, &bone, true);
                 fx.pm_slots[0] = pm_add_tip(&mut self.m, tips[0]);
                 fx.pm_slots[1] = pm_add_tip(&mut self.m, tips[1]);
             }
+            let tips = trail_tips(r, &bone, false);
             let tick_vel = vel.map(|x| x * f32::from_bits(0x3c88_8889));
             for (i, &s) in fx.pm_slots.iter().enumerate() {
                 if s >= 0 {
@@ -845,6 +854,7 @@ pub fn spray(
             r.steer = 1.0;
             r.brake_v = 0.0;
             r.surface = 1;
+            r.spin_timer = 1.0; // and the spin-boost trails
             spray.step_rider(0, &mut r, LIGHT_COLOUR);
         }
     }
