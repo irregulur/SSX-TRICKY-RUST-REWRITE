@@ -60,10 +60,17 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     for f in ["data/textures/specmap.ssh", "|data/models/ssxfe.ltg", "|data/models/ssxfe.pbd"] {
         assert!(h.env.loaded.iter().any(|l| l == f), "{f} loaded");
     }
+    // the world resolved (row E1k2g2d, `cCourseResolve_Common::Resolve` 0x252350): the grid and the data kept, the
+    // index tables on the stack, the grid's TGroup table and the data's material table made pointers into the files
+    let w = 0x346488;
+    let (ltg, pbd) = (m.r32(w), m.r32(w + 4));
+    assert!(ltg != 0 && pbd != 0, "the world's grid and data");
+    assert_eq!(m.r32(w + 0xc), m.r32(w + 8) + 0x3e80, "the index tables");
+    assert!(m.r32(ltg + 0x4c) > ltg && m.r32(pbd + 0x54) > pbd, "the files resolved");
     assert_eq!(
-        &unknown[..6],
-        &[0x252350, 0x25f598, 0x255df0, 0x2606f8, 0x260898, 0x13bad8],
-        "the first calls not answered: the resolve, the sphere trees, the models' DMA, the remaps, the start script"
+        &unknown[..5],
+        &[0x25f598, 0x255df0, 0x2606f8, 0x260898, 0x13bad8],
+        "the first calls not answered: the sphere trees, the models' DMA, the remaps, the start script"
     );
     let _ = std::fs::remove_dir_all(&card);
 }

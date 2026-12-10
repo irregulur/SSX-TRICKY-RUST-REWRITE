@@ -43,6 +43,43 @@ fn record(m: &Mem, w: u32, n: u32, count: u32, base: u32, size: u32) -> u32 {
     }
 }
 
+/// `Course_GetPatch` 0x2549f8(w, n): 0x1c0 each, count +8, table +0x44
+pub fn patch(m: &Mem, w: u32, n: u32) -> u32 {
+    record(m, w, n, 8, 0x44, 0x1c0)
+}
+
+/// `Course_GetInstance` 0x254a28(w, n): 0x100 each, count +0xc, table +0x48
+pub fn instance(m: &Mem, w: u32, n: u32) -> u32 {
+    record(m, w, n, 0xc, 0x48, 0x100)
+}
+
+/// `Course_GetMaterial` 0x254af0(w, n): 0x48 each, count +0x14, table +0x50
+pub fn material(m: &Mem, w: u32, n: u32) -> u32 {
+    record(m, w, n, 0x14, 0x50, 0x48)
+}
+
+/// `Course_GetSpline` 0x254b50(w, n): 0x80 each, count +0x24, table +0x60
+pub fn spline(m: &Mem, w: u32, n: u32) -> u32 {
+    record(m, w, n, 0x24, 0x60, 0x80)
+}
+
+/// `Course_LookupInstanceById` 0x2522e0(w, n): word `n` of the course's id table +0x68; 0 from 4000 on, without a
+/// course or without the table
+pub fn instance_by_id(m: &Mem, w: u32, n: u32) -> u32 {
+    if (n as i32) >= 4000 {
+        return 0;
+    }
+    let c = m.r32(w + 4);
+    if c == 0 {
+        return 0;
+    }
+    let t = m.r32(c + 0x68);
+    if t == 0 {
+        return 0;
+    }
+    m.r32((n << 2).wrapping_add(t))
+}
+
 /// `Course_GetParticleInstance` 0x254a50(w, n): 0x70 each, count +0x10, table +0x4c
 pub fn particle_instance(m: &Mem, w: u32, n: u32) -> u32 {
     record(m, w, n, 0x10, 0x4c, 0x70)

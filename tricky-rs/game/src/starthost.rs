@@ -20,7 +20,7 @@ use crate::pf::Mem;
 use crate::ps2f::F;
 use crate::spriteload::SpriteEnv;
 use crate::textbox::{TextBoxEnv, DRAWER};
-use crate::{fontdraw as fd, memcard as mc, start_screen as ss, textbox as tb};
+use crate::{course_resolve as cr, fontdraw as fd, memcard as mc, start_screen as ss, textbox as tb};
 
 /// The files the host reads (the disc's, by the game's path), and the archives the app's stage 1 mounts
 pub type Files = Box<dyn HostFiles>;
@@ -566,6 +566,9 @@ impl Env {
         if let Some(r) = self.card.call(m, f, a) {
             return r;
         }
+        if let Some(r) = cr::answer(m, self, f, a, g(0).0) {
+            return r;
+        }
         match f {
             // the start screen's own (`cStartScreenSingle`, its table 0x387950)
             0x182d08 => ss::enter(m, self, x(0)),
@@ -737,6 +740,13 @@ impl Env {
             0x2521e8 => return crate::course_resolve::construct(m, self, x(0)),
             0x252278 | 0x2522b8 => crate::course_resolve::vf1(m, self, x(0)),
             0x2522a0 => crate::course_resolve::reset(m, x(0)),
+            // the world's resolve (`cCourseResolve_Common::Resolve` 0x252350, its frame 0x4e60 bytes); its steps are
+            // answered by `course_resolve::answer` above
+            0x252350 => {
+                let top = self.sp;
+                self.stack(0x4e60);
+                return cr::resolve(m, self, x(0), x(1), x(2), top);
+            }
             // the course's render data (`Course_LoadRenderData` 0x25edf0, its 0x400 bytes of names on the stack) and
             // what it calls: the patch cache (`CollCache_Init` 0x251ef8), the specular textures' shapes
             // (`Shape_FindByName` 0x2c2528), the sky's layers (`Sky_InitLayers` 0x1859c0), the UV scrollers

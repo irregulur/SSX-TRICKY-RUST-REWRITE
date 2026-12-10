@@ -1362,6 +1362,50 @@ material, is equivalent because nothing in the block can change it). The resolve
   arrays with counts 0 to 3 and elements on two tables with adjusts 0, 0x10, −8); 19 of 19 mutants (two of them, wrong strides in the free, loop for ever and were
   killed by a time limit).
 
+## The world's resolve on the game's memory (row E1k2g2d; `game/src/course_resolve.rs`, `tests/course_resolve_game.rs`, proven)
+
+The whole resolve `Course_LoadRenderData` 0x25edf0 runs through the world's virtual +0x28, ported on `Mem` (before,
+only `tricky_data::ltg` / `pbd` read the files into Rust structs):
+
+- `cCourseResolve_Common::Resolve` 0x252350(r, ltg, pbd), frame 0x4e60 bytes: 3 without the grid, 4 without the
+  data, 6 with more than 4000 particle instances (`pbd`+0x2c); else r+0 the grid, r+4 the data, r+8 the frame's
+  bottom (the instances' index table), r+0xc 0x3e80 above it (the particle instances'; with more than 1000 of
+  them it runs over the saved registers at the frame's top, as in the game); then the data header (virtual +0x58)
+  and the grid's (+0x38 with both files): 0 when both answer, else 1. The tables are dead once it returns (r+8 /
+  +0xc keep pointing at the stack).
+- `cCourseResolve_PS2::ResolveDataHeader` 0x255630: the common pass (above) with its own texts; it prints 30
+  words (not +0x30 nor +0x4c), makes +0x84 a pointer with the models' pair (+0x68/+0x6c), and makes +0x64 a pointer
+  a second time after the +0x5c pair: a course with +0x64 set gets its header's address added twice (a bug, kept).
+- `ResolveTGroupHeader` 0x252470(r, ltg, pbd): prints the version bytes and the byte order ("Little" 0x3a6590 /
+  "Big" 0x3a6598) **from `pbd`**, the rest from `ltg`; +0x4c (the TGroups' offsets) and +0x50 made pointers,
+  untested; the TGroups (+0x40): its answer. `ResolveTGroups` 0x252748: each set offset of the +0x34 made a
+  pointer and resolved (+0x48), the count read again after each. `ResolveTGroup` 0x2527e0(t): +0x38 made a
+  pointer untested, then +0x3c, +0x40, +0x50, +0x44, +0x48, +0x4c when set; its 16 INodes (0x4c bytes from +0x54,
+  +0x50 with the TGroup); then numbers made records through the course's getters: patches (count short +0x24,
+  table +0x3c), instances (+0x26, +0x40), particle instances (+0x2e, +0x50), splines (+0x28, +0x44), lights (+0x2a,
+  +0x48 and +0x2c, +0x4c). `ResolveINode` 0x252b88(t, n): six offsets +0x34..+0x48 made pointers **from the
+  TGroup** when set.
+- The models: `ResolveModel` 0x253630 (+8 made a pointer, +0xc the instances' index table's word of its number,
+  then the hierarchy +0x80 with the count +4), `ResolveModelHierarchies` 0x2537d8 (6 words each: three meshes +4,
+  +8, +0xc resolved through +0x88 unless the same as one before, +0x14 the hierarchy or 0x346440 for -1, +0x10
+  the animation +0xa0), `ResolveMesh` 0x2539b0 (+0x28 made a pointer, each of +0x20 contexts made one from its own
+  slot and resolved +0x90), `cCourseResolve_PS2::ResolveMeshContext` 0x255c20 (+0xc plus the course's +0x84),
+  `ResolveAnimation` 0x254078 (+0x20 made a pointer, each of +0x1c channels made one from the animation, +0xa8),
+  `ResolveChannel` 0x254120 (+4), `ResolveParticleModel` 0x253c50 (+8 made a pointer, then +0xd0 with the count
+  +4), `cCourseResolve_PS2::ResolveParticleMesh` 0x255cc0 (+0x24), `ResolveCamera` 0x254398 (+0x54 the animation,
+  when set), `ResolveHashTable` 0x2546a8 (six tables, a count then an offset each, 8-byte entries whose +4 number
+  becomes a patch, instance, instance by id 0x2522e0, light, spline segment, camera 0x254b78).
+- The getters on `Mem` (`course_lookup.rs`): `Course_GetPatch` 0x2549f8 (0x1c0 bytes, count +8, table +0x44),
+  `_GetInstance` 0x254a28 (0x100, +0xc, +0x48), `_GetMaterial` 0x254af0 (0x48, +0x14, +0x50), `_GetSpline` 0x254b50
+  (0x80, +0x24, +0x60), `Course_LookupInstanceById` 0x2522e0 (word n of +0x68, 0 from 4000, without a course or
+  table).
+- `course_resolve::answer` answers every step and getter by address for a host (the start host's
+  `Env::dispatch`); the start host gives `Resolve` its frame on its stack. The debug print's doubles
+  (`__extendsfdf2` 0x2f7aa8) are the float made double, low half; the print is a no-op.
+- Checked in the runner: all 12 courses' `.ltg` and `.pbd` from the disc (`gari` ... `alaska`, `ssxfe`) resolved
+  by the game and by the port on a copy of the same memory: the answer (0) and every byte of both files, the world
+  and the frame below the saved registers match.
+
 ## The async BIG file class (row E2d; `game/src/asyncbig.rs`, `tests/asyncbig.rs`, proven)
 
 - `cAsyncBigFile` (table 0x3a41a8; files at `cGame`+0xfc / +0x110, `AnimData`+0x710, and the base of

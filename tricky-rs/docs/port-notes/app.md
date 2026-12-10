@@ -468,7 +468,9 @@ header's vectors, a colour record (-1, 1, 1, 0, 0, 1, 1), the path headers' axes
 construct objects through ports on other hosts: `StaticInit_CheatCodes` 0x26d260 (`FE3DPlayer_ClearPick` 0x265bb8),
 `StaticInit_Camera2` 0x178e40 / `StaticInit_Cam` 0x177c60 (`BxCamera_Init` 0x173820), `StaticInit_RaceScene` 0x169d58
 (0x168360, 0x169640), `StaticInit_Career` 0x167180 (`Career_Construct` 0x161730 on 0x32b390), `StaticInit_AnimLayer`
-0x15a990 (`AnimData_Construct` 0x158c38 on 0x3211a8, which needs the archive object's constructor 0x23bd10). Not hosted yet (the first calls left unanswered): `Resolve` 0x252350 (row E1k2g2d), the sphere trees
+0x15a990 (`AnimData_Construct` 0x158c38 on 0x3211a8, which needs the archive object's constructor 0x23bd10). Row E1k2g2d hosts the world's resolve (`Resolve` 0x252350 and every step it
+reaches, `course_resolve::answer`; see files.md): the front end's grid and data are resolved in place. Not hosted
+yet (the first calls left unanswered): the sphere trees
 0x25f598 (E1k2g2e), the models' DMA 0x255df0 and the remaps 0x2606f8 / 0x260898 (E1k2g2f), the start script 0x13bad8
 (E1k2g2g).
 
