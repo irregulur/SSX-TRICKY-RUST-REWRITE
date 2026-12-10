@@ -459,8 +459,16 @@ are made by their static constructors; the light manager by `PS2LightMan_Create`
 runs for the front end: `specmap.ssh`, `|data/models/ssxfe.ltg` and `.pbd` loaded, the specular textures set, the
 patch cache's one record. Row E1k2g2c answers the static constructors that have ports: the 40 header-vector and 4
 wide ones (`statics.rs`), 16 colour and table set-ups, `StaticInit_VideoPlayer` 0x2bac00 (its frame table's
-registration `__register_frame_info_table` 0x2f86d8 is nothing to the host). STANDIN: the other 74 are skipped
-(`Env::skipped_ctors`, `tests/fe_start.rs` lists them). Not hosted yet (the first calls left unanswered): `Resolve` 0x252350 (row E1k2g2d), the sphere trees
+registration `__register_frame_info_table` 0x2f86d8 is nothing to the host). Proven from the disassembly and checked
+byte for byte in the runner (`tests/statics.rs`): 66 more only store constants (`statics::BLOCK_INITS`), built of the
+header's vectors, a colour record (-1, 1, 1, 0, 0, 1, 1), the path headers' axes ((0, 0, 0.5) (0, 0, 1) (0.5, 0, 0.5)
+(1, 0, 1)), the sphere trees' cube corners (0x3439d0) and single words (the lists' and pools' constructors 0x17d2e0,
+0x19b0d0, 0x23d148 are only stores); `StaticInit_GroundMotion` 0x10af18 also divides 0x31d304 by 30 into 0x31d308;
+`StaticInit_PS2FogVolume` 0x1cad38 stores nothing. STANDIN: 6 are skipped (`Env::skipped_ctors`, row E1k2g2c2): they
+construct objects through ports on other hosts: `StaticInit_CheatCodes` 0x26d260 (`FE3DPlayer_ClearPick` 0x265bb8),
+`StaticInit_Camera2` 0x178e40 / `StaticInit_Cam` 0x177c60 (`BxCamera_Init` 0x173820), `StaticInit_RaceScene` 0x169d58
+(0x168360, 0x169640), `StaticInit_Career` 0x167180 (`Career_Construct` 0x161730 on 0x32b390), `StaticInit_AnimLayer`
+0x15a990 (`AnimData_Construct` 0x158c38 on 0x3211a8, which needs the archive object's constructor 0x23bd10). Not hosted yet (the first calls left unanswered): `Resolve` 0x252350 (row E1k2g2d), the sphere trees
 0x25f598 (E1k2g2e), the models' DMA 0x255df0 and the remaps 0x2606f8 / 0x260898 (E1k2g2f), the start script 0x13bad8
 (E1k2g2g).
 

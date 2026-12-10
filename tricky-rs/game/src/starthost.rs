@@ -706,6 +706,13 @@ impl Env {
                 let (_, base, layout) = *crate::statics::WIDE_INITS.iter().find(|h| h.0 == f).unwrap();
                 crate::statics::init_wide(m, base, layout);
             }
+            f if crate::statics::BLOCK_INITS.iter().any(|h| h.0 == f) => {
+                let (_, base, parts) = *crate::statics::BLOCK_INITS.iter().find(|h| h.0 == f).unwrap();
+                crate::statics::init_blocks(m, base, parts);
+            }
+            0x10af18 => crate::statics::static_init_ground_motion(m),
+            // `StaticInit_PS2FogVolume` 0x1cad38: a hundred empty constructions, a loop that stores nothing
+            0x1cad38 => {}
             0x2b64b8 => crate::fe_wlist::static_init(m),
             0x268c38 => crate::fe_scene::scene_colours_init(m),
             0x265b10 => crate::fe_manager::set_lights(m),

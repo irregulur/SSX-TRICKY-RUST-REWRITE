@@ -129,3 +129,161 @@ pub fn init_wide(m: &mut Mem, base: u32, layout: &[(u32, u32)]) {
     }
     init_header_vectors(m, base + 0x60);
 }
+
+/// The other constant blocks the static initializers write (row E1k2g2c), as the game's bits
+pub enum Part {
+    /// the header's three vectors ([`HEADER_VECTORS`]) at the offset
+    Header(u32),
+    /// a colour record: -1, then (1, 1, 0, 0, 1, 1), 7 words
+    Record(u32),
+    /// the axes block of the path headers: (0, 0, 0.5) (0, 0, 1) (0.5, 0, 0.5) (1, 0, 1), x y z 0x10 apart
+    Axes(u32),
+    /// one word
+    Word(u32, u32),
+    /// the eight corners of the unit cube, (±1, ±1, ±1, 0) with x slowest, 0x10 apart
+    Corners(u32),
+}
+
+const ONE: u32 = 0x3f80_0000;
+const HALF: u32 = 0x3f00_0000;
+pub const RECORD: [u32; 7] = [0xffff_ffff, ONE, ONE, 0, 0, ONE, ONE];
+pub const AXES: [[u32; 3]; 4] = [[0, 0, HALF], [0, 0, ONE], [HALF, 0, HALF], [ONE, 0, ONE]];
+
+use Part::{Axes as A, Corners as C, Header as H, Record as R, Word as W};
+const HR: &[Part] = &[H(0), R(0x30)];
+const RH: &[Part] = &[R(0), H(0x20)];
+const AH: &[Part] = &[A(0), H(0x40)];
+const HA: &[Part] = &[H(0), A(0x30)];
+
+/// The static initializers that only store constants (read from their disassembly, checked in `tests/statics.rs`):
+/// (function, base, what it writes from the base)
+pub const BLOCK_INITS: [(u32, u32, &[Part]); 66] = [
+    (0x102e00, 0x3bbd00, &[H(0)]), // `StaticInit_SpinControl`
+    (0x106d18, 0x3bbdc0, RH),      // `StaticInit_ResetWaitControl`
+    (0x108090, 0x3bbe10, &[H(0)]), // `StaticInit_RailSlideControl`
+    (0x108290, 0x3bbe40, &[H(0)]), // `StaticInit_WipeOutRecoverControl`
+    (0x1096a8, 0x3bbe70, &[H(0)]), // `StaticInit_AirMotion`
+    (0x10c0a0, 0x3bbf10, &[H(0)]), // `StaticInit_RailSlideMotion`
+    (0x1107b0, 0x3bbf40, &[H(0)]), // `StaticInit_WipeOutRecoverMotion`
+    (0x115ce8, 0x3bc000, AH),      // `StaticInit_Race`
+    (0x123f48, 0x3bc160, &[H(0)]), // `StaticInit_AirPredict`
+    // `StaticInit_BoarderRender`: (0.8, 0.8, 0.9) then the header's vectors
+    (0x136ee0, 0x3bc220, &[W(0, 0x3f4c_cccd), W(4, 0x3f4c_cccd), W(8, 0x3f66_6666), H(0x10)]),
+    (0x13b578, 0x3bc2c0, &[H(0)]), // `StaticInit_CounterNode`
+    (0x149198, 0x3bc320, &[H(0)]), // `StaticInit_RailManNode`
+    (0x153490, 0x3bc3e0, RH),      // `StaticInit_Player`
+    (0x1544c0, 0x3bc430, &[H(0)]), // `StaticInit_RigidBody`
+    (0x154f98, 0x3bc460, RH),      // `StaticInit_GameTrickInfo`
+    (0x157cb0, 0x3bc4b0, RH),      // `StaticInit_Score`
+    (0x16e870, 0x3cd950, &[H(0)]), // `StaticInit_OfflineObject`
+    (0x171ee0, 0x3cd9e8, &[H(0)]), // `StaticInit_CamRegion`
+    (0x17c1d8, 0x3cdc78, HR),      // `StaticInit_Loc`
+    // `StaticInit_BxList`: the list at 0x337c60 constructed (0x17d2e0: two words 0)
+    (0x17dc08, 0x337c60, &[W(0, 0), W(4, 0)]),
+    (0x181908, 0x3cdcc8, RH), // `StaticInit_Game`
+    (0x1955e8, 0x3cde98, RH),      // `StaticInit_ReplayPlaylist`
+    (0x1965e8, 0x3cdee8, RH),      // `StaticInit_TextBox`
+    (0x1968c8, 0x3cdf38, &[A(0)]), // `StaticInit_AIP`
+    (0x196a58, 0x3cdf78, &[A(0)]), // `StaticInit_EventPath`
+    (0x196b18, 0x3cdfb8, HA),      // `StaticInit_EventPath2`
+    (0x196be8, 0x3ce028, &[A(0)]), // `StaticInit_EventPath3`
+    (0x196c50, 0x3ce068, &[A(0)]), // `StaticInit_EventPath4`
+    (0x196cb8, 0x3ce0a8, AH),      // `StaticInit_EventPath5`
+    (0x196d88, 0x3ce118, HA),      // `StaticInit_EventPath6`
+    (0x196e58, 0x3ce188, HA),      // `StaticInit_EventPath7`
+    (0x197c78, 0x3ce1f8, &[A(0)]), // `StaticInit_Path`
+    (0x198768, 0x3ce238, &[A(0)]), // `StaticInit_AnimObjectNode`
+    (0x19a998, 0x3ce278, &[H(0)]), // `StaticInit_AnimTexFlipNode`
+    // `StaticInit_Font2`: the record at 0x337fe8 constructed (0x19b0d0: 1, 1, 1, 1, 0.01)
+    (0x19c778, 0x337fe8, &[W(0, ONE), W(4, ONE), W(8, ONE), W(0xc, ONE), W(0x10, 0x3c23_d70a)]),
+    (0x1cafd0, 0x3d0dd0, HR),      // `StaticInit_EffectsLoader`
+    (0x1d39a0, 0x3d0e20, RH),      // `StaticInit_MemCardUI`
+    (0x1d4f80, 0x3d0e70, RH),      // `StaticInit_MockupEditor`
+    (0x1d9ba8, 0x3d0ef0, &[R(0)]), // `StaticInit_ParticleMan2`
+    (0x1f04b8, 0x3d2010, RH),      // `StaticInit_ReplayOverlay`
+    (0x1fa090, 0x3d2060, &[R(0)]), // `StaticInit_SplineModelNode`
+    (0x1fb230, 0x3d2080, AH),      // `StaticInit_SplinePathNode`
+    (0x1fec90, 0x3d20f0, &[R(0)]), // `StaticInit_HUD3`
+    (0x21e598, 0x3d29b8, RH),      // `StaticInit_Audio`
+    (0x21ebd8, 0x3d2a08, &[H(0)]), // `StaticInit_Controller`
+    (0x22a3c8, 0x3d2af8, HR),      // `StaticInit_StreamSys`
+    (0x235dc8, 0x3d2c08, RH),      // `StaticInit_Speech`
+    (0x235f48, 0x3d2c58, &[H(0)]), // `StaticInit_Speech2`
+    (0x23bab0, 0x3439d0, &[C(0)]), // `StaticInit_SphereTreeBufCache`: the sphere trees' corner table
+    // `StaticInit_MemPool`: the pool at 0x345e48 constructed (0x23d148: four words 0)
+    (0x23d448, 0x345e48, &[W(0, 0), W(4, 0), W(8, 0), W(0xc, 0)]),
+    // `StaticInit_Spline2`: a 3x3 identity (rows 0x10 apart) and a 4x4 one at +0x30 (`animpose::MATRIX` 0x346440)
+    (
+        0x251238,
+        0x346410,
+        &[
+            W(0, ONE), W(4, 0), W(8, 0), W(0xc, 0), W(0x10, ONE), W(0x14, 0), W(0x18, 0), W(0x1c, 0), W(0x20, ONE),
+            W(0x30, ONE), W(0x34, 0), W(0x38, 0), W(0x3c, 0), W(0x40, 0), W(0x44, ONE), W(0x48, 0), W(0x4c, 0),
+            W(0x50, 0), W(0x54, 0), W(0x58, ONE), W(0x5c, 0), W(0x60, 0), W(0x64, 0), W(0x68, 0), W(0x6c, ONE),
+        ],
+    ),
+    (0x2577a0, 0x346480, &[W(0, 0)]), // `StaticInit_SurfaceTable`
+    (0x267d88, 0x3d2e48, RH),         // `StaticInit_FE3DCharacter`
+    (0x26c380, 0x3d2ee8, HR),         // `StaticInit_FE3DCamera`
+    (0x26f1f8, 0x3d2f88, HR),         // `StaticInit_FE3DMenu`
+    (0x26ffd0, 0x3d2fd8, &[R(0)]),    // `StaticInit_FE3DWorld`
+    (0x271140, 0x3d2ff8, RH),         // `StaticInit_FE3DSound`
+    (0x275c88, 0x3d3048, HR),         // `StaticInit_FE3DTextIcon`
+    (0x28df58, 0x3d34b8, HR),         // `StaticInit_FECustomBody`
+    (0x293168, 0x3d3508, RH),         // `StaticInit_FEStateMCOverlay`
+    (0x29d688, 0x3d3558, HR),         // `StaticInit_FE3DStateUserName`
+    (0x2aaab0, 0x3d35b0, RH),         // `StaticInit_FE3DStateOptions`
+    (0x2aba78, 0x3d3600, HR),         // `StaticInit_FE3DStateVideo`
+    (0x2ac4d8, 0x3d3650, HR),         // `StaticInit_FE3DGroup`
+    (0x2ad728, 0x3d36a0, HR),         // `StaticInit_FE3DWidget`
+    // `StaticInit_FE3DScrollingText`: (1, 1, 1, 1), (1, 0.8, 0.1, 0.1), then the header's vectors and a record
+    (
+        0x2b25c0,
+        0x3d36f0,
+        &[
+            W(0, ONE), W(4, ONE), W(8, ONE), W(0xc, ONE), W(0x10, ONE), W(0x14, 0x3f4c_cccd), W(0x18, 0x3dcc_cccd),
+            W(0x1c, 0x3dcc_cccd), H(0x20), R(0x50),
+        ],
+    ),
+];
+
+/// One of [`BLOCK_INITS`]: its parts written from `base`
+pub fn init_blocks(m: &mut Mem, base: u32, parts: &[Part]) {
+    for p in parts {
+        match *p {
+            Part::Header(o) => init_header_vectors(m, base + o),
+            Part::Record(o) => {
+                for (k, &w) in RECORD.iter().enumerate() {
+                    m.w32(base + o + 4 * k as u32, w);
+                }
+            }
+            Part::Axes(o) => {
+                for (k, v) in AXES.iter().enumerate() {
+                    for (j, &w) in v.iter().enumerate() {
+                        m.w32(base + o + 0x10 * k as u32 + 4 * j as u32, w);
+                    }
+                }
+            }
+            Part::Word(o, w) => m.w32(base + o, w),
+            Part::Corners(o) => {
+                const M1: u32 = 0xbf80_0000;
+                for k in 0..8u32 {
+                    let c = |bit: u32| if k & bit != 0 { ONE } else { M1 };
+                    let at = base + o + 0x10 * k;
+                    m.w32(at, c(4));
+                    m.w32(at + 4, c(2));
+                    m.w32(at + 8, c(1));
+                    m.w32(at + 0xc, 0);
+                }
+            }
+        }
+    }
+}
+
+/// `StaticInit_GroundMotion` 0x10af18: the header's vectors at 0x3bbea0, and the surface table's load factor
+/// 0x31d308 = 0x31d304 / 30 (`ground_motion`'s `LOAD_SCALE`)
+pub fn static_init_ground_motion(m: &mut Mem) {
+    let q = crate::ps2f::F(f32::from_bits(m.r32(0x31d304))) / crate::ps2f::F(30.0);
+    init_header_vectors(m, 0x3bbea0);
+    m.w32(0x31d308, q.0.to_bits());
+}
