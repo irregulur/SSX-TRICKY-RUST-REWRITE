@@ -457,8 +457,10 @@ Proven (disassembly of `SLUS_203.26`):
 In the start host (`tests/fe_start.rs`, on the game's bytes and the disc): the world (+0x10 0x388350) and the sky
 are made by their static constructors; the light manager by `PS2LightMan_Create` 0x1db9f0; `Course_LoadRenderData`
 runs for the front end: `specmap.ssh`, `|data/models/ssxfe.ltg` and `.pbd` loaded, the specular textures set, the
-patch cache's one record. STANDIN: the other 135 static constructors are skipped (`Env::skipped_ctors`, row
-E1k2g2c). Not hosted yet (the first calls left unanswered): `Resolve` 0x252350 (row E1k2g2d), the sphere trees
+patch cache's one record. Row E1k2g2c answers the static constructors that have ports: the 40 header-vector and 4
+wide ones (`statics.rs`), 16 colour and table set-ups, `StaticInit_VideoPlayer` 0x2bac00 (its frame table's
+registration `__register_frame_info_table` 0x2f86d8 is nothing to the host). STANDIN: the other 74 are skipped
+(`Env::skipped_ctors`, `tests/fe_start.rs` lists them). Not hosted yet (the first calls left unanswered): `Resolve` 0x252350 (row E1k2g2d), the sphere trees
 0x25f598 (E1k2g2e), the models' DMA 0x255df0 and the remaps 0x2606f8 / 0x260898 (E1k2g2f), the start script 0x13bad8
 (E1k2g2g).
 

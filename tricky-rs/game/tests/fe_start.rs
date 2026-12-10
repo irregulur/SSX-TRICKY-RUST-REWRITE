@@ -47,10 +47,11 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     assert_eq!(m.r32(fe + 0x1c), 0, "the front end's archive deleted");
     let unknown = &h.env.unknown;
     eprintln!("unanswered: {unknown:x?}");
+    eprintln!("skipped: {:x?}", h.env.skipped_ctors);
     // step 5 (row E1k2g2): the static constructors `__main` runs (the world's and the sky's hosted, the rest skipped),
     // then the front end's course (`Course_LoadRenderData` 0x25edf0 on `gWorld`): the specular textures from
     // `specmap.ssh`, the patch cache with one record, the grid and the course's data loaded
-    assert_eq!(h.env.skipped_ctors.len(), 135, "the static constructors not hosted");
+    assert_eq!(h.env.skipped_ctors.len(), 74, "the static constructors not hosted");
     assert_eq!(m.r32(0x346488 + 0x10), 0x388350, "the world made (`cCourseResolve`)");
     assert_ne!(m.r32(0x33efb8), 0, "the light manager");
     let r = m.r32(APP + 0x724);

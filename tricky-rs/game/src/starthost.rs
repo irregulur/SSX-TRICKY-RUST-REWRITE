@@ -697,6 +697,34 @@ impl Env {
             // its vf1 / vf3 and `Reset`)
             0x260ea8 => crate::courseload::static_init_world(m, self),
             0x185f90 => crate::sky::static_construct(m, self),
+            // and the ones that only set constants: the header's vectors (`statics`), the colour records and tables
+            f if crate::statics::HEADER_INITS.iter().any(|h| h.0 == f) => {
+                let base = crate::statics::HEADER_INITS.iter().find(|h| h.0 == f).unwrap().1;
+                crate::statics::init_header_vectors(m, base);
+            }
+            f if crate::statics::WIDE_INITS.iter().any(|h| h.0 == f) => {
+                let (_, base, layout) = *crate::statics::WIDE_INITS.iter().find(|h| h.0 == f).unwrap();
+                crate::statics::init_wide(m, base, layout);
+            }
+            0x2b64b8 => crate::fe_wlist::static_init(m),
+            0x268c38 => crate::fe_scene::scene_colours_init(m),
+            0x265b10 => crate::fe_manager::set_lights(m),
+            0x24ff58 => crate::loadscreen::static_init(m),
+            0x23d5f8 => crate::memcard::static_init_memcard(m),
+            0x20cdb0 => crate::banksys::static_init(m),
+            0x208540 => crate::bdrload::static_init_bdr_load(m),
+            0x1db640 => crate::bezier::static_init(m),
+            0x1c9a18 => crate::snowfall::static_init(m),
+            0x1c7c58 => crate::sky::node_static_init(m),
+            0x1bd898 => crate::nextevent::help_static_init(m),
+            0x18de60 => crate::dmdraw::static_init(m),
+            0x188310 => crate::dmmenus::static_init(m),
+            0x186a00 => crate::boot::video_static_init(m),
+            0x1858c0 => crate::start_screen::static_init(m),
+            0x1843a8 => crate::start_screen::reset_record(m),
+            0x2bac00 => crate::videoman::static_init_video_player(m, self),
+            // gcc's `__register_frame_info_table` 0x2f86d8: the host unwinds nothing (no C++ exceptions are thrown)
+            crate::videoman::REGISTER_FRAME_INFO_TABLE => {}
             crate::courseload::COURSE_RESOLVE_CTOR => return crate::course_dma::construct(m, self, x(0)),
             crate::course_dma::RESOLVE_PS2_CONSTRUCT => return crate::course_resolve::construct_ps2(m, self, x(0)),
             0x2521e8 => return crate::course_resolve::construct(m, self, x(0)),
