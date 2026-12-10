@@ -42,6 +42,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | E1k2h | Split of E1k2f: the front end's start (`cFE3D` vf4 0x2637a0) and frame (vf5 0x265398) run in the host after vf1, so the boot films (eabig then ssxintro) and the title come from it and the app's own queue (`src/bootfilms.rs`) goes | any | E1k2g4 | | |
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad`, `tricky_game::loadscreen`, G9w1) shown while the app's front end loads, in the game's order (after the start screen, before the boot films) | any | E1k1, G9w1 | | Gap of E1k |
 | E1k4 | Split of E1k: the front end's music under a video screen: what `cPS2VideoPlayer` 0x2ba560.. and `cVideoStreamMan` 0x1ffd80 do to the menu song while a film plays (the app holds the song back, `STANDIN` in `src/pathmusic.rs`) | any | E1k1 | | Gap of E1k1 |
+| E1b2g8 | The particle sprites from the player's disc: `data/textures/particle.ssh` (0x391860) read with `tricky_data::ssh` and its 38 shapes found by the names at 0x33edf0 (`EffectsLoader_LoadTextures` 0x1caef8, `Shape_FindByName` 0x2c2528), as the GS draws them (texels modulated by the vertex colour), for the level emitters (`src/particles.rs`), the board effects (`src/spray.rs`) and the snowfall (`src/snow.rs`), replacing our tools' PNG export (`STANDIN`, the run log's `particle sprites: 0 of 38`) | any | E1b2g6 | irregulur/lynx (2026-12-10) | |
 | E3 | Level files read by our code, as the game reads them, replacing the SSX-Library JSON project folder (`level.rs`) | unowned | E2b | | [repo] level-editing.md. Split before claiming: |
 | E6 | Loading and memory: what the game loads when (load screens, course switch), only as far as it changes behaviour | unowned | E1 | | [est] |
 | E7 | World: terrain tessellation as the game does it, world cells (`World_CellActivate_RunPersistant` 0x25fed0), instance queries `World_QueryInstances` 0x25b878, ray casts `World_RayCast` 0x25aff8 / `World_RayCastInstance` 0x25bf48 | unowned | E3a | | [repo] Split: E7a, E7b, E7c. `collide.rs` (triangle grid of the drawn mesh) is a stand-in for these |
@@ -2407,3 +2408,5 @@ matches the original.
 - 2026-12-09 irregulur/lynx: E1k2g2c done (131 of 137 static constructors); the 6 that build objects split into E1k2g2c2.
 - 2026-12-10 irregulur/lynx: claimed E1k2g2d.
 - 2026-12-10 irregulur/lynx: E1k2g2d done (the world's resolve hosted on the game's memory).
+
+- 2026-12-10 irregulur/lynx: added and claimed E1b2g8 (the particle sprites from the disc).
