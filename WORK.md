@@ -33,7 +33,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
 | E1k2e | Gap of E1k2d: the card save's questions (the slot, overwrite, the end) shown to the player with the front end's card screen (`cFEStateMCOverlay` table 0x3b1398, G9y4) instead of answered yes by `CardSave::run_confirmed` (STANDIN), and the save run over frames, not in one call | any | E1k2d | | Gap of E1k2d |
-| E1k2f | Gap of E1k2c: the front end made at stage 1 run in the host (`cFE3D` vf4 0x2637a0 start, vf5 0x265398 frame) so the boot films and the title come from it, not from the app's own queue (`src/bootfilms.rs`); and the start screen destroyed before it (`App_MainLoop` 0x17c6e8's destroy) | any | E1k2c | | Gap of E1k2c |
+| E1k2f | Gap of E1k2c: the front end made at stage 1 run in the host (`cFE3D` vf4 0x2637a0 start, vf5 0x265398 frame) so the boot films and the title come from it, not from the app's own queue (`src/bootfilms.rs`); and the start screen destroyed before it (`App_MainLoop` 0x17c6e8's destroy) | any | irregulur/lynx (2026-12-09) | | Gap of E1k2c |
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad`, `tricky_game::loadscreen`, G9w1) shown while the app's front end loads, in the game's order (after the start screen, before the boot films) | any | E1k1, G9w1 | | Gap of E1k |
 | E1k4 | Split of E1k: the front end's music under a video screen: what `cPS2VideoPlayer` 0x2ba560.. and `cVideoStreamMan` 0x1ffd80 do to the menu song while a film plays (the app holds the song back, `STANDIN` in `src/pathmusic.rs`) | any | E1k1 | | Gap of E1k1 |
 | E3 | Level files read by our code, as the game reads them, replacing the SSX-Library JSON project folder (`level.rs`) | unowned | E2b | | [repo] level-editing.md. Split before claiming: |
@@ -2387,3 +2387,4 @@ matches the original.
 - 2026-12-08 irregulur/lynx: E1k2d done (0fbed020), gap E1k2e added.
 - 2026-12-08 irregulur/lynx: claimed E1k2c.
 - 2026-12-08 irregulur/lynx: E1k2c done (a1369b6a), gap E1k2f added.
+- 2026-12-09 irregulur/lynx: claimed E1k2f.
