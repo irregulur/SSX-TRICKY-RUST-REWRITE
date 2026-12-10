@@ -123,6 +123,8 @@ pub struct Env {
     mounted: HashMap<u32, String>,
     /// the functions called that the host does not answer (each once)
     pub unknown: Vec<u32>,
+    /// STANDIN: the static constructors `__main` runs that the host does not answer yet (row E1k2g2c), skipped
+    pub skipped_ctors: Vec<u32>,
     /// the memory card manager run by [`crate::cardsave`] (`cMCOverlayManager`, its owner the front end's
     /// `cFEStateMCOverlay`), the buttons it is handed (its bits: 0x800 accept, 0x20 back, 0x20001 up, 0x40002 down)
     /// and its message for its state
@@ -247,6 +249,23 @@ fn int_args(f: u32) -> Option<usize> {
     })
 }
 
+/// What `Game_Main` 0x1820b0 does first: the C library's start-up (`__main` 0x2f44c0), the static constructors.
+/// The ones the host does not answer yet are noted in `skipped_ctors` instead of `unknown`
+fn run_main(m: &mut Mem, e: &mut Env) {
+    let before = e.unknown.len();
+    crate::crt::main(m, e);
+    let ctors = crate::crt::ctors(m);
+    let mut k = before;
+    while k < e.unknown.len() {
+        if ctors.contains(&e.unknown[k]) {
+            let f = e.unknown.remove(k);
+            e.skipped_ctors.push(f);
+        } else {
+            k += 1;
+        }
+    }
+}
+
 /// `App_Run` 0x17c570 up to its loop, as `main` hands it the app: `cApplication`'s constructor 0x17b748 (its two
 /// fonts at +0x5c, +0x60), +4, +0xc and +0x20 cleared, the execution manager's +0x10, the app's start (vf1 0x17ba50:
 /// the renderer, the fades at +0x72c, the lights' manager, the 200 sprite records at +0x728, the strings for region
@@ -273,6 +292,7 @@ impl StartHost {
     pub fn new(elf: &[u8], loc: Option<tricky_data::loc::LocFile>, files: Files, card: impl Into<std::path::PathBuf>) -> Self {
         let mut m = boot(elf);
         let mut env = Env::new(loc, files, card);
+        run_main(&mut m, &mut env);
         let screen = run_app(&mut m, &mut env);
         env.vcall(&mut m, screen, 0x10);
         env.vcall(&mut m, screen, 0x28);
@@ -377,6 +397,7 @@ impl Env {
             mounts: 0,
             mounted: HashMap::new(),
             unknown: Vec::new(),
+            skipped_ctors: Vec::new(),
             loaded: Vec::new(),
             manager: 0,
             pad: 0,
@@ -666,11 +687,36 @@ impl Env {
             crate::app::WORLD_NEW | crate::app::WORLD_INIT | crate::app::VSYNC_WAIT | crate::app::PRINT => {}
             // a lock (`Mutex_Init` 0x2cea98): the host runs one thread
             crate::strm::MUTEX_INIT => {}
-            // STANDIN: not hosted yet: the lights' manager (`PS2LightMan_Create` 0x1db9f0), the career's new game
-            // (`Career_InitNewGame` 0x1617a0), the audio system (`Audio_CreateSystem` 0x20da50; the host's sound
-            // object stands for it), the triggers' manager (`WorldTriggerMgr_Create` 0x22be18) and the profile's
-            // sound settings (0x161928, 0x161a98)
-            crate::app::LIGHTS_NEW => {}
+            // the lights' manager (`PS2LightMan_Create` 0x1db9f0, `cLightMan::cLightMan` 0x1ce0f0); its virtuals
+            // vf1..vf9 (0x1ea200..0x1ea238) do nothing (vf1 answers 0)
+            crate::app::LIGHTS_NEW => return crate::render_x3m_check::ps2_light_man_create(&mut Snd(m), self),
+            0x1ce0f0 => return crate::lights::light_man_construct(m, x(0)),
+            0x1ea200 | 0x1ea208 | 0x1ea210 | 0x1ea218 | 0x1ea220 | 0x1ea228 | 0x1ea230 | 0x1ea238 => {}
+            // the static constructors hosted: the world's (0x260ea8) and the sky's (0x185f90); the world and its
+            // resolver (`cCourseResolve` 0x25ece8, `cCourseResolve_PS2` 0x2555a8, `cCourseResolve_Common` 0x2521e8,
+            // its vf1 / vf3 and `Reset`)
+            0x260ea8 => crate::courseload::static_init_world(m, self),
+            0x185f90 => crate::sky::static_construct(m, self),
+            crate::courseload::COURSE_RESOLVE_CTOR => return crate::course_dma::construct(m, self, x(0)),
+            crate::course_dma::RESOLVE_PS2_CONSTRUCT => return crate::course_resolve::construct_ps2(m, self, x(0)),
+            0x2521e8 => return crate::course_resolve::construct(m, self, x(0)),
+            0x252278 | 0x2522b8 => crate::course_resolve::vf1(m, self, x(0)),
+            0x2522a0 => crate::course_resolve::reset(m, x(0)),
+            // the course's render data (`Course_LoadRenderData` 0x25edf0, its 0x400 bytes of names on the stack) and
+            // what it calls: the patch cache (`CollCache_Init` 0x251ef8), the specular textures' shapes
+            // (`Shape_FindByName` 0x2c2528), the sky's layers (`Sky_InitLayers` 0x1859c0), the UV scrollers
+            // (`UVScroll_ClearRegistry` 0x149a88)
+            crate::fe_manager::init::COURSE_LOAD => {
+                let buf = self.stack(0x400);
+                crate::courseload::load_render_data(m, self, x(0), x(1), buf);
+            }
+            crate::courseload::COLL_CACHE_INIT => crate::patch_cache::init_coll(m, self, x(0), x(1)),
+            crate::courseload::SHAPE_FIND => return crate::shapelib::find_by_name(m, x(0), x(1)),
+            crate::courseload::SKY_INIT_LAYERS => crate::sky::init_layers(m, self, x(0)),
+            crate::courseload::UV_SCROLL_CLEAR => crate::courseload::uv_scroll_clear_registry(m, self),
+            // STANDIN: not hosted yet: the career's new game (`Career_InitNewGame` 0x1617a0), the audio system
+            // (`Audio_CreateSystem` 0x20da50; the host's sound object stands for it), the triggers' manager
+            // (`WorldTriggerMgr_Create` 0x22be18) and the profile's sound settings (0x161928, 0x161a98)
             f if crate::app::CAREER_STARTS.contains(&f) => {}
             crate::app::STRCPY => {
                 let s = ascii(m, x(1));
@@ -685,7 +731,9 @@ impl Env {
             // the sprite sets: the front end's rectangles, then `data/textures/fe_1.ssh` (set 0x2c9) bound
             ss::SPRITES_RESET => crate::hud_eamem_x3t_check::sprite_set_init_front_end_rects(&mut Snd(m), x(0)),
             ss::SPRITES_PICK => crate::spriteload::load(m, self, 0, x(0), x(1), x(2)),
-            crate::spriteload::FILE_LOAD => {
+            // STANDIN: the files read whole from the player's disc by the host, for `File_Load` 0x2c8a70 and
+            // `File_LoadAlloc` 0x2c8018 through the game's file system (`crate::fileload`)
+            crate::spriteload::FILE_LOAD | crate::courseload::FILE_LOAD_ALLOC => {
                 let name = ascii(m, x(0));
                 let b = self.files.load(&name);
                 self.loaded.push(name);
@@ -1087,6 +1135,65 @@ impl crate::strm::StrmEnv for Env {
 
 /// The lens effects' calls. STANDIN: the host's renderer (`RVT`) answers the view, the hiding and the projection
 /// with nothing (no flares are drawn), for the game's renderer's +0xc0, +0xd0, +0x270 and +0x278
+/// The world's and its resolver's calls (`course_dma`, `course_resolve`, `patch_cache`, `sky`): the game's
+impl crate::course_dma::DmaEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+}
+
+impl crate::course_resolve::ResolveEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+    fn call_f(&mut self, m: &mut Mem, f: u32, args: &[u32], f12: f32) -> u32 {
+        self.game(m, f, args, &[F(f12)])
+    }
+}
+
+impl crate::patch_cache::CacheEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+}
+
+impl crate::sky::SkyEnv for Env {
+    fn vcall(&mut self, m: &mut Mem, f: u32, this: u32, args: &[u32]) -> u32 {
+        let mut a = vec![this];
+        a.extend_from_slice(args);
+        self.game(m, f, &a, &[])
+    }
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+    fn call_path(&mut self, m: &mut Mem, f: u32, path: &[u8], args: &[u32]) -> u32 {
+        let p = self.stack(path.len() as u32 + 1);
+        for (k, b) in path.iter().chain([0u8].iter()).enumerate() {
+            m.w8(p + k as u32, *b);
+        }
+        let mut a = vec![p];
+        a.extend_from_slice(args);
+        self.game(m, f, &a, &[])
+    }
+    fn texture_table(&mut self, m: &mut Mem, path: &[u8]) -> (u32, u32) {
+        let word = self.stack(0x10);
+        m.w32(word, 0);
+        let p = self.stack(path.len() as u32 + 1);
+        for (k, b) in path.iter().chain([0u8].iter()).enumerate() {
+            m.w8(p + k as u32, *b);
+        }
+        let r = self.game(m, crate::sky::TEXTURE_TABLE, &[crate::sky::WORLD, p, word], &[]);
+        (r, m.r32(word))
+    }
+    // STANDIN: the start host draws no sky yet (the sky box's draw, row E1k2h)
+    fn lights_build(&mut self, _m: &mut Mem, _ambient: [u32; 4], _lights: [[u32; 4]; 6]) -> Vec<u32> {
+        panic!("start host: the sky box's lights are not hosted")
+    }
+    fn draw_model(&mut self, _m: &mut Mem, _f: u32, _this: u32, _model: u32, _part: u32, _matrix: [u32; 16], _lights: &[u32]) {
+        panic!("start host: the sky box's draw is not hosted")
+    }
+}
+
 impl crate::lensfx::LensEnv for Env {
     fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) {
         self.game(m, f, args, &[]);

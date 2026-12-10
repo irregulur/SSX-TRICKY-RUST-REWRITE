@@ -48,6 +48,18 @@ pub fn construct(m: &mut Mem, e: &mut dyn ResolveEnv, r: u32) -> u32 {
     r
 }
 
+/// `cCourseResolve_PS2`'s table
+pub const PS2_VT: u32 = 0x3a7638;
+
+/// `cCourseResolve_PS2::cCourseResolve_PS2` 0x2555a8(r): the common resolver made (0x2521e8), then its own table and
+/// vf1 again; `r`
+pub fn construct_ps2(m: &mut Mem, e: &mut dyn ResolveEnv, r: u32) -> u32 {
+    construct(m, e, r);
+    m.w32(r + 0x10, PS2_VT);
+    vf1(m, e, r);
+    r
+}
+
 /// `cCourseResolve_Common::~cCourseResolve_Common` 0x252220(r, how): its table, vf3, deleted on bit 0
 pub fn destruct(m: &mut Mem, e: &mut dyn ResolveEnv, r: u32, how: u32) {
     m.w32(r + 0x10, VT);

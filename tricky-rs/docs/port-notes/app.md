@@ -429,6 +429,39 @@ STANDIN: the file system (`FileSys_Exists` 0x2c7e38, `FileSys_MountBig` 0x2c8f50
 through `starthost::HostFiles`, an archive's handle its number in the mount order; the start screen is not destroyed
 before stage 1 (the heap only grows); the front end made here is not run (the app's menus stand for it).
 
+## E1k2g2a/b: the static constructors and the front end's course (`game/src/crt.rs`, `game/src/courseload.rs`, `tests/fe_start.rs`)
+
+Proven (disassembly of `SLUS_203.26`):
+- `Game_Main` 0x1820b0 runs `__main` 0x2f44c0 first: once (flag 0x406b80, set before), `__do_global_ctors`
+  0x2f4410. Its list is at 0x348698: the count first (0x89: 137 constructors; −1 would mean "up to the first 0"),
+  run from the last (`StaticInit_VideoPlayer` 0x2bac00) to the first (`StaticInit_SpinControl` 0x102e00). The
+  start host skipped them all before; it now runs `__main` before `App_Run`.
+- The world `gWorld` 0x346488 is made by one of them, `StaticInit_World` 0x260ea8: seven 16-byte vectors at
+  0x3d2d88..0x3d2de8 set ((1, 0.9645, 0), (1, 0.4746, 0), (1, 0.0758, 0.002), (0, 0, 0.5), (0, 0, 1),
+  (0.5, 0, 0.5), (1, 0, 1); the words 0x3f76e979, 0x3ef2fec5, 0x3d9b3d08, 0x3b03126f), then
+  `cCourseResolve::cCourseResolve` 0x25ece8 on it (its table 0x388350 at +0x10). `cCourseResolve_PS2`'s constructor
+  0x2555a8 is the common one (0x2521e8), its own table 0x3a7638, then `vf1` 0x252278 again.
+- `Course_LoadRenderData` 0x25edf0 (w, course; −1 the front end), in its order: the visible list cleared, +0xac8
+  0 and +0x2c8..+0xac4 −1; the specular textures (`data/textures/specmap.ssh`, the table 0x346f60: per course row
+  two 12-byte entries "<4 letters>s" / "<4 letters>e" and a word, the row from the course by a jump table: 0..8 as
+  they are, Tokyo 9 → 11 (the front end's "fends"/"fende"), 10 → 9, 11 → 10, the front end 12 → 11) given to the
+  renderer's +0x150, else the loader's +0x8c / +0x90, kept at the renderer's +0x644 / +0x648; the names
+  `|data/models/<name><ext>` ("ssxfe" for the front end; `.sop` instead of `.aip` in modes 3 and 5; the lightmaps'
+  `<name>_L`, a name of 7 letters or more cut to 6); the patch cache with 1 record (front end) or 0x50 (courses 1,
+  6, 7, 8, 10) or 0x28; the `.ltg` and `.pbd` loaded and resolved (the world's virtual +0x28 = `Resolve`
+  0x252350), the `.ssf` (0x25f598), the models' DMA when the resolve gave 0 (0x255df0), the remaps (0x2606f8 /
+  0x260898), the sky (layers reset, then the course's skies past the front end), the light manager's +0x18 and
+  +0x28 (`cPS2LightMan`'s do nothing); then the AI paths and the world's sound past the front end, or for the front
+  end the flags 0x102 and 2 on every object's +0xe8 (both halves); last the UV scrollers' registry (0x149a88).
+
+In the start host (`tests/fe_start.rs`, on the game's bytes and the disc): the world (+0x10 0x388350) and the sky
+are made by their static constructors; the light manager by `PS2LightMan_Create` 0x1db9f0; `Course_LoadRenderData`
+runs for the front end: `specmap.ssh`, `|data/models/ssxfe.ltg` and `.pbd` loaded, the specular textures set, the
+patch cache's one record. STANDIN: the other 135 static constructors are skipped (`Env::skipped_ctors`, row
+E1k2g2c). Not hosted yet (the first calls left unanswered): `Resolve` 0x252350 (row E1k2g2d), the sphere trees
+0x25f598 (E1k2g2e), the models' DMA 0x255df0 and the remaps 0x2606f8 / 0x260898 (E1k2g2f), the start script 0x13bad8
+(E1k2g2g).
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.

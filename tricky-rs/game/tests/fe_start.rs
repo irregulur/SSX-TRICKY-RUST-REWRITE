@@ -3,8 +3,10 @@
 //! the start screen run until it leaves, stage 1 (the archives, the front end made), then vf1. Steps 3 and 4 (the app's
 //! +8) answered by the game's own code: the block pool, the world lists, the players, the animations' archive, the
 //! renderer's texture manager, the effects' textures, the lens effects, the videos and the fonts; then the front end's
-//! archive. The first calls left unanswered are what row E1k2g2 still has to host: the course's render data
-//! (`Course_LoadRenderData` 0x25edf0) and the start script (`World_RunScript` 0x13bad8).
+//! archive. Step 5 (row E1k2g2): the static constructors (`__main`), then the front end's course
+//! (`Course_LoadRenderData` 0x25edf0). The first calls left unanswered are what rows E1k2g2d..E1k2g2g still have to
+//! host: the course's resolve (0x252350), sphere trees (0x25f598), models' DMA (0x255df0), texture and lightmap remaps
+//! (0x2606f8, 0x260898) and the start script (`World_RunScript` 0x13bad8).
 
 use tricky_data::big::Files;
 use tricky_data::disc::Disc;
@@ -45,6 +47,22 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     assert_eq!(m.r32(fe + 0x1c), 0, "the front end's archive deleted");
     let unknown = &h.env.unknown;
     eprintln!("unanswered: {unknown:x?}");
-    assert_eq!(&unknown[..2], &[0x25edf0, 0x13bad8], "the first calls not answered");
+    // step 5 (row E1k2g2): the static constructors `__main` runs (the world's and the sky's hosted, the rest skipped),
+    // then the front end's course (`Course_LoadRenderData` 0x25edf0 on `gWorld`): the specular textures from
+    // `specmap.ssh`, the patch cache with one record, the grid and the course's data loaded
+    assert_eq!(h.env.skipped_ctors.len(), 135, "the static constructors not hosted");
+    assert_eq!(m.r32(0x346488 + 0x10), 0x388350, "the world made (`cCourseResolve`)");
+    assert_ne!(m.r32(0x33efb8), 0, "the light manager");
+    let r = m.r32(APP + 0x724);
+    assert!(m.r32(r + 0x644) != 0 && m.r32(r + 0x648) != 0, "the specular textures");
+    assert_eq!(m.r32(0x346488 + 0x28), 1, "the patch cache's one record");
+    for f in ["data/textures/specmap.ssh", "|data/models/ssxfe.ltg", "|data/models/ssxfe.pbd"] {
+        assert!(h.env.loaded.iter().any(|l| l == f), "{f} loaded");
+    }
+    assert_eq!(
+        &unknown[..6],
+        &[0x252350, 0x25f598, 0x255df0, 0x2606f8, 0x260898, 0x13bad8],
+        "the first calls not answered: the resolve, the sphere trees, the models' DMA, the remaps, the start script"
+    );
     let _ = std::fs::remove_dir_all(&card);
 }

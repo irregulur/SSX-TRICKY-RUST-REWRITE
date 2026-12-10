@@ -225,6 +225,8 @@ pub mod course_lookup;
 pub mod course_resolve;
 pub mod patch_cache;
 pub mod course_dma;
+pub mod courseload;
+pub mod crt;
 pub mod asyncbig;
 pub mod memorybig;
 pub mod effects;

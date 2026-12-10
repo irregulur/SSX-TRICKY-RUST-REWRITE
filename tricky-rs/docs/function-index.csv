@@ -7039,7 +7039,7 @@ address,size,name,system,status
 0x2f4228,344,scalbnf,libc,host
 0x2f4388,48,copysignf,libc,host
 0x2f43b8,84,__do_global_dtors,runtime,host
-0x2f4410,176,__do_global_ctors,runtime,host
+0x2f4410,176,__do_global_ctors,runtime,ported
 0x2f44c0,32,__main,runtime,ported
 0x2f44e0,16,__default_terminate,runtime,host
 0x2f44f0,36,__terminate,runtime,host
