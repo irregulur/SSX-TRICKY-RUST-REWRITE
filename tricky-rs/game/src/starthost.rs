@@ -165,6 +165,8 @@ pub struct StartHost {
     done: bool,
     /// the front end the app's stage 1 made
     front_end: u32,
+    /// the screen took the career from the card (its +0x3cb0, kept before it is destroyed)
+    took_card: bool,
 }
 
 struct Snd<'a>(&'a mut Mem);
@@ -230,15 +232,23 @@ impl StartHost {
         let screen = crate::app::next_module(&mut m, &mut env, APP);
         env.vcall(&mut m, screen, 0x10);
         env.vcall(&mut m, screen, 0x28);
-        StartHost { m, env, screen, done: false, front_end: 0 }
+        StartHost { m, env, screen, done: false, front_end: 0, took_card: false }
     }
 
-    /// `cApplication` vf3 0x17bbd8 at stage 1, as `App_MainLoop` takes the next module once the start screen has
-    /// left: the archives opened (`App_OpenBigFiles` 0x17bdf8) and the front end made (`cFE3D::cFE3D` 0x263280 with
-    /// 1); stage 3 next. STANDIN: the start screen is not destroyed first (its heap block and font stay, the heap
-    /// only grows).
+    /// What `App_MainLoop` 0x17c6e8 does once the start screen agrees to leave: the screen destroyed (its +8 with 3:
+    /// `cStartScreen::~cStartScreen` 0x1859b8, its text box and font, then freed), `gApp` +0 cleared, and the next
+    /// module taken from `cApplication` vf3 0x17bbd8 at stage 1: the archives opened (`App_OpenBigFiles` 0x17bdf8)
+    /// and the front end made (`cFE3D::cFE3D` 0x263280 with 1); stage 3 next
     fn stage_one(&mut self) {
-        self.front_end = crate::app::next_module(&mut self.m, &mut self.env, APP);
+        let (m, e, s) = (&mut self.m, &mut self.env, self.screen);
+        self.took_card = m.r32(s + 0x3cb0) != 0;
+        let vt = m.r32(s);
+        let me = s.wrapping_add(m.r16(vt + 8) as i16 as u32);
+        let f = m.r32(vt + 0xc);
+        e.game(m, f, &[me, 3], &[]);
+        m.w32(APP, 0);
+        self.front_end = crate::app::next_module(m, e, APP);
+        m.w32(APP, self.front_end);
     }
 
     /// The front end the app's stage 1 made (`cFE3D`, 0x130 bytes), 0 before
@@ -297,7 +307,8 @@ impl StartHost {
     /// The career's saved part (`Career` +8, 0x27d4 bytes) when the screen took it from the card (+0x3cb0), else
     /// `None` (then `Career_Start` 0x163358 started a new one)
     pub fn loaded_career(&self) -> Option<Vec<u8>> {
-        (self.m.r32(self.screen + 0x3cb0) != 0 && !self.env.career_started)
+        let took = if self.done { self.took_card } else { self.m.r32(self.screen + 0x3cb0) != 0 };
+        (took && !self.env.career_started)
             .then(|| (0..ss::BLOCK_SIZE).map(|k| self.m.r8(crate::game_main::CAREER + 8 + k)).collect())
     }
 }
@@ -329,7 +340,7 @@ impl Env {
     }
 
     /// A virtual call on `obj` (its table at +0)
-    fn vcall(&mut self, m: &mut Mem, obj: u32, off: u32) -> u32 {
+    pub fn vcall(&mut self, m: &mut Mem, obj: u32, off: u32) -> u32 {
         let vt = m.r32(obj);
         let me = obj.wrapping_add(m.r16(vt + off) as i16 as u32);
         let f = m.r32(vt + off + 4);
@@ -501,6 +512,8 @@ impl Env {
                 ss::draw_box(m, self, x(0), x(1), x(2), x(3), buf);
             }
             0x1843a0 | 0x184578 => {}
+            0x184450 | 0x1859b8 => ss::screen_dtor(m, self, x(0), x(1)),
+            0x14f390 => crate::render_x3_check::text_box_destruct(&mut Snd(m), self, x(0), x(1)),
             ss::INPUT_DEVICE => return DEVICE,
             // the app's stage 0 and 1 (`cApplication` vf3 0x17bbd8)
             crate::app::START_SCREEN => return ss::create(m, self),
@@ -526,6 +539,13 @@ impl Env {
                 c.bytes = (0..n).map(|k| m.r8(crate::game_main::CAREER + k)).collect();
                 return c.count_profiles();
             }
+            // the front end's module virtuals (`cFE3D`, table 0x3a90c0)
+            0x263b30 => {
+                let buf = self.stack(0x100);
+                crate::fe_manager::fe_init(m, self, x(0), buf);
+            }
+            0x2637a0 => crate::fe_manager::fe_start(m, self, x(0)),
+            0x265398 => crate::fe_manager::update(m, self, x(0)),
             crate::app::STRCPY => {
                 let s = ascii(m, x(1));
                 put_ascii(m, x(0), &s);

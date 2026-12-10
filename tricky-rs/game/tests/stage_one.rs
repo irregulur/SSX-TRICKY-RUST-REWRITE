@@ -28,8 +28,10 @@ fn stage_one_opens_the_archives_and_makes_the_front_end() {
     }
     assert!(h.env.unknown.is_empty(), "calls not answered: {:x?}", h.env.unknown);
     assert_eq!(h.stage(), 3, "stage 1 done, stage 3 next");
+    assert_eq!(h.m.r32(h.screen), tricky_game::game_main::MODULE_VTABLE, "the start screen destroyed (the module's table)");
     let fe = h.front_end();
     assert_ne!(fe, 0, "the front end made");
+    assert_eq!(h.m.r32(APP), fe, "the app's module");
     assert_eq!(h.m.r32(fe), tricky_game::fe_manager::setup::VTABLE, "the front end's table");
     assert!(h.first_start(), "the career's first start (+0x3260 1)");
     // every archive the disc has is mounted into its word of the app, in order (handles 1, 2, ...)
