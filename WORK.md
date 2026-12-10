@@ -33,7 +33,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
 | E1k2e | Gap of E1k2d: the card save's questions (the slot, overwrite, the end) shown to the player with the front end's card screen (`cFEStateMCOverlay` table 0x3b1398, G9y4) instead of answered yes by `CardSave::run_confirmed` (STANDIN), and the save run over frames, not in one call | any | E1k2d | | Gap of E1k2d |
-| E1k2g2c | Gap of E1k2g2: the other 135 static constructors (`__do_global_ctors` 0x2f4410's list 0x348698; 65 have ports already, e.g. `StaticInit_FE3DMain` 0x265b10 = `fe_manager::set_lights`) answered in `tricky_game::starthost`, so `Env::skipped_ctors` (STANDIN) goes | any | E1k2g2 | | `tests/fe_start.rs` asserts 135 skipped now |
+| E1k2g2c | Gap of E1k2g2: the other 135 static constructors (`__do_global_ctors` 0x2f4410's list 0x348698; 65 have ports already, e.g. `StaticInit_FE3DMain` 0x265b10 = `fe_manager::set_lights`) answered in `tricky_game::starthost`, so `Env::skipped_ctors` (STANDIN) goes | any | E1k2g2 | irregulur/lynx (2026-12-09) | `tests/fe_start.rs` asserts 135 skipped now |
 | E1k2g2d | Split of E1k2g2: the world's resolve on the game's memory: `cCourseResolve_Common::Resolve` 0x252350 (the `.ltg` / `.pbd` headers, +0x58 `cCourseResolve_PS2::ResolveDataHeader` 0x255630, +0x38 `ResolveTGroupHeader` 0x252470, `ResolveTGroups` 0x252748, `ResolveTGroup` 0x2527e0, `ResolveINode` 0x252b88; the rest is in `course_resolve.rs`) answered in the start host for the front end's `ssxfe` | any | E1k2g2 | | Ports so far are on Rust structs (`tricky_data::ltg`, `world.rs`) |
 | E1k2g2e | Split of E1k2g2: `Course_LoadSphereTrees` 0x25f598 (the `.ssf`) on the game's memory, answered in the start host | any | E1k2g2d | | Rust-struct port: `tricky_data::ssf`, `world.rs` |
 | E1k2g2f | Split of E1k2g2: the models' DMA (`CourseDma_TryResolveModels` 0x255df0, ported in `course_dma.rs`) and the texture / lightmap remaps (`Course_RemapTextures` 0x2606f8, `Course_RemapLightmapTextures` 0x260898) answered in the start host | any | E1k2g2d | | |
@@ -2402,3 +2402,4 @@ matches the original.
 - 2026-12-09 irregulur/lynx: E1k2g1 done (9036cbd6, efc367f0); E1k2g2 notes what is left.
 - 2026-12-09 irregulur/lynx: claimed E1k2g2.
 - 2026-12-09 irregulur/lynx: E1k2g2 done in part (11be250e), rest split into E1k2g2c..E1k2g2g; E1k2g3 needs E1k2g2g.
+- 2026-12-09 irregulur/lynx: claimed E1k2g2c.
