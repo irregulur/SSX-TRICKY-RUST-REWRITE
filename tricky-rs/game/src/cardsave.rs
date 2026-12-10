@@ -37,7 +37,7 @@ impl CardSave {
         for (k, b) in career.iter().enumerate() {
             m.w8(mc::G_CAREER + k as u32, *b);
         }
-        let o = env.alloc(OVERLAY_SIZE);
+        let o = env.alloc(&mut m, OVERLAY_SIZE);
         mc::mc_overlay_manager_new(&mut m, &mut env, o);
         m.w32(o + 0x428, fe_mcard::SECOND_TABLE);
         env.manager = o;

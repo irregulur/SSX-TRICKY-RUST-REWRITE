@@ -87,8 +87,10 @@ const STRINGS: u32 = ARENA + 0xf00;
 const EXEC: u32 = ARENA + 0x1700;
 const EXEC_VT: u32 = ARENA + 0x1740;
 const SETS: u32 = ARENA + 0x1000;
+/// The game's heap (STANDIN: our place for it, below the stack; the game's starts past its own image)
 const HEAP: u32 = ARENA + 0x10_0000;
 const STACK_TOP: u32 = RAM - 0x1_0000;
+const HEAP_END: u32 = STACK_TOP - 0x10_0000;
 const NO_SHEET: u32 = u32::MAX;
 
 /// Everything but the memory: the calls' answers
@@ -97,7 +99,6 @@ pub struct Env {
     loc: Option<tricky_data::loc::LocFile>,
     files: Files,
     strings: HashMap<u32, u32>,
-    heap: u32,
     sp: u32,
     textures: Vec<String>,
     pending_name: Option<String>,
@@ -160,6 +161,14 @@ pub fn boot(elf: &[u8]) -> Mem {
     for off in (0..0x40).step_by(8) {
         m.w32(SOUND_VT + off + 4, SOUND_FN);
     }
+    // the game's heap, as `Iop_RebootAndLoadModules` 0x182858 makes it: filled with 0xdeafc0de, then made the main
+    // heap (`EAMem_InitMainHeap` 0x2cd798)
+    let mut a = HEAP;
+    while a < HEAP_END {
+        m.w32(a, crate::boot::HEAP_FILL);
+        a += 4;
+    }
+    crate::eamem::init_main_heap(&mut m, HEAP, HEAP_END - HEAP, 0);
     m
 }
 
@@ -346,7 +355,6 @@ impl Env {
             loc,
             files,
             strings: HashMap::new(),
-            heap: HEAP,
             sp: STACK_TOP,
             textures: Vec::new(),
             pending_name: None,
@@ -378,18 +386,20 @@ impl Env {
         self.sp
     }
 
-    /// STANDIN: a heap that only grows, for `EAMem_Alloc` 0x2ccf70 (the screen frees nothing it needs again)
-    pub(crate) fn alloc(&mut self, n: u32) -> u32 {
-        let p = self.heap;
-        self.heap = (self.heap + n + 0xf) & !0xf;
-        assert!(self.heap < STACK_TOP - 0x10_0000, "start screen host: out of heap");
-        p
+    /// `EAMem_Alloc` 0x2ccf70(name, size, flags) on the game's heap; running out stops the host
+    pub(crate) fn alloc_named(m: &mut Mem, name: u32, n: u32, flags: u32) -> u32 {
+        crate::eamem::alloc(m, name, n, flags, &mut |_, _, size, _, _| panic!("start screen host: out of heap ({size:#x} bytes)"))
+    }
+
+    /// `n` bytes of the game's heap for the host's own use (files, strings, tables the hosted calls make)
+    pub(crate) fn alloc(&mut self, m: &mut Mem, n: u32) -> u32 {
+        Self::alloc_named(m, 0, n, 0)
     }
 
     /// A file put in the heap: its address (0 for none)
     fn file(&mut self, m: &mut Mem, bytes: Option<&[u8]>) -> u32 {
         let Some(b) = bytes else { return 0 };
-        let p = self.alloc(b.len() as u32);
+        let p = self.alloc(m, b.len() as u32);
         for (k, v) in b.iter().enumerate() {
             m.w8(p + k as u32, *v);
         }
@@ -438,7 +448,7 @@ impl Env {
         let name = ascii(m, path);
         let sfn = self.files.load(&name).unwrap_or_default();
         let count = if sfn.len() > 0xc { u16::from_le_bytes([sfn[0xa], sfn[0xb]]) as u32 } else { 0 };
-        let table = self.alloc(12 * count.max(1));
+        let table = self.alloc(m, 12 * count.max(1));
         crate::font::parse_glyphs(m, font, &sfn, 0, 0, table);
         m.w32(font + 0x1c, 0x3f80_0000);
         m.w32(font + 0x18, 0x3f80_0000);
@@ -617,10 +627,11 @@ impl Env {
                 self.loaded.push(name);
                 return self.file(m, b.as_deref());
             }
-            // the memory card: made (`MemCard_Create`), its free left to the host (STANDIN: `Object_Delete`
-            // 0x23d738, the heap here never shrinks)
+            // the memory card: made (`MemCard_Create`) and deleted (`Object_Delete` 0x23d738)
             ss::CARD_NEW => return mc::memcard_create(m, self),
-            ss::CARD_FREE => {}
+            ss::CARD_FREE => crate::mempool::object_delete(m, x(0), &mut |m, f, this, how| {
+                self.game(m, f, &[this, how], &[]);
+            }),
             mc::ASCII_TO_SJIS => mc::ascii_string_to_sjis(m, x(1), x(2)),
             mc::ASYNC_LOAD => {
                 let name = ascii(m, x(0));
@@ -770,14 +781,15 @@ impl Env {
             // is synced before it is handed over (`Career::save_image`)
             0x161928 => {}
             // the memory library
-            0x2ccf70 => return self.alloc(x(1)),
+            0x2ccf70 | 0x2ccf98 => return Self::alloc_named(m, x(0), x(1), x(2)),
             0x2cc808 => crate::eamem::set(m, x(0), x(1), x(2)),
             0x2ce114 => crate::eamem::copy(m, x(0), x(1), x(2)),
             0x2ce04c => {
                 let b: Vec<u8> = (0..x(1)).map(|k| m.r8(x(0) + k)).collect();
                 return crate::career::crc16(&b);
             }
-            0x114f80 | 0x14a040 | 0x2ccfc0 => {}
+            0x2ccfc0 => return crate::eamem::free(m, x(0)),
+            0x114f80 | 0x14a040 => return crate::mempool::mem_free(m, x(0)),
             _ => {
                 let top = self.sp;
                 self.sp -= 0x2000;
@@ -803,7 +815,7 @@ impl Env {
         }
         let s = self.loc.as_ref().and_then(|l| l.get(id)).unwrap_or_default();
         let w: Vec<u16> = s.encode_utf16().collect();
-        let p = self.alloc(2 * w.len() as u32 + 2);
+        let p = self.alloc(m, 2 * w.len() as u32 + 2);
         for (k, c) in w.iter().chain([&0]).enumerate() {
             m.w16(p + 2 * k as u32, *c);
         }
