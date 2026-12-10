@@ -38,6 +38,10 @@ pub trait HostFiles: Send + Sync {
     fn mount(&mut self, path: &str) -> bool {
         self.exists(path)
     }
+    /// `FileSys_UnmountBig` 0x2c8fc0: the archive taken out of the search order
+    fn unmount(&mut self, _path: &str) -> bool {
+        true
+    }
 }
 
 impl<T: FnMut(&str) -> Option<Vec<u8>> + Send + Sync> HostFiles for T {
@@ -55,6 +59,9 @@ impl HostFiles for tricky_data::big::Files {
     }
     fn mount(&mut self, path: &str) -> bool {
         tricky_data::big::Files::mount(self, path).unwrap_or(false)
+    }
+    fn unmount(&mut self, path: &str) -> bool {
+        tricky_data::big::Files::unmount(self, path)
     }
 }
 
@@ -107,10 +114,13 @@ pub struct Env {
     layer: u32,
     /// the async loads in flight (`AsyncFile_Load` 0x2c5e20): their files
     loads: HashMap<u32, Option<Vec<u8>>>,
+    /// the files opened whole (`File_Open` 0x2c8018 for the animations' loader): their bytes, by our handle
+    opened: HashMap<u32, Vec<u8>>,
     /// `Career_Start` 0x163358 was called (no career came from the card)
     career_started: bool,
-    /// the archives mounted (`FileSys_MountBig` 0x2c8f50)
+    /// the archives mounted (`FileSys_MountBig` 0x2c8f50) and their paths by handle
     mounts: u32,
+    mounted: HashMap<u32, String>,
     /// the functions called that the host does not answer (each once)
     pub unknown: Vec<u32>,
     /// the memory card manager run by [`crate::cardsave`] (`cMCOverlayManager`, its owner the front end's
@@ -362,8 +372,10 @@ impl Env {
             sheet: NO_SHEET,
             layer: 0,
             loads: HashMap::new(),
+            opened: HashMap::new(),
             career_started: false,
             mounts: 0,
+            mounted: HashMap::new(),
             unknown: Vec::new(),
             loaded: Vec::new(),
             manager: 0,
@@ -440,6 +452,17 @@ impl Env {
         }
     }
 
+    /// `cPS2GraphicsMan` vf1 0x1dbad8(r), the start. STANDIN: only its texture manager (+0x47c: 0x80 bytes, filled
+    /// with 0xdeadc0de, `TexMan_Init` 0x1c0cd8), which the effects loader and the sprites read; the rest of it is the
+    /// GS's (its buffers, the VIF / VU / DMA resets, its thread and handlers, the display mode)
+    fn renderer_start(&mut self, m: &mut Mem, r: u32) -> u32 {
+        let tm = Self::alloc_named(m, crate::rendertail::STR_TEX_MAN, 0x80, 0);
+        crate::eamem::set(m, tm, 0xdead_c0de, 0x80);
+        m.w32(r + 0x47c, tm);
+        crate::texman::init(m, self, tm);
+        0
+    }
+
     /// `Font_ParseSfn` 0x19c858(font, path, flag) (`hud_eamem_x3t_check::font_parse_sfn`): +0 the flag, the file
     /// loaded (`File_LoadAlloc`, flags 0x10 without the flag) and its glyphs parsed into a table of the heap, the
     /// scales 1
@@ -513,7 +536,11 @@ impl Env {
         let x = |k: usize| a.get(k).copied().unwrap_or(0);
         let g = |k: usize| fl.get(k).copied().unwrap_or(F(0.0));
         if f >= REND_BASE {
-            return if f == SOUND_FN { 0 } else { self.renderer(m, f - REND_BASE, a) };
+            return match f - REND_BASE {
+                _ if f == SOUND_FN => 0,
+                0x14 => self.renderer_start(m, x(0)),
+                slot => self.renderer(m, slot, a),
+            };
         }
         if let Some(r) = self.card.call(m, f, a) {
             return r;
@@ -556,13 +583,22 @@ impl Env {
             crate::app::FRONT_END_CTOR => return crate::fe_manager::fe_ctor(m, self, x(0), x(1)),
             crate::game_helpers::BIGS_INIT => crate::asyncbig::clear_table(m, self),
             crate::asyncbig::MEMSET => crate::eamem::set(m, x(0), x(1), x(2)),
-            crate::game_helpers::FILE_EXISTS => return self.files.exists(&ascii(m, x(0))) as u32,
+            // a file's test (`FileSys_Exists` 0x2c7e38) and open (`FileSys_OpenSync` 0x2c9018): whether it opens
+            crate::game_helpers::FILE_EXISTS | crate::asyncbig::FS_OPEN_SYNC => return self.files.exists(&ascii(m, x(0))) as u32,
             // the archive's handle: its number in the mount order, from 1 (STANDIN: the host's, see `HostFiles`)
             crate::game_helpers::BIG_OPEN => {
-                let ok = self.files.mount(&ascii(m, x(0)));
+                let path = ascii(m, x(0));
+                let ok = self.files.mount(&path);
                 self.mounts += ok as u32;
+                if ok {
+                    self.mounted.insert(self.mounts, path);
+                }
                 m.w32(x(3), if ok { self.mounts } else { 0 });
                 return ok as u32;
+            }
+            crate::asyncbig::FS_UNMOUNT_BIG => {
+                let Some(path) = self.mounted.remove(&x(0)) else { return 0 };
+                return self.files.unmount(&path) as u32;
             }
             // the front end's set-up (`cFE3D::cFE3D` 0x263280): its lists, the lesson's animation block, the
             // career's player count
@@ -595,13 +631,41 @@ impl Env {
                 }
                 return n;
             }
-            // STANDIN: the host's renderer (`RENDERER`, its table records the draws) for the game's graphics
-            // manager (`PS2GraphicsMan_Create` 0x1dba58)
-            crate::app::RENDERER_NEW => return RENDERER,
+            // the game's graphics manager (`PS2GraphicsMan_Create` 0x1dba58: 0x1da0 bytes of the heap,
+            // `cPS2GraphicsMan::cPS2GraphicsMan` 0x1ea0c0). STANDIN: its table (+0x10) the host's (`RVT`, which
+            // records the draws), for the game's drawing on the GS
+            crate::app::RENDERER_NEW => {
+                let r = crate::render_x3m_check::ps2_graphics_man_create(&mut Snd(m), self);
+                m.w32(r + 0x10, RVT);
+                return r;
+            }
+            0x1ea0c0 => return crate::rendertail::ps2_graphics_man_ctor(m, x(0)),
+            // the front end's start (`cFE3D` vf1 0x263b30), step 3: the block pool, the world lists, the players'
+            // pads, the animations, the effects' textures, the lens effects and the videos
+            crate::fe_manager::init::BLOCKS_INIT => crate::mempool::init(m, x(0), x(1) as i32, x(2), &mut |_, _, size, _, _| {
+                panic!("start screen host: out of heap ({size:#x} bytes)")
+            }),
+            crate::fe_manager::init::LISTS_INIT => crate::bxlist::init(m, self, x(0), x(1)),
+            crate::fe_manager::init::PAD_WORD => crate::fe_helpers::set_pad_word(m, self, x(0), x(1)),
+            crate::fe_manager::init::ANIM_OPEN => crate::animload::open_big(m, self, x(0), x(1), x(2) != 0, x(3), x(4) as i32),
+            crate::app::EFFECTS_CTOR => return crate::game_x3s_check::effects_loader_load_textures(&mut Snd(m), self, x(0)),
+            crate::fe_manager::init::LENS_FX => return crate::ps2lensfx::create(m, self, x(0), x(1)),
+            crate::fe_manager::init::VIDEO_CTOR => return crate::videoman::new(m, self, x(0)),
+            crate::fe_manager::init::VIDEO_ADD => return crate::videoman::add_stream(m, self, x(0), x(1), x(2)),
+            0x1cbbc8 => return crate::lensfx::construct(m, self, x(0), x(1)),
+            0x17cf50 | 0x17cf98 => crate::bxlist::node_new(m, x(0), x(1)),
+            0x2c6e48 => return crate::strm::calc_mem_size(x(0), x(1), x(2)),
+            0x2c6e70 => return crate::strm::create(m, self, x(0), x(1), x(2), x(3), x(4)),
+            // step 4: the front end's archive opened for the course's render data, closed and deleted
+            0x23bc28 => return crate::asyncbig::archive_open(m, self, x(0), x(1), x(2)),
+            0x23bcc0 => return crate::asyncbig::archive_close(m, self, x(0)),
+            0x23bb98 => crate::asyncbig::archive_delete(m, self, x(0), x(1)),
             // the hardware's: the DMA channel (`sceDmaGetChan` 0x2e5838) and the VU0 chain on it
             // (`App_SendVu0InitChain` 0x2575b8), the display's wait (0x2ced00: the host's frame is the wait);
             // `Debug_Printf` 0x23d5d0
             crate::app::WORLD_NEW | crate::app::WORLD_INIT | crate::app::VSYNC_WAIT | crate::app::PRINT => {}
+            // a lock (`Mutex_Init` 0x2cea98): the host runs one thread
+            crate::strm::MUTEX_INIT => {}
             // STANDIN: not hosted yet: the lights' manager (`PS2LightMan_Create` 0x1db9f0), the career's new game
             // (`Career_InitNewGame` 0x1617a0), the audio system (`Audio_CreateSystem` 0x20da50; the host's sound
             // object stands for it), the triggers' manager (`WorldTriggerMgr_Create` 0x22be18) and the profile's
@@ -664,7 +728,6 @@ impl Env {
             // the next module (`cFirstLoad`, row E1k3): STANDIN, its block given back unmade
             ss::START_MODULE_CTOR => return x(0),
             crate::game_main::APP_SET_MODE => m.w32(x(0) + 4, x(1)),
-            ss::APP_SWITCH => {}
             ss::CAREER_START => self.career_started = true,
             // the draws
             0x19b730 | 0x19bdf8 => {
@@ -849,7 +912,7 @@ impl SpritesEnv for Env {
         (self.game(m, f, ints, &fl), 0.0)
     }
     fn renderer(&mut self, m: &mut Mem, slot: u32, ints: &[u32], _floats: &[f32]) -> u32 {
-        let mut a = vec![RENDERER];
+        let mut a = vec![m.r32(APP + 0x724)];
         a.extend_from_slice(ints);
         Env::renderer(self, m, slot, &a)
     }
@@ -917,5 +980,137 @@ impl crate::asyncbig::BigEnv for Env {
 impl crate::animseq::SeqEnv for Env {
     fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
         self.game(m, f, args, &[])
+    }
+}
+
+impl crate::bxlist::NodeEnv for Env {
+    fn virtual_call(&mut self, m: &mut Mem, func: u32, this: u32, args: &[u32]) -> u32 {
+        let mut a = vec![this];
+        a.extend_from_slice(args);
+        self.game(m, func, &a, &[])
+    }
+    fn alloc(&mut self, m: &mut Mem, size: u32) -> u32 {
+        Self::alloc_named(m, 0, size, 0)
+    }
+    fn free(&mut self, m: &mut Mem, p: u32) {
+        crate::mempool::mem_free(m, p);
+    }
+    fn delete(&mut self, m: &mut Mem, p: u32) {
+        crate::mempool::mem_free(m, p);
+    }
+}
+
+impl crate::game_x3s_check::GameX3sHost for Env {
+    fn file_load_alloc(&mut self, m: &mut dyn SndMem, path: u32, align: u32) -> u32 {
+        self.game(host_mem(m.pf()), crate::spriteload::FILE_LOAD, &[path, align], &[])
+    }
+    fn shape_find_by_name(&mut self, m: &mut dyn SndMem, shp: u32, name: u32) -> u32 {
+        crate::shapelib::find_by_name(host_mem(m.pf()), shp, name)
+    }
+    fn gfx_vcall_150(&mut self, m: &mut dyn SndMem, f: u32, this: u32, shape: u32, name: u32, flags: u32) -> u32 {
+        self.game(host_mem(m.pf()), f, &[this, shape, name, flags], &[])
+    }
+    fn ea_mem_free(&mut self, m: &mut dyn SndMem, p: u32) {
+        crate::eamem::free(host_mem(m.pf()), p);
+    }
+}
+
+/// The hardware's registers: none here (the host draws)
+impl crate::ps2lensfx::Ps2LensEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+    fn io_read(&mut self, _m: &mut Mem, _addr: u32, _wide: bool) -> u64 {
+        0
+    }
+    fn io_write(&mut self, _m: &mut Mem, _addr: u32, _v: u64, _wide: bool) {}
+}
+
+impl crate::videoman::VideoEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+}
+
+/// The animations' files. STANDIN: `File_Open` 0x2c8018's file read whole by the host's file system (a handle of
+/// ours), for its file object; the BIG file's reads go to the game's `cAsyncBigFile` (its table at +0x10)
+impl crate::animload::LoadEnv for Env {
+    fn open(&mut self, path: &[u8]) -> u32 {
+        let b = self.files.load(&String::from_utf8_lossy(path)).unwrap_or_default();
+        let h = 0x1000 + self.opened.len() as u32;
+        self.opened.insert(h, b);
+        h
+    }
+    fn size(&mut self, h: u32) -> u32 {
+        self.opened.get(&h).map_or(0, |b| b.len() as u32)
+    }
+    fn read(&mut self, m: &mut Mem, h: u32, dst: u32) {
+        for (k, v) in self.opened.get(&h).into_iter().flatten().enumerate() {
+            m.w8(dst + k as u32, *v);
+        }
+    }
+    fn free(&mut self, h: u32) {
+        self.opened.remove(&h);
+    }
+    fn big_request(&mut self, m: &mut Mem, big: u32, path: &[u8]) -> u32 {
+        let p = self.stack(path.len() as u32 + 1);
+        for (k, v) in path.iter().chain([&0]).enumerate() {
+            m.w8(p + k as u32, *v);
+        }
+        self.vcall_fn(m, big, 0x10, 0x84, &[p, 0x10, 0, 0]) as u32
+    }
+    fn big_ready(&mut self, m: &mut Mem, big: u32, h: u32) -> bool {
+        self.vcall_fn(m, big, 0x10, 0x64, &[h]) != 0
+    }
+    fn big_size(&mut self, m: &mut Mem, big: u32, h: u32) -> u32 {
+        self.game(m, 0x23c7c8, &[big, h], &[])
+    }
+    fn big_read(&mut self, m: &mut Mem, big: u32, h: u32, dst: u32) {
+        self.game(m, 0x23c818, &[big, h, dst], &[]);
+    }
+    fn big_close(&mut self, m: &mut Mem, big: u32, h: u32) {
+        self.vcall_fn(m, big, 0x10, 0x5c, &[h]);
+    }
+    fn big_open(&mut self, m: &mut Mem, big: u32) {
+        self.game(m, 0x23be98, &[big, crate::animload::BIG_PATH, 0x10], &[]);
+    }
+    fn big_reset(&mut self, m: &mut Mem, big: u32) {
+        self.game(m, 0x23bea0, &[big], &[]);
+    }
+}
+
+impl crate::strm::StrmEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+}
+
+/// The lens effects' calls. STANDIN: the host's renderer (`RVT`) answers the view, the hiding and the projection
+/// with nothing (no flares are drawn), for the game's renderer's +0xc0, +0xd0, +0x270 and +0x278
+impl crate::lensfx::LensEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) {
+        self.game(m, f, args, &[]);
+    }
+    fn vcall(&mut self, m: &mut Mem, f: u32, this: u32, args: &[u32]) -> u32 {
+        let mut a = vec![this];
+        a.extend_from_slice(args);
+        self.game(m, f, &a, &[])
+    }
+    fn view_quad(&mut self, _m: &mut Mem, _f: u32, _this: u32) -> [u32; 4] {
+        [0; 4]
+    }
+    fn view_values(&mut self, _m: &mut Mem, _f: u32, _this: u32) -> [u32; 3] {
+        [0; 3]
+    }
+    fn hidden(&mut self, _m: &mut Mem, _f: u32, _this: u32, _p: [u32; 4]) -> u32 {
+        1
+    }
+    fn project(&mut self, _m: &mut Mem, _f: u32, _this: u32, _p: [u32; 4]) -> [u32; 4] {
+        [0; 4]
+    }
+    fn node_vcall(&mut self, m: &mut Mem, f: u32, this: u32, args: &[u32], f12: u32) -> u32 {
+        let mut a = vec![this];
+        a.extend_from_slice(args);
+        self.game(m, f, &a, &[F(f32::from_bits(f12))])
     }
 }

@@ -205,6 +205,13 @@ impl Files {
         Ok(true)
     }
 
+    /// Unmounts an archive (`FileSys_UnmountBig` 0x2c8fc0): taken out of the search order. Whether it was mounted.
+    pub fn unmount(&mut self, path: &str) -> bool {
+        let Some(k) = self.bigs.iter().position(|b| b.path == path) else { return false };
+        self.bigs.remove(k);
+        true
+    }
+
     /// Finds a path the way the game's opener 0x2cb328 does:
     /// - `name` (no `|`): the disc (`CdFs_FindFile`); if it is not there and `search_bigs` (the open mode's
     ///   bit 0), every mounted archive, newest first;
