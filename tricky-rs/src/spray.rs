@@ -15,7 +15,7 @@
 //! `Boarder_UpdateEffects`, `Fx_BoardTrack` 0x132648 (+0x8020), runs in `tracks.rs` (it makes no `Rand_Fx` draws).
 
 use crate::rider::Rider;
-use crate::{ui, CharLib, GameTick, Mode, Opponents, RiderRes};
+use crate::{ui, GameTick, Mode, Opponents, RiderRes};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
@@ -764,7 +764,7 @@ impl RiderDrawEnv for DrawHost<'_> {
 }
 
 pub fn setup_spray(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    // Fallback soft round sprite when `chars/particles/<name>.png` is not extracted.
+    // STANDIN: a soft round sprite for the particle sheet without the player's disc (`particles::sheet`)
     let n = 32u32;
     let mut px = Vec::with_capacity((n * n * 4) as usize);
     for y in 0..n {
@@ -801,7 +801,6 @@ pub fn spray(
     game: Res<ui::Game>,
     mode: Res<Mode>,
     mut spray: ResMut<Spray>,
-    lib: Res<CharLib>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -815,23 +814,8 @@ pub fn spray(
     }
     if !spray.loaded {
         spray.loaded = true;
-        // STANDIN: our tools' PNG export of `data/textures/particle.ssh` (chars/particles), else a soft dot,
-        // for the game's own `.ssh` reader.
-        let dir = lib.dir.join("particles");
-        spray.textures = crate::particles::TEX_NAMES
-            .iter()
-            .map(|n| {
-                let img = image::open(dir.join(format!("{n}.png"))).ok()?.to_rgba8();
-                let (w, h) = img.dimensions();
-                Some(images.add(Image::new(
-                    bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                    bevy::render::render_resource::TextureDimension::D2,
-                    img.into_raw(),
-                    bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-                    RenderAssetUsages::default(),
-                )))
-            })
-            .collect();
+        // the game's particle sheet (`EffectsLoader_LoadTextures` 0x1caef8)
+        spray.textures = crate::particles::sheet(&mut images);
     }
 
     let in_menu = game.screen == ui::Screen::Menu;

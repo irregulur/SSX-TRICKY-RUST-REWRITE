@@ -430,9 +430,9 @@ and constant found so far, one file per system, with the function addresses. Don
 - **The game's HUD art:** with `chars/hud/` (HUDGAME.SSH's sheets as PNGs and the sprite table) the boost
   meter, the TRICKY letters and the uber orb are the game's own sprites, placed as in the game.
 - **Particles:** the levels' particle emitters run as in the game (snow blowers, torches, spray, the bursts
-  when you hit a gem, a sign or glass), with the game's motion and colour rules; drawn with a plain soft sprite
-  with the game's particle sprites when `chars/particles/<name>.png` are there (made from DATA/TEXTURES/PARTICLE.SSH
-  with `tools/ssh/ssh2png.py PARTICLE.SSH chars/particles`).
+  when you hit a gem, a sign or glass), with the game's motion and colour rules; drawn with the game's particle
+  sprites read from your disc's `data/textures/particle.ssh` with `TRICKY_DISC` (the board's spray and the snowfall
+  too), else with a plain soft sprite.
 - **Uber sets per board:** each board type has the rider's own uber animations (`chars/<rider>/uber_fr.json`,
   `uber_ex.json`, from fr/ex<Chr>Uber.afl), and every rider's signature uber is there on their own board type.
 - **Rivals:** how each rider feels about you carries from heat to heat in a circuit, worn down between heats.

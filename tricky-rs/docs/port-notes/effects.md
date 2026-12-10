@@ -74,7 +74,17 @@ STANDINs left in `src/spray.rs`:
 - ground point as `rider.pos` on snow (as `src/tracks.rs`);
 - `cParticleMan` hand trail tip positions derived from `board_bone_frame` (for skeleton bones `0x2f0/0x330` and
   `0x1f0/0x230`, G5);
-- particle sprite textures read from `chars/particles/<name>.png` with a soft-dot fallback (for the `.ssh` reader).
+- a soft dot for the particle sprites without the player's disc. With TRICKY_DISC the sheet is the game's (row
+  E1b2g8, below).
+
+**The particle sheet from the disc (row E1b2g8, proven):** `EffectsLoader_LoadTextures` 0x1caef8 loads
+`data/textures/particle.ssh` (0x391860) and finds its 38 shapes by the 12-byte name rows at 0x33edf0
+(`Shape_FindByName` 0x2c2528; a name not found leaves 0 in its slot; `mip1` is named twice, both slots get the
+first). `particles::sheet` (`src/particles.rs`) does the same once for the level emitters, the board effects
+(`src/spray.rs`) and the snowfall (`src/snow.rs`, slot 19 `str2`), each texture as the GS draws a texel modulated
+by the vertex colour (`ssh::Image::rgba_modulated`, the vertex colours being given as colour / 0x80). The PNG export
+it replaces was `rgba_full_range` (colours ×255/128), so the sprites drawn from it were up to twice as bright as
+the game's.
 
 ## Particle emitters (`Emitter_InitFromRecord`, `PBurst_*`, VU1 microcode at 0x31c288)
 

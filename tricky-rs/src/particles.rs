@@ -67,7 +67,7 @@ pub struct Particles {
     loaded: bool,
 }
 
-/// The particle sheet's names in the game's order (table 0x33edf0), as `chars/particles/<name>.png`.
+/// The particle sheet's names in the game's order (the 12-byte rows at 0x33edf0).
 pub(crate) const TEX_NAMES: [&str; 38] = [
     "part", "snfl", "clod", "spry", "halo", "brk1", "brk2", "brk3", "ndl1", "ndl2", "swd1", "swd2",
     "swp1", "swp2", "cnf1", "cnf2", "blb1", "blb2", "str1", "str2", "str3", "nois", "strk", "tral",
@@ -327,7 +327,7 @@ impl ParticleDrawEnv for DrawHost<'_> {
 }
 
 pub fn setup_particles(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    // Fallback soft round sprite when `chars/particles/<name>.png` is not extracted.
+    // STANDIN: a soft round sprite for the particle sheet without the player's disc (`sheet`)
     let n = 32u32;
     let mut px = Vec::with_capacity((n * n * 4) as usize);
     for y in 0..n {
@@ -369,7 +369,6 @@ pub fn particles(
     mut ps: ResMut<Particles>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
-    lib: Res<crate::CharLib>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     mut wa: Option<ResMut<crate::worldanim::WorldAnim>>,
@@ -377,25 +376,9 @@ pub fn particles(
     mut holders: Query<&mut Transform, With<ParticleMesh>>,
 ) {
     let level = &level.0;
-    // STANDIN: our tools' PNG export of `data/textures/particle.ssh` (chars/particles), else a soft dot,
-    // for the game's own `.ssh` reader.
     if !ps.loaded {
         ps.loaded = true;
-        let dir = lib.dir.join("particles");
-        ps.textures = TEX_NAMES
-            .iter()
-            .map(|n| {
-                let img = image::open(dir.join(format!("{n}.png"))).ok()?.to_rgba8();
-                let (w, h) = img.dimensions();
-                Some(images.add(Image::new(
-                    bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                    bevy::render::render_resource::TextureDimension::D2,
-                    img.into_raw(),
-                    bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
-                    RenderAssetUsages::default(),
-                )))
-            })
-            .collect();
+        ps.textures = sheet(&mut images);
         println!("particle sprites: {} of {}", ps.textures.iter().flatten().count(), TEX_NAMES.len());
     }
 
@@ -669,4 +652,49 @@ mod tests {
         }
         assert_eq!(f32::from_bits(burst.sys[0]), 0.0, "one-shot burst must finish at lifetime 0");
     }
+}
+
+/// The particle sheet's path (0x391860)
+const SHEET_PATH: &str = "data/textures/particle.ssh";
+
+/// The particle sheet, made textures once for every user (the level emitters, the board effects, the snowfall)
+static SHEET: std::sync::OnceLock<Vec<Option<Handle<Image>>>> = std::sync::OnceLock::new();
+
+/// `EffectsLoader_LoadTextures` 0x1caef8: the 38 shapes of `data/textures/particle.ssh` from the player's disc
+/// (TRICKY_DISC), found by the names at 0x33edf0 (`Shape_FindByName` 0x2c2528; a name not in the sheet leaves its
+/// slot empty, as the game's 0), in the table's order. Each is the texture as the GS draws it modulated by the
+/// draw's vertex colour (`ssh::Image::rgba_modulated`: the stored colour, alpha 0x80 full). Without a disc every
+/// slot is empty (the draws then use the soft dot, STANDIN: for running without the player's disc).
+pub(crate) fn sheet(images: &mut Assets<Image>) -> Vec<Option<Handle<Image>>> {
+    SHEET
+        .get_or_init(|| {
+            let ssh = (|| {
+                let disc = tricky_data::disc::Disc::open(&std::env::var("TRICKY_DISC").ok()?)
+                    .map_err(|e| eprintln!("particle sprites: {e}"))
+                    .ok()?;
+                let bytes = tricky_data::big::Files::new(disc)
+                    .load(SHEET_PATH)
+                    .map_err(|e| eprintln!("particle sprites: {SHEET_PATH}: {e}"))
+                    .ok()??;
+                tricky_data::ssh::SshFile::open(&bytes).map_err(|e| eprintln!("particle sprites: {SHEET_PATH}: {e}")).ok()
+            })();
+            TEX_NAMES
+                .iter()
+                .map(|n| {
+                    let img = ssh.as_ref()?.find(n)?.image.as_ref()?;
+                    Some(images.add(Image::new(
+                        bevy::render::render_resource::Extent3d {
+                            width: img.width as u32,
+                            height: img.height as u32,
+                            depth_or_array_layers: 1,
+                        },
+                        bevy::render::render_resource::TextureDimension::D2,
+                        img.rgba_modulated(),
+                        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                        RenderAssetUsages::default(),
+                    )))
+                })
+                .collect()
+        })
+        .clone()
 }

@@ -6,7 +6,7 @@
 //! The VU's sprites come out on the screen; we put each back in the world through the inverse of the matrix we gave
 //! the program (the same pixels, with the depth test the GS would make).
 
-use crate::{ui, CharLib, GameTick};
+use crate::{ui, GameTick};
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
@@ -155,28 +155,21 @@ pub fn setup_snow(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut 
 #[allow(clippy::too_many_arguments)]
 pub fn snow(tick: Res<GameTick>, game: Res<ui::Game>, snow: Option<ResMut<Snow>>, cam: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     mut holder: Query<(&mut Transform, &Mesh3d, &MeshMaterial3d<StandardMaterial>), With<SnowMesh>>, mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, lib: Res<CharLib>, race: Option<Res<crate::RaceRes>>, mut loaded: Local<bool>) {
+    mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, race: Option<Res<crate::RaceRes>>, mut loaded: Local<bool>) {
     let (Some(mut s), Ok((camera, gt)), Ok((mut tf, mesh, mat))) = (snow, cam.single(), holder.single_mut()) else { return };
     if !*loaded {
         *loaded = true;
         // The draw's texture is gApp+0x30's +0x4c: `EffectsLoader_LoadTextures` 0x1caef8 fills gApp+0x30 with
         // data/textures/particle.ssh's shapes by the names at 0x33edf0, so +0x4c is the 20th, "str2".
-        // STANDIN: our tools' PNG export of that shape (chars/particles), else a soft dot, for the game's own
-        // .ssh reader
-        let name = crate::particles::TEX_NAMES[0x4c / 4];
-        let (w, h, px) = image::open(lib.dir.join("particles").join(format!("{name}.png"))).ok().map(|i| {
-            let i = i.to_rgba8();
-            let (w, h) = i.dimensions();
-            (w, h, i.into_raw())
-        }).unwrap_or_else(|| {
+        let tex = crate::particles::sheet(&mut images)[0x4c / 4].clone().or_else(|| {
+            // STANDIN: a soft dot without the player's disc
             let px = (0..32 * 32).flat_map(|k| {
                 let (dx, dy) = ((k % 32) as f32 / 15.5 - 1.0, (k / 32) as f32 / 15.5 - 1.0);
                 [255, 255, 255, ((1.0 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0) * 255.0) as u8]
             }).collect();
-            (32, 32, px)
+            Some(images.add(Image::new(bevy::render::render_resource::Extent3d { width: 32, height: 32, depth_or_array_layers: 1 },
+                bevy::render::render_resource::TextureDimension::D2, px, bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default())))
         });
-        let tex = Some(images.add(Image::new(bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            bevy::render::render_resource::TextureDimension::D2, px, bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default())));
         if let Some(m) = materials.get_mut(&mat.0) {
             m.base_color_texture = tex;
         }
