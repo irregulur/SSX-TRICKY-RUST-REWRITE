@@ -1385,7 +1385,7 @@ impl crate::sky::SkyEnv for Env {
         for (k, b) in path.iter().chain([0u8].iter()).enumerate() {
             m.w8(p + k as u32, *b);
         }
-        let r = self.game(m, crate::sky::TEXTURE_TABLE, &[crate::sky::WORLD, p, word], &[]);
+        let r = self.game(m, crate::sky::LOAD_TEXTURES, &[crate::sky::WORLD, p, word], &[]);
         (r, m.r32(word))
     }
     // STANDIN: the start host draws no sky yet (the sky box's draw, row E1k2h)

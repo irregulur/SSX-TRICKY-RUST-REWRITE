@@ -85,8 +85,8 @@ fn vanswer(func: u32, this: u32, args: &[u32]) -> u32 {
 fn canswer(func: u32, args: &[u32]) -> u32 {
     match func {
         s::MODEL_FIRST => mix(args[0] ^ args[1]),
-        s::MODEL_PART => PARTS + 0x50 * args[1],
-        s::MODEL_MATERIAL => MATS + 0x200 * args[1],
+        s::GET_MATERIAL => PARTS + 0x50 * args[1],
+        s::GET_PATCH => MATS + 0x200 * args[1],
         s::COURSE_INFO => INFOSTR + 0x10 * (mix(args[1]) % 5),
         _ => 0,
     }
@@ -201,11 +201,11 @@ fn sky_matches_the_original() {
     for (f, n) in [
         (s::MEM_FREE, 1),
         (s::DELETE, 1),
-        (s::MODEL_RELEASE, 2),
+        (s::TRY_RESOLVE_MODELS, 2),
         (s::MODEL_CONSTRUCT, 1),
         (s::MODEL_FIRST, 2),
-        (s::MODEL_PART, 2),
-        (s::MODEL_MATERIAL, 2),
+        (s::GET_MATERIAL, 2),
+        (s::GET_PATCH, 2),
         (s::COURSE_INFO, 2),
         (s::BASE_CONSTRUCT, 2),
         (s::BASE_DESTRUCT, 2),
@@ -227,7 +227,7 @@ fn sky_matches_the_original() {
         });
     }
     let l = log.clone();
-    r.stub(s::TEXTURE_TABLE, move |c, m| {
+    r.stub(s::LOAD_TEXTURES, move |c, m| {
         assert_eq!(c.gpr(4) as u32, s::WORLD);
         let path = cread(m, c.gpr(5) as u32);
         let (ok, t) = table_answer(&path);
@@ -485,7 +485,7 @@ fn sky_matches_the_original() {
             assert_eq!(r.cpu.gpr(2) as u32, v, "case {case}: {func:#x} answer");
         }
         assert_eq!(*log.borrow(), ours.log, "case {case}: {func:#x} calls");
-        loads += ours.log.iter().filter(|c| matches!(c, Call::C(s::MODEL_RELEASE, _))).count();
+        loads += ours.log.iter().filter(|c| matches!(c, Call::C(s::TRY_RESOLVE_MODELS, _))).count();
         draws += ours.log.iter().filter(|c| matches!(c, Call::Draw(..))).count();
         if kind == 9 && m.r32(NODE + 0xc) != 0 {
             found += 1;

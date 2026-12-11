@@ -47,12 +47,12 @@ pub const MEM_FREE: u32 = 0x14a040;
 pub const DELETE: u32 = 0x114f80;
 pub const FILE_EXISTS: u32 = 0x2c7e38;
 pub const FILE_LOAD: u32 = 0x2c8a70;
-pub const MODEL_RELEASE: u32 = 0x255df0;
+pub const TRY_RESOLVE_MODELS: u32 = crate::courseload::TRY_RESOLVE_MODELS;
 pub const MODEL_CONSTRUCT: u32 = 0x2555a8;
 pub const MODEL_FIRST: u32 = 0x2522e0;
-pub const MODEL_PART: u32 = 0x254af0;
-pub const MODEL_MATERIAL: u32 = 0x2549f8;
-pub const TEXTURE_TABLE: u32 = 0x2609d0;
+pub const GET_MATERIAL: u32 = crate::course_resolve::GET_MATERIAL;
+pub const GET_PATCH: u32 = crate::course_resolve::GET_PATCH;
+pub const LOAD_TEXTURES: u32 = crate::texremap::LOAD_TEXTURES;
 pub const COURSE_INFO: u32 = 0x186350;
 pub const BASE_CONSTRUCT: u32 = 0x17cf50;
 pub const BASE_DESTRUCT: u32 = 0x17cfe0;
@@ -149,10 +149,11 @@ pub fn model_by_index(m: &mut Mem, env: &mut dyn SkyEnv, sky: u32, id: u32) -> u
 }
 
 /// `Course_RemapSkyTextures` 0x185dd0(sky, layer, textures' path): the world's texture table for the file
-/// (0x2609d0; nothing when it answers 0); then each of the model's parts (its data's +0x14 of them, 0x254af0) has its
-/// four texture shorts (when not negative) and its +0x44 list of words looked up in the table (the part's first short
-/// then the list's first word's low half), and each material (+8 of them, 0x2549f8) its four shorts at +0x1b0 unless
-/// the flags at +0x1ac say 5 for it; the table freed (when there is one)
+/// (`World_LoadTextures` 0x2609d0; nothing when it answers 0); then each of the model's materials (its data's +0x14 of
+/// them, `Course_GetMaterial` 0x254af0) has its four texture shorts (when not negative) and its +0x44 list of words
+/// looked up in the table (the material's first short then the list's first word's low half), and each patch (+8 of
+/// them, `Course_GetPatch` 0x2549f8) its four shorts at +0x1b0 unless the flags at +0x1ac say 5 for it; the table
+/// freed (when there is one)
 pub fn remap_textures(m: &mut Mem, env: &mut dyn SkyEnv, _sky: u32, l: u32, path: &[u8]) {
     let (ok, table) = env.texture_table(m, path);
     if ok == 0 {
@@ -162,7 +163,7 @@ pub fn remap_textures(m: &mut Mem, env: &mut dyn SkyEnv, _sky: u32, l: u32, path
     let parts = m.r32(m.r32(l + 4) + 0x14) as i32;
     let mut i = 0;
     while i < parts {
-        let p = env.call(m, MODEL_PART, &[l, i as u32]);
+        let p = env.call(m, GET_MATERIAL, &[l, i as u32]);
         for k in 0..4 {
             let v = m.r16(p + 2 * k) as i16 as i32;
             if v >= 0 {
@@ -186,7 +187,7 @@ pub fn remap_textures(m: &mut Mem, env: &mut dyn SkyEnv, _sky: u32, l: u32, path
     }
     let mats = m.r32(m.r32(l + 4) + 8) as i32;
     for i in 0..mats.max(0) as u32 {
-        let q = env.call(m, MODEL_MATERIAL, &[l, i]);
+        let q = env.call(m, GET_PATCH, &[l, i]);
         for k in 0..4 {
             let at = q + 0x1b0 + 2 * k;
             let v = m.r16(at) as i16 as i32;
@@ -207,7 +208,8 @@ pub fn remap_textures(m: &mut Mem, env: &mut dyn SkyEnv, _sky: u32, l: u32, path
 
 /// `Course_LoadSky` 0x185c28(sky, name): `data/models/<name>.pbd` (and its `.ssh`) into the next layer: none with ten
 /// loaded or no such file (−1); the file loaded and handed to the layer (slot +0x30); when it takes it, its textures
-/// remapped, the layer counted and the loaded file released (0x255df0). The layer's number
+/// remapped, the layer counted and its models' DMA resolved (`CourseDma_TryResolveModels` 0x255df0). The layer's
+/// number
 pub fn load_sky(m: &mut Mem, env: &mut dyn SkyEnv, sky: u32, name: u32) -> i32 {
     let fmt = cstr(m, PATH_FORMAT);
     let nm = cstr(m, name);
@@ -228,7 +230,7 @@ pub fn load_sky(m: &mut Mem, env: &mut dyn SkyEnv, sky: u32, name: u32) -> i32 {
     }
     remap_textures(m, env, sky, l, &textures);
     set_layer_count(m, sky, n + 1);
-    env.call(m, MODEL_RELEASE, &[l, data]);
+    env.call(m, TRY_RESOLVE_MODELS, &[l, data]);
     n as i32
 }
 

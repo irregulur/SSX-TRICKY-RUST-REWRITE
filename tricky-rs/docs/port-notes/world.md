@@ -980,7 +980,7 @@ build, `Lights_Build` and the renderer are calls out. This adds to the F1c secti
   - `Course_LoadSky` 0x185c28 formats both paths first ("data/models/%s%s" with ".pbd" and ".ssh"). With 10 layers
     or no such file it answers −1. Otherwise the loaded file goes to the next layer's slot +0x30. A non-zero answer
     there leaves the count as it was but still answers the layer's number. On 0 the textures are remapped, the
-    layer counted, and the file released (0x255df0).
+    layer counted, and its models' DMA resolved (`CourseDma_TryResolveModels` 0x255df0; called "released" here before E1k2g2h).
   - `Course_RemapSkyTextures` 0x185dd0: 0x2609d0 (the world 0x346488, the .ssh path, a word it fills) gives the
     table. Nothing is done when it answers 0. Each part's four shorts (not negative) take the low half of their
     table word. Each word of its +0x44 list (count first) takes its table word, and then the part's first short is
