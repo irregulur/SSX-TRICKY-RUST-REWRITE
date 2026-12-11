@@ -8414,3 +8414,4 @@ G 26957c ListOp_EmptyHook
 G 2bb090 SpeechLib_BankTableBytes
 G 21c348 Audio_ScheduleEventBitOff
 G 21c370 Audio_EventBitOffTimer
+D 3d2d70 gCourse_DefaultPhys

@@ -823,6 +823,23 @@ impl Env {
                 let buf = self.stack(0x400);
                 crate::courseload::load_render_data(m, self, x(0), x(1), buf);
             }
+            // the `.ssf` (`Course_LoadSphereTrees` 0x25f598, its frame 0xb0 bytes) and what it calls: the trees'
+            // constructor (0x239ba8) and load (`SphTree_Load` 0x239340, its frame 0x50), the trees' cache made
+            // (`SphereTreeCache_Init` 0x238af0) and destroyed (0x23b520) on the loader's frame
+            crate::sphload::LOAD_SPHERE_TREES => {
+                let sp = self.stack(crate::sphload::FRAME);
+                crate::sphload::load_sphere_trees(m, self, x(0), x(1), sp);
+            }
+            crate::sphload::SPHERE_TREE_CTOR => return crate::sphload::sphere_tree_construct(m, x(0)),
+            crate::sphload::SPH_TREE_LOAD => {
+                let sp = self.stack(crate::sphload::LOAD_FRAME);
+                return crate::sphload::sph_tree_load(m, self, x(0), x(1), x(2), sp);
+            }
+            crate::sphload::CACHE_INIT => {
+                let (na, da, nb, db) = (x(1) as i32, x(2) as i32, x(3) as i32, x(4) as i32);
+                crate::rendertail::sphere_tree_cache_init(m, self, x(0), na, da, nb, db);
+            }
+            crate::sphload::CACHE_DTOR => crate::rendertail::sphere_tree_buf_cache_dtor(m, self, x(0), x(1)),
             crate::courseload::COLL_CACHE_INIT => crate::patch_cache::init_coll(m, self, x(0), x(1)),
             crate::courseload::SHAPE_FIND => return crate::shapelib::find_by_name(m, x(0), x(1)),
             crate::courseload::SKY_INIT_LAYERS => crate::sky::init_layers(m, self, x(0)),
@@ -1310,6 +1327,12 @@ impl crate::course_resolve::ResolveEnv for Env {
     }
     fn call_f(&mut self, m: &mut Mem, f: u32, args: &[u32], f12: f32) -> u32 {
         self.game(m, f, args, &[F(f12)])
+    }
+}
+
+impl crate::rendertail::RenderEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
     }
 }
 

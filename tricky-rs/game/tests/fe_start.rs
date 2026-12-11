@@ -76,10 +76,19 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     assert!(ltg != 0 && pbd != 0, "the world's grid and data");
     assert_eq!(m.r32(w + 0xc), m.r32(w + 8) + 0x3e80, "the index tables");
     assert!(m.r32(ltg + 0x4c) > ltg && m.r32(pbd + 0x54) > pbd, "the files resolved");
+    // the `.ssf` loaded (row E1k2g2e, `Course_LoadSphereTrees` 0x25f598): kept at +0x14 with its offsets made
+    // addresses, every object given its physics record (+0xec; its flags at +0xe8 are the front end's after it)
+    assert!(h.env.loaded.iter().any(|l| l == "|data/models/ssxfe.ssf"), "the .ssf loaded");
+    let ssf = m.r32(w + 0x14);
+    assert!(ssf != 0 && m.r16(ssf + 4) == 0x1500 && m.r32(ssf + 0x38) > ssf, "the .ssf kept and resolved");
+    let inst = tricky_game::course_lookup::instance(&m, w, 0);
+    let rec = m.r32(inst + 0xec);
+    let recs = m.r32(ssf + 0x38);
+    assert!(rec >= recs && (rec - recs) % 0x18 == 0, "the first object's physics record");
     assert_eq!(
-        &unknown[..5],
-        &[0x25f598, 0x255df0, 0x2606f8, 0x260898, 0x13bad8],
-        "the first calls not answered: the sphere trees, the models' DMA, the remaps, the start script"
+        &unknown[..4],
+        &[0x255df0, 0x2606f8, 0x260898, 0x13bad8],
+        "the first calls not answered: the models' DMA, the remaps, the start script"
     );
     let _ = std::fs::remove_dir_all(&card);
 }

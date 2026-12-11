@@ -184,6 +184,7 @@ pub mod scenery;
 pub mod speech;
 pub mod score;
 pub mod script;
+pub mod sphload;
 pub mod sphtree;
 pub mod spriteload;
 pub mod spin;

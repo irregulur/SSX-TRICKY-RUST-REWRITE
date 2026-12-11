@@ -551,10 +551,20 @@ ids 0x37ab50, rows 0x37b260 and counts 0x37b2d8; `RaceScene_Construct` 0x169640 
 0x15a990 (`AnimData_Construct` 0x158c38 on 0x3211a8: its archive `cAsyncBigFile::cAsyncBigFile` 0x23bd10, whose first
 makes the archives' lock, `RecMutex_Create` 0x2cf468 on the kernel's `CreateSema` 0x3067e0, whose ids the host hands
 out in order; the archive's vf1 / vf2 do nothing). Row E1k2g2d hosts the world's resolve (`Resolve` 0x252350 and every step it
-reaches, `course_resolve::answer`; see files.md): the front end's grid and data are resolved in place. Not hosted
-yet (the first calls left unanswered): the sphere trees
-0x25f598 (E1k2g2e), the models' DMA 0x255df0 and the remaps 0x2606f8 / 0x260898 (E1k2g2f), the start script 0x13bad8
-(E1k2g2g).
+reaches, `course_resolve::answer`; see files.md): the front end's grid and data are resolved in place. Row E1k2g2e
+hosts the `.ssf` (`sphload.rs`): `Course_LoadSphereTrees` 0x25f598 on its 0xb0-byte frame, `SphereTree::SphereTree`
+0x239ba8, `SphTree_Load` 0x239340 on its 0x50-byte frame, the trees' cache made and destroyed on the loader's frame
+(`rendertail`'s 0x238af0 / 0x23b520). Proven (read from the code, checked byte for byte on all 12 courses in
+`tests/sphload_game.rs`): every object first gets `gCourse_DefaultPhys` 0x3d2d70 (1000.0, 0.5, flags 0x30000, −1,
+halfwords +0x12 / +0x14 −1) at +0xec and its flags at +0xe8, then, when the `.ssf` is there (+4 0x1500, +0x3c the
+objects' count; else freed), its own record from the file's +0x38 table (bit 0x2000 of the flags' top half sets 0x10
+in the object's +0xc0 +0x10); the spline segments get +0x18 / +0x24 from the +0x48 pairs; the sphere trees ("SphereTrees"
+blocks, 0x150 bytes each, `bxSphereTree`'s table 0x3a4018 over `SphereTree`'s 0x3a40b8) and the poly models ("Poly
+Models" blocks, 0x14 bytes each) are made on the game's heap and kept at w+0x18 / +0x1c and w+0x20 / +0x24. Not
+proven: the constructor's own 0x10-byte frame (where it builds the (0, 0, 0, 1) it stores at +0x90) is not written
+by the port; the game reads the halfword at 4 when `File_Load` gives 0 for a file that exists (the port treats it as
+a wrong file). Not hosted yet (the first calls left unanswered): the models' DMA 0x255df0 and the remaps 0x2606f8 /
+0x260898 (E1k2g2f), the start script 0x13bad8 (E1k2g2g).
 
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
