@@ -32,7 +32,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
-| E1k2g2e | Split of E1k2g2: `Course_LoadSphereTrees` 0x25f598 (the `.ssf`) on the game's memory, answered in the start host | any | E1k2g2d | | Rust-struct port: `tricky_data::ssf`, `world.rs` |
+| E1k2g2e | Split of E1k2g2: `Course_LoadSphereTrees` 0x25f598 (the `.ssf`) on the game's memory, answered in the start host | any | E1k2g2d | irregulur/lynx (2026-12-11) | Rust-struct port: `tricky_data::ssf`, `world.rs` |
 | E1k2g2f | Split of E1k2g2: the models' DMA (`CourseDma_TryResolveModels` 0x255df0, ported in `course_dma.rs`) and the texture / lightmap remaps (`Course_RemapTextures` 0x2606f8, `Course_RemapLightmapTextures` 0x260898) answered in the start host | any | E1k2g2d | | |
 | E1k2g2g | Split of E1k2g2: the start script (`World_RunScript` 0x13bad8, `World_FindScript` 0x260dd8) on the game's memory in the start host | any | E1k2g2e | | `cellhost.rs` has it on its own data |
 | E1k2g3 | Split of E1k2f: vf1's steps 6 and 7: the fog (0x1c9b20), the sprites (0x1f1580, 0x1f9970, 0x1f9f38), the riders' archives (0x23c9d0, 0x23bd10, 0x201b50/0x201788/0x201c10), the profiles' places, the 12 characters (0x265ed8, 0x267b18), the camera (0x26b3f8) and the groups | any | E1k2g2g | | |
