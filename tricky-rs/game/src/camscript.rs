@@ -221,6 +221,71 @@ pub fn stop(obj: &mut [u32], flag: bool, env: &mut dyn ScriptEnv) {
     }
 }
 
+/// The camera object's words [`stop`] reads and writes (to +0xeb0)
+const STOP_WORDS: u32 = 0xec0 / 4;
+
+/// [`stop`] on the camera object at `cam` in the game's memory, its calls made by the game's addresses through
+/// `call(memory, function, arguments)`: `Speech_StopCamScriptLine` 0x231318 and `BankMonitor_ResetTimers` 0x20c3e8
+/// (the sound manager 0x343050), `Race_GetRider` 0x1814a8 (gApp+0x730, j) and `AnimCtl_Reset` 0x15ee30 (the rider
+/// +0x46c0) for each of `gRace_EntryCount` (0x32db6c) riders
+pub fn stop_mem(m: &mut crate::pf::Mem, cam: u32, flag: bool, call: &mut dyn FnMut(&mut crate::pf::Mem, u32, &[u32]) -> u32) {
+    let mut obj: Vec<u32> = (0..STOP_WORDS).map(|k| m.r32(cam + 4 * k)).collect();
+    let mut env = MemStop { m: &mut *m, call };
+    stop(&mut obj, flag, &mut env);
+    for (k, &w) in obj.iter().enumerate() {
+        m.w32(cam + 4 * k as u32, w);
+    }
+}
+
+/// The sound manager (`DAT_00343050`) and the race's entry count (`gRace_EntryCount`)
+const SOUND_MAN: u32 = 0x343050;
+const ENTRY_COUNT: u32 = 0x32db6c;
+
+struct MemStop<'a> {
+    m: &'a mut crate::pf::Mem,
+    call: &'a mut dyn FnMut(&mut crate::pf::Mem, u32, &[u32]) -> u32,
+}
+
+impl KeyEnv for MemStop<'_> {
+    fn key(&mut self, _i: i32) -> crate::campath::Key {
+        unreachable!("CamScript_Stop evaluates no path")
+    }
+}
+
+impl ScriptEnv for MemStop<'_> {
+    fn owner(&mut self, _ptr: u32) -> Owner {
+        unreachable!("CamScript_Stop evaluates no path")
+    }
+    fn smooth(&mut self, _obj: &mut [u32]) {
+        unreachable!("CamScript_Stop smooths nothing")
+    }
+    fn cut_fade(&mut self, _obj: &mut [u32]) {
+        unreachable!("CamScript_Stop fades nothing")
+    }
+    fn audio_cut(&mut self) {
+        let s = self.m.r32(SOUND_MAN);
+        (self.call)(self.m, 0x20c3e8, &[s]);
+    }
+    fn find_owner(&mut self) -> u32 {
+        unreachable!("CamScript_Stop starts no path")
+    }
+    fn first_position(&mut self, _owner: u32) -> [f32; 3] {
+        unreachable!("CamScript_Stop starts no path")
+    }
+    fn audio_stop(&mut self) {
+        let s = self.m.r32(SOUND_MAN);
+        (self.call)(self.m, 0x231318, &[s]);
+    }
+    fn entry_count(&mut self) -> i32 {
+        self.m.r32(ENTRY_COUNT) as i32
+    }
+    fn reset_rider_anim(&mut self, j: i32) {
+        let race = self.m.r32(self.m.r32(crate::replaymgr::GAPP) + 0x730);
+        let r = (self.call)(self.m, 0x1814a8, &[race, j as u32]);
+        (self.call)(self.m, 0x15ee30, &[r + 0x46c0]);
+    }
+}
+
 /// `CamScript_IsRunning` 0x175e50: the script's state, except 0 once it holds on a still camera (+0x3c and +0x40
 /// both 1).
 pub fn is_running(obj: &[u32]) -> u32 {

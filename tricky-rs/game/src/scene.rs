@@ -62,6 +62,18 @@ pub trait SceneEnv {
     fn first_marker_frame(&mut self, rider: u32, clip: i32) -> i32;
 }
 
+/// `RaceScene_Reset` 0x169688(scene) on the game's memory: no selection (+0x43c 0), the scene 0x10 (+0)
+pub fn reset_mem(m: &mut crate::pf::Mem, s: u32) {
+    m.w32(s + 0x43c, 0);
+    m.w32(s, 0x10);
+}
+
+/// `RaceScene_Construct` 0x169640(scene) on the game's memory: reset; `scene`
+pub fn construct_mem(m: &mut crate::pf::Mem, s: u32) -> u32 {
+    reset_mem(m, s);
+    s
+}
+
 impl RaceScene {
     /// `RaceScene_Reset` 0x169688: no selection, the scene 0x10
     pub fn reset(&mut self) {

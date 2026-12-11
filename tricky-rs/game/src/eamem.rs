@@ -257,6 +257,21 @@ fn unlink(m: &mut Mem, b: u32) {
     m.w16(b + 2, m.r16(b + 2) & !FREE);
 }
 
+/// The recursive locks' records (0x34fdf8: two words per semaphore id)
+pub const REC_MUTEXES: u32 = 0x34fdf8;
+
+/// `RecMutex_Create` 0x2cf468: a semaphore made (the kernel's `CreateSema` 0x3067e0 on its parameters at `sp`:
+/// +4 and +8 (the most and the first count) 1), its record's two words cleared; the semaphore's id
+pub fn rec_mutex_create(m: &mut Mem, sp: u32, create_sema: &mut dyn FnMut(&mut Mem, u32) -> u32) -> u32 {
+    m.w32(sp + 8, 1);
+    m.w32(sp + 4, 1);
+    let id = create_sema(m, sp);
+    let at = REC_MUTEXES.wrapping_add(id << 3);
+    m.w32(at + 4, 0);
+    m.w32(at, 0);
+    id
+}
+
 /// `EAMem_InitHeap` 0x2cd278: heap number `id` (its low 4 bits) made in `size` bytes at `base`, named `name` (an
 /// address). `align`: where blocks start (a power of two); `big_align`: the first free block's alignment, and the
 /// one `EAMem_AllocEx` uses with flag 0x40; `after`: bytes kept after each block's data; `bend`: "BEND" after every

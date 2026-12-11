@@ -287,3 +287,64 @@ pub fn static_init_ground_motion(m: &mut Mem) {
     init_header_vectors(m, 0x3bbea0);
     m.w32(0x31d308, q.0.to_bits());
 }
+
+/// The six static initializers that also construct objects: each writes its constants as [`BLOCK_INITS`] does
+/// (read from their disassembly), then builds its object on the game's memory.
+pub const OBJECT_INITS: [u32; 6] = [0x26d260, 0x178e40, 0x177c60, 0x169d58, 0x167180, 0x15a990];
+
+/// `StaticInit_CheatCodes` 0x26d260: the header's vectors and a record at 0x3d2f38, and the widgets' event record
+/// (`fe_widget::EVENT` 0x347e10) constructed: +0 0, +0x3c 1, the byte +0x34 0, +0x38 1, +0x40 / +0x48 / +0x4c 0,
+/// then not picked (`FE3DPlayer_ClearPick` 0x265bb8: the byte +0x44 -1)
+pub fn static_init_cheat_codes(m: &mut Mem) {
+    init_blocks(m, 0x3d2f38, HR);
+    let e = crate::fe_widget::EVENT;
+    m.w32(e, 0);
+    m.w32(e + 0x3c, 1);
+    m.w8(e + 0x34, 0);
+    m.w32(e + 0x38, 1);
+    m.w32(e + 0x40, 0);
+    m.w32(e + 0x48, 0);
+    m.w32(e + 0x4c, 0);
+    crate::fe_manager::player_reset(m, e);
+}
+
+/// `StaticInit_Camera2` 0x178e40: a record and the header's vectors at 0x3cdb98, the eight camera animations at
+/// 0x3366a0 (0x40 apart) given their table (`CamAnimation` 0x37ee70), then the second camera (0x3368b0) built
+/// (`BxCamera_Init` 0x173820)
+pub fn static_init_camera2(m: &mut Mem, env: &mut dyn crate::camera_ctl::CamCtlEnv) {
+    init_blocks(m, 0x3cdb98, RH);
+    for k in 0..8 {
+        m.w32(0x3366a0 + 0x40 * k, crate::camera_ctl::VT_CAM_ANIMATION);
+    }
+    crate::camera_ctl::bx_camera_init(m, env, 0x3368b0);
+}
+
+/// `StaticInit_Cam` 0x177c60: the axes and the header's vectors at 0x3cdb28, then the main camera (0x335730) built
+/// (`BxCamera_Init` 0x173820)
+pub fn static_init_cam(m: &mut Mem, env: &mut dyn crate::camera_ctl::CamCtlEnv) {
+    init_blocks(m, 0x3cdb28, AH);
+    crate::camera_ctl::bx_camera_init(m, env, 0x335730);
+}
+
+/// `StaticInit_RaceScene` 0x169d58: the header's vectors at 0x3cbff8, the pre-race selection (0x32ecf0) cleared and
+/// the scene index built (`PreRaceSel_BuildSceneIndex` 0x168360), the race scene (0x32edc0) constructed
+/// (`RaceScene_Construct` 0x169640)
+pub fn static_init_race_scene(m: &mut Mem) {
+    init_blocks(m, 0x3cbff8, &[H(0)]);
+    crate::roster::build_scene_index(m, 0x32ecf0);
+    crate::scene::construct_mem(m, 0x32edc0);
+}
+
+/// `StaticInit_Career` 0x167180: the header's vectors at 0x3cbf98, the career (0x32b390) constructed
+/// (`Career_Construct` 0x161730)
+pub fn static_init_career(m: &mut Mem) {
+    init_blocks(m, 0x3cbf98, &[H(0)]);
+    crate::career::construct(m, 0x32b390);
+}
+
+/// `StaticInit_AnimLayer` 0x15a990: the header's vectors at 0x3bc500, the animation bank (`animdata::BANK` 0x3211a8)
+/// constructed (`AnimData_Construct` 0x158c38, which makes its archive with `cAsyncBigFile::cAsyncBigFile` 0x23bd10)
+pub fn static_init_anim_layer(m: &mut Mem, env: &mut dyn crate::animseq::SeqEnv) {
+    init_blocks(m, 0x3bc500, &[H(0)]);
+    crate::animdata::construct(m, env, crate::animdata::BANK);
+}

@@ -47,11 +47,20 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     assert_eq!(m.r32(fe + 0x1c), 0, "the front end's archive deleted");
     let unknown = &h.env.unknown;
     eprintln!("unanswered: {unknown:x?}");
-    eprintln!("skipped: {:x?}", h.env.skipped_ctors);
-    // step 5 (row E1k2g2): the static constructors `__main` runs (the world's and the sky's hosted, the rest skipped),
-    // then the front end's course (`Course_LoadRenderData` 0x25edf0 on `gWorld`): the specular textures from
-    // `specmap.ssh`, the patch cache with one record, the grid and the course's data loaded
-    assert_eq!(h.env.skipped_ctors.len(), 6, "the static constructors not hosted");
+    // step 5 (row E1k2g2): the static constructors `__main` runs, every one hosted (row E1k2g2c2: the six that build
+    // objects too), then the front end's course (`Course_LoadRenderData` 0x25edf0 on `gWorld`): the specular textures
+    // from `specmap.ssh`, the patch cache with one record, the grid and the course's data loaded
+    let ctors = tricky_game::crt::ctors(m);
+    assert!(unknown.iter().all(|f| !ctors.contains(f)), "static constructors not hosted: {unknown:x?}");
+    assert_eq!(m.r32(0x3211a8 + 0x710 + 0x10), tricky_game::asyncbig::VT, "the animation bank's archive");
+    assert_ne!(m.r32(tricky_game::asyncbig::FILES), 0, "the archives' count");
+    assert_eq!(m.r8(0x347e10 + 0x44), 0xff, "the widgets' event record not picked");
+    assert_eq!(m.r32(0x32edc0), 0x10, "the race scene");
+    assert_eq!(m.r32(0x32ecf0 + 0xc8), 0xc, "the pre-race selection cleared");
+    assert_eq!((m.r32(0x335258), m.r32(0x3cd620 + 4 * 77)), (0, 77), "the career's tables");
+    for cam in [0x335730, 0x3368b0] {
+        assert_eq!(m.r32(cam + 0xeb8), 0x3830a8, "the camera {cam:#x} built");
+    }
     assert_eq!(m.r32(0x346488 + 0x10), 0x388350, "the world made (`cCourseResolve`)");
     assert_ne!(m.r32(0x33efb8), 0, "the light manager");
     let r = m.r32(APP + 0x724);

@@ -63,6 +63,59 @@ impl Default for PreRaceSel {
     }
 }
 
+/// `PreRaceSel_Clear` 0x1686a8(sel) on the game's memory: as [`PreRaceSel::default`]
+pub fn sel_clear(m: &mut crate::pf::Mem, sel: u32) {
+    for k in 0..5 {
+        m.w32(sel + 0x10 - 4 * k, 0xc);
+    }
+    for k in 0..15 {
+        m.w32(sel + 0x14 + 4 * k, 0x1ad);
+        m.w32(sel + 0x50 + 4 * k, 0x39);
+        m.w32(sel + 0x8c + 4 * k, 0);
+    }
+    m.w32(sel + 0xc8, 0xc);
+}
+
+/// The scene index `PreRaceSel_BuildSceneIndex` builds (0x3cc028, ten bytes an id) and what it builds it from: the
+/// 901 ids (0x37ab50, signed shorts), the twenty six-byte rows (0x37b260) and the twenty counts (0x37b2d8, shorts)
+pub const SCENE_INDEX: u32 = 0x3cc028;
+pub const SCENE_IDS: u32 = 0x37ab50;
+pub const SCENE_ROWS: u32 = 0x37b260;
+pub const SCENE_COUNTS: u32 = 0x37b2d8;
+
+/// `PreRaceSel_BuildSceneIndex` 0x168360(sel): the selection cleared, then the scene index built on the game's
+/// memory (the ids, rows and counts copied to the stack first, so as read before any write), as
+/// [`crate::fxrand::scene_table_a`]: an id unlike the one before gets the current row's six bytes, its position
+/// (+6) and a count of 1 (+8); a repeated id adds one to its count. Returns `sel`.
+pub fn build_scene_index(m: &mut crate::pf::Mem, sel: u32) -> u32 {
+    sel_clear(m, sel);
+    let ids: Vec<i16> = (0..0x385).map(|i| m.r16(SCENE_IDS + 2 * i) as i16).collect();
+    let rows: Vec<u8> = (0..0x78).map(|i| m.r8(SCENE_ROWS + i)).collect();
+    let counts: Vec<i16> = (0..20).map(|i| m.r16(SCENE_COUNTS + 2 * i) as i16).collect();
+    let (mut cnt, mut row, mut prev) = (0i32, 0usize, 0x1adi32);
+    for (i, &id) in ids.iter().enumerate() {
+        cnt += 1;
+        let id = id as i32;
+        if (counts[row] as i32) < cnt {
+            cnt = 1;
+            row += 1;
+        }
+        let at = SCENE_INDEX.wrapping_add((id * 10) as u32);
+        if id == prev {
+            let c = m.r16(at + 8).wrapping_add(1);
+            m.w16(at + 8, c);
+        } else {
+            prev = id;
+            for k in 0..6 {
+                m.w8(at + k, rows[6 * row + k as usize]);
+            }
+            m.w16(at + 6, i as u16);
+            m.w16(at + 8, 1);
+        }
+    }
+    sel
+}
+
 /// `PreRaceSel_MatchRow` 0x1687f0(sel, a, b, c, d, row): how well a 12-byte table row's four selector bytes fit
 /// the wanted values: each byte equal to its wanted value (or the second wildcard) adds one, the first wildcard
 /// (12, 13, 10, 3) matches without adding, anything else is -1.

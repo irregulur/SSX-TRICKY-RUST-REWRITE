@@ -123,8 +123,8 @@ pub struct Env {
     mounted: HashMap<u32, String>,
     /// the functions called that the host does not answer (each once)
     pub unknown: Vec<u32>,
-    /// STANDIN: the static constructors `__main` runs that the host does not answer yet (row E1k2g2c), skipped
-    pub skipped_ctors: Vec<u32>,
+    /// the kernel's semaphores made (`CreateSema` 0x3067e0): the last id handed out
+    semas: u32,
     /// the memory card manager run by [`crate::cardsave`] (`cMCOverlayManager`, its owner the front end's
     /// `cFEStateMCOverlay`), the buttons it is handed (its bits: 0x800 accept, 0x20 back, 0x20001 up, 0x40002 down)
     /// and its message for its state
@@ -251,21 +251,9 @@ fn int_args(f: u32) -> Option<usize> {
     })
 }
 
-/// What `Game_Main` 0x1820b0 does first: the C library's start-up (`__main` 0x2f44c0), the static constructors.
-/// The ones the host does not answer yet are noted in `skipped_ctors` instead of `unknown`
+/// What `Game_Main` 0x1820b0 does first: the C library's start-up (`__main` 0x2f44c0), the static constructors
 fn run_main(m: &mut Mem, e: &mut Env) {
-    let before = e.unknown.len();
     crate::crt::main(m, e);
-    let ctors = crate::crt::ctors(m);
-    let mut k = before;
-    while k < e.unknown.len() {
-        if ctors.contains(&e.unknown[k]) {
-            let f = e.unknown.remove(k);
-            e.skipped_ctors.push(f);
-        } else {
-            k += 1;
-        }
-    }
 }
 
 /// `App_Run` 0x17c570 up to its loop, as `main` hands it the app: `cApplication`'s constructor 0x17b748 (its two
@@ -399,7 +387,7 @@ impl Env {
             mounts: 0,
             mounted: HashMap::new(),
             unknown: Vec::new(),
-            skipped_ctors: Vec::new(),
+            semas: 0,
             loaded: Vec::new(),
             manager: 0,
             pad: 0,
@@ -460,6 +448,14 @@ impl Env {
         let me = obj.wrapping_add(m.r16(vt + off) as i16 as u32);
         let f = m.r32(vt + off + 4);
         self.game(m, f, &[me], &[])
+    }
+
+    /// A call the host does not answer, noted once
+    fn note_unknown(&mut self, f: u32) {
+        if !self.unknown.contains(&f) {
+            eprintln!("start screen: {f:#x} not answered");
+            self.unknown.push(f);
+        }
     }
 
     /// `n` bytes of the stack (freed when the call that took them returns)
@@ -763,6 +759,29 @@ impl Env {
                 crate::statics::init_blocks(m, base, parts);
             }
             0x10af18 => crate::statics::static_init_ground_motion(m),
+            // and the six that also build objects (`statics::OBJECT_INITS`): the widgets' event record, the two
+            // cameras, the race scene and its index, the career, the animation bank
+            0x26d260 => crate::statics::static_init_cheat_codes(m),
+            0x178e40 => crate::statics::static_init_camera2(m, self),
+            0x177c60 => crate::statics::static_init_cam(m, self),
+            0x169d58 => crate::statics::static_init_race_scene(m),
+            0x167180 => crate::statics::static_init_career(m),
+            0x15a990 => crate::statics::static_init_anim_layer(m, self),
+            // the animation bank's archive (`cAsyncBigFile::cAsyncBigFile` 0x23bd10) and the lock the first one makes
+            // (`RecMutex_Create` 0x2cf468) on a semaphore of the kernel's (`CreateSema` 0x3067e0: the host hands out
+            // ids in order)
+            crate::animdata::BIG_CTOR => return crate::asyncbig::construct(m, self, x(0)),
+            // its virtuals vf1 0x23be90 and vf2 0x23bea0 (`AnimData_Reset` calls it once the archive is made): nothing
+            crate::aiobj::ARCHIVE_OPEN => crate::asyncbig::vf1(),
+            crate::animdata::BIG_RESET => crate::asyncbig::vf2(),
+            crate::asyncbig::MUTEX_CREATE => {
+                let sp = self.stack(0x30);
+                return crate::eamem::rec_mutex_create(m, sp, &mut |m, p| self.game(m, crate::boot::CREATE_SEMA, &[p], &[]));
+            }
+            crate::boot::CREATE_SEMA => {
+                self.semas += 1;
+                return self.semas;
+            }
             // `StaticInit_PS2FogVolume` 0x1cad38: a hundred empty constructions, a loop that stores nothing
             0x1cad38 => {}
             0x2b64b8 => crate::fe_wlist::static_init(m),
@@ -1025,10 +1044,7 @@ impl Env {
                 if let Some(r) = mc::manager_call(m, self, f, a, top) {
                     return r;
                 }
-                if !self.unknown.contains(&f) {
-                    eprintln!("start screen: {f:#x} not answered");
-                    self.unknown.push(f);
-                }
+                self.note_unknown(f);
             }
         }
         0
@@ -1131,6 +1147,37 @@ impl crate::mcoverlay::CardEnv for Env {
         let m = host_mem(m.pf());
         let o = self.manager;
         self.vcall_fn(m, o, 0x428, off, args)
+    }
+}
+
+/// What `BxCamera_Init` 0x173820 calls (the static constructors' cameras): `CamScript_Stop` 0x175eb8 on the game's
+/// memory; the rest by the game's addresses (`Camera_Cut` 0x177db0, `Camera_TrackRider` 0x173270, `CamScript_CutTo`
+/// 0x174c98 on the name put on the stack); the two that are handed no memory (`CamCamera::CamCamera` 0x16dd68,
+/// `Race_GetRider` 0x1814a8) are noted unanswered
+impl crate::camera_ctl::CamCtlEnv for Env {
+    fn find_camera(&mut self, _name: &str) -> u32 {
+        self.note_unknown(0x16dd68);
+        0
+    }
+    fn cut(&mut self, m: &mut Mem, cam: u32) {
+        self.game(m, 0x177db0, &[cam], &[]);
+    }
+    fn script_stop(&mut self, m: &mut Mem, cam: u32) {
+        crate::camscript::stop_mem(m, cam, true, &mut |m, f, a| self.game(m, f, a, &[]));
+    }
+    fn rider(&mut self, _i: u32) -> u32 {
+        self.note_unknown(0x1814a8);
+        0
+    }
+    fn track_rider(&mut self, m: &mut Mem, slot: u32, cut: u32) {
+        self.game(m, 0x173270, &[slot, cut], &[]);
+    }
+    fn cut_to(&mut self, m: &mut Mem, cam: u32, name: &str) {
+        let p = self.stack(name.len() as u32 + 1);
+        for (k, b) in name.bytes().chain([0]).enumerate() {
+            m.w8(p + k as u32, b);
+        }
+        self.game(m, 0x174c98, &[cam, p], &[]);
     }
 }
 

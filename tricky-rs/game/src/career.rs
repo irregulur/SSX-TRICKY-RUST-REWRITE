@@ -1580,6 +1580,42 @@ impl StaticTables {
     }
 }
 
+/// Where `Career_InitStaticTables` writes: its pending word (0x335258), the outfit table (0x3cd0e0, [`OUTFITS`]),
+/// the board table (0x3cd620, 12 · character + board) and the character cheat's word (`gCheat_Character` 0x3352b8)
+pub const STATIC_PENDING: u32 = 0x335258;
+pub const STATIC_OUTFITS: u32 = 0x3cd0e0;
+pub const STATIC_BOARDS: u32 = 0x3cd620;
+pub const CHEAT_CHARACTER: u32 = 0x3352b8;
+
+/// `Career_InitStaticTables` 0x169e38(this) on the game's memory, as [`StaticTables::init`]: while the pending word
+/// is set, it is cleared, both tables written and the character cheat's word cleared. Returns `this`.
+pub fn init_static_tables(m: &mut crate::pf::Mem, this: u32) -> u32 {
+    if m.r32(STATIC_PENDING) != 0 {
+        m.w32(STATIC_PENDING, 0);
+        let words = OUTFITS.iter().flatten().flatten();
+        for (k, &w) in words.enumerate() {
+            m.w32(STATIC_OUTFITS + 4 * k as u32, w);
+        }
+        for i in 0..144 {
+            m.w32(STATIC_BOARDS + 4 * i, i);
+        }
+        m.w32(CHEAT_CHARACTER, 0);
+    }
+    this
+}
+
+/// `Circuit_Construct` 0x16bb70(circuit): `Career_InitStaticTables`; `circuit`
+pub fn circuit_construct(m: &mut crate::pf::Mem, c: u32) -> u32 {
+    init_static_tables(m, c)
+}
+
+/// `Career_Construct` 0x161730(career): `Career_InitStaticTables`, then the circuit at +0x320c constructed; `career`
+pub fn construct(m: &mut crate::pf::Mem, c: u32) -> u32 {
+    init_static_tables(m, c);
+    circuit_construct(m, c + 0x320c);
+    c
+}
+
 /// A board's bonus bytes from the board table (0x332148: 0xf0 a rider, 0x14 a board, the four bytes at +0x10; as
 /// `trickdata::BOARDS`). STANDIN: a rider or board past the table gives zeros, where the game reads what follows it.
 pub fn board_bonus(rider: u32, board: u32) -> [u8; 4] {
