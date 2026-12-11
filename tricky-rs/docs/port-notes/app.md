@@ -538,11 +538,19 @@ byte for byte in the runner (`tests/statics.rs`): 66 more only store constants (
 header's vectors, a colour record (-1, 1, 1, 0, 0, 1, 1), the path headers' axes ((0, 0, 0.5) (0, 0, 1) (0.5, 0, 0.5)
 (1, 0, 1)), the sphere trees' cube corners (0x3439d0) and single words (the lists' and pools' constructors 0x17d2e0,
 0x19b0d0, 0x23d148 are only stores); `StaticInit_GroundMotion` 0x10af18 also divides 0x31d304 by 30 into 0x31d308;
-`StaticInit_PS2FogVolume` 0x1cad38 stores nothing. STANDIN: 6 are skipped (`Env::skipped_ctors`, row E1k2g2c2): they
-construct objects through ports on other hosts: `StaticInit_CheatCodes` 0x26d260 (`FE3DPlayer_ClearPick` 0x265bb8),
-`StaticInit_Camera2` 0x178e40 / `StaticInit_Cam` 0x177c60 (`BxCamera_Init` 0x173820), `StaticInit_RaceScene` 0x169d58
-(0x168360, 0x169640), `StaticInit_Career` 0x167180 (`Career_Construct` 0x161730 on 0x32b390), `StaticInit_AnimLayer`
-0x15a990 (`AnimData_Construct` 0x158c38 on 0x3211a8, which needs the archive object's constructor 0x23bd10). Row E1k2g2d hosts the world's resolve (`Resolve` 0x252350 and every step it
+`StaticInit_PS2FogVolume` 0x1cad38 stores nothing. Row E1k2g2c2 answers the last 6, which also construct objects
+(`statics::OBJECT_INITS`; proven from the disassembly, checked byte for byte on the game's whole image in the runner,
+`tests/statics.rs`): `StaticInit_CheatCodes` 0x26d260 (the widgets' event record 0x347e10: +0 0, +0x3c 1, the byte
++0x34 0, +0x38 1, +0x40 / +0x48 / +0x4c 0, `FE3DPlayer_ClearPick` 0x265bb8), `StaticInit_Camera2` 0x178e40 (the eight
+`CamAnimation` tables at 0x3366a0) and `StaticInit_Cam` 0x177c60 (`BxCamera_Init` 0x173820 on 0x3368b0 / 0x335730; its
+`CamScript_Stop` 0x175eb8 on the memory, `camscript::stop_mem`), `StaticInit_RaceScene` 0x169d58
+(`PreRaceSel_BuildSceneIndex` 0x168360 on 0x32ecf0: the selection cleared, the scene index 0x3cc028 built from the
+ids 0x37ab50, rows 0x37b260 and counts 0x37b2d8; `RaceScene_Construct` 0x169640 on 0x32edc0), `StaticInit_Career`
+0x167180 (`Career_Construct` 0x161730 on 0x32b390: `Career_InitStaticTables` 0x169e38 twice, the second through
+`Circuit_Construct` 0x16bb70; the tables 0x3cd0e0 / 0x3cd620 written while 0x335258 is set), `StaticInit_AnimLayer`
+0x15a990 (`AnimData_Construct` 0x158c38 on 0x3211a8: its archive `cAsyncBigFile::cAsyncBigFile` 0x23bd10, whose first
+makes the archives' lock, `RecMutex_Create` 0x2cf468 on the kernel's `CreateSema` 0x3067e0, whose ids the host hands
+out in order; the archive's vf1 / vf2 do nothing). Row E1k2g2d hosts the world's resolve (`Resolve` 0x252350 and every step it
 reaches, `course_resolve::answer`; see files.md): the front end's grid and data are resolved in place. Not hosted
 yet (the first calls left unanswered): the sphere trees
 0x25f598 (E1k2g2e), the models' DMA 0x255df0 and the remaps 0x2606f8 / 0x260898 (E1k2g2f), the start script 0x13bad8

@@ -1,5 +1,6 @@
 //! The forty header-vector static initializers (row X2a) and the four wide ones (X2b) ( `tricky_game::statics`) against the game in the function
-//! runner (TRICKY_ELF; skipped without it): each run on random memory around its place, every byte compared.
+//! runner (TRICKY_ELF; skipped without it): each run on random memory around its place, every byte compared. The six
+//! that also build objects (row E1k2g2c2, `OBJECT_INITS`) run on the game's whole image, every byte compared.
 
 use r5900::Runner;
 use tricky_game::pf::Mem;
@@ -78,5 +79,98 @@ fn ground_motion_init_matches_the_original() {
             r.mem.read(*at, &mut theirs).unwrap();
             assert_eq!(&theirs, ours, "{v} at {at:#x}");
         }
+    }
+}
+
+/// The image the object-building initializers are compared on (the executable and its zeroed data)
+const LO: u32 = 0x100000;
+const HI: u32 = 0x3e0000;
+/// Our stack for the calls that take some (not compared)
+const SP: u32 = 0x1f0_0000;
+/// The id the kernel's `CreateSema` 0x3067e0 hands out on both sides
+const SEMA: u32 = 5;
+
+/// `f` run by the game on `img` (every function it calls allowed, the kernel's `CreateSema` stubbed) and by `ours`;
+/// every byte of the image compared
+fn compare_image(r: &mut Runner, f: u32, img: &[u8], ours: impl FnOnce(&mut Mem)) {
+    r.stub(0x3067e0, |c, _| c.set_gpr(2, SEMA as u64));
+    loop {
+        r.mem.write(LO, img).unwrap();
+        match r.call(f) {
+            Ok(()) => break,
+            Err(r5900::Error::UnstubbedCall { target, .. }) => r.allow(target),
+            Err(e) => panic!("{f:#x}: {e}"),
+        }
+    }
+    let mut theirs = vec![0u8; img.len()];
+    r.mem.read(LO, &mut theirs).unwrap();
+    let mut m = Mem { regions: vec![(LO, img.to_vec()), (SP - 0x1000, vec![0; 0x1000])] };
+    ours(&mut m);
+    let diff: Vec<u32> = (0..img.len()).filter(|&k| theirs[k] != m.regions[0].1[k]).map(|k| LO + k as u32).take(8).collect();
+    assert!(diff.is_empty(), "{f:#x}: bytes differ at {diff:x?}");
+}
+
+fn image(r: &mut Runner) -> Vec<u8> {
+    let mut img = vec![0u8; (HI - LO) as usize];
+    r.mem.read(LO, &mut img).unwrap();
+    img
+}
+
+/// What the cameras' and the animation bank's constructors call on our side: `CamScript_Stop` and the archive's
+/// constructor on the memory, `RecMutex_Create` with the stubbed semaphore; anything else fails the test
+struct Calls;
+
+impl tricky_game::camera_ctl::CamCtlEnv for Calls {
+    fn find_camera(&mut self, name: &str) -> u32 {
+        panic!("find {name}")
+    }
+    fn cut(&mut self, _m: &mut Mem, cam: u32) {
+        panic!("cut {cam:#x}")
+    }
+    fn script_stop(&mut self, m: &mut Mem, cam: u32) {
+        tricky_game::camscript::stop_mem(m, cam, true, &mut |_, f, _| panic!("{f:#x}"));
+    }
+    fn rider(&mut self, i: u32) -> u32 {
+        panic!("rider {i}")
+    }
+    fn track_rider(&mut self, _m: &mut Mem, slot: u32, _cut: u32) {
+        panic!("track {slot:#x}")
+    }
+    fn cut_to(&mut self, _m: &mut Mem, _cam: u32, name: &str) {
+        panic!("cut to {name}")
+    }
+}
+
+impl tricky_game::animseq::SeqEnv for Calls {
+    fn call(&mut self, m: &mut Mem, f: u32, a: &[u32]) -> u32 {
+        assert_eq!(f, tricky_game::animdata::BIG_CTOR);
+        tricky_game::asyncbig::construct(m, self, a[0])
+    }
+}
+
+impl tricky_game::asyncbig::BigEnv for Calls {
+    fn call(&mut self, m: &mut Mem, f: u32, _a: &[u32]) -> u32 {
+        assert_eq!(f, tricky_game::asyncbig::MUTEX_CREATE);
+        tricky_game::eamem::rec_mutex_create(m, SP - 0x30, &mut |_, _| SEMA)
+    }
+}
+
+/// The six object-building static initializers (row E1k2g2c2) against the game, on its image as it loads; the
+/// career's once more with its tables already written (the pending word 0)
+#[test]
+fn object_inits_match_the_original() {
+    use tricky_game::statics::*;
+    let Some(mut r) = Runner::from_env() else { return };
+    let img = image(&mut r);
+    compare_image(&mut r, 0x26d260, &img, static_init_cheat_codes);
+    compare_image(&mut r, 0x178e40, &img, |m| static_init_camera2(m, &mut Calls));
+    compare_image(&mut r, 0x177c60, &img, |m| static_init_cam(m, &mut Calls));
+    compare_image(&mut r, 0x169d58, &img, static_init_race_scene);
+    compare_image(&mut r, 0x15a990, &img, |m| static_init_anim_layer(m, &mut Calls));
+    for pending in [1u32, 0] {
+        let mut img = img.clone();
+        let at = (tricky_game::career::STATIC_PENDING - LO) as usize;
+        img[at..at + 4].copy_from_slice(&pending.to_le_bytes());
+        compare_image(&mut r, 0x167180, &img, static_init_career);
     }
 }

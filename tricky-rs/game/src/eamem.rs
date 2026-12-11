@@ -276,7 +276,7 @@ pub fn rec_mutex_create(m: &mut Mem, sp: u32, create_sema: &mut dyn FnMut(&mut M
 /// address). `align`: where blocks start (a power of two); `big_align`: the first free block's alignment, and the
 /// one `EAMem_AllocEx` uses with flag 0x40; `after`: bytes kept after each block's data; `bend`: "BEND" after every
 /// block (flag 0x200); `names`: every block carries its name (0x100); `lock`: the lock, when the caller asked for
-/// one (`RecMutex_Create` 0x2cf468 is our host's, so its handle is passed in); `word`: kept at +0x3c. The first
+/// one (made by the caller, [`rec_mutex_create`], so its handle is passed in); `word`: kept at +0x3c. The first
 /// free block spans from past the record (aligned) to the top block (`after` + 0x30 short of the end). Its ends
 /// are named "<name> LOW" and "<name> HIGH" with `names` (the game's `sprintf` 0x2fca28 with "%s LOW" / "%s HIGH",
 /// 0x3bb998 / 0x3bb9a0). Returns the free block's size.
