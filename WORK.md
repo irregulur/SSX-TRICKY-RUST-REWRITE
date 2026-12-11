@@ -32,7 +32,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
-| E1k2g2g | Split of E1k2g2: the start script (`World_RunScript` 0x13bad8, `World_FindScript` 0x260dd8) on the game's memory in the start host | any | E1k2g2e | | `cellhost.rs` has it on its own data |
+| E1k2g2g | Split of E1k2g2: the start script (`World_RunScript` 0x13bad8, `World_FindScript` 0x260dd8) on the game's memory in the start host | any | E1k2g2e | irregulur/lynx (2026-12-11) | `cellhost.rs` has it on its own data |
 | E1k2g3 | Split of E1k2f: vf1's steps 6 and 7: the fog (0x1c9b20), the sprites (0x1f1580, 0x1f9970, 0x1f9f38), the riders' archives (0x23c9d0, 0x23bd10, 0x201b50/0x201788/0x201c10), the profiles' places, the 12 characters (0x265ed8, 0x267b18), the camera (0x26b3f8) and the groups | any | E1k2g2g | | |
 | E1k2g4 | Split of E1k2f: vf1's steps 8 to 10: the screens', platforms' and medals' models (0x269a70, 0x269be8), the 10 movie screens, the 3D sound scene (0x2702e0), the title screen (0x293390, its +0x60); a test that vf1 reaches step 10 with every call answered | any | E1k2g3 | | |
 | E1k2h | Split of E1k2f: the front end's start (`cFE3D` vf4 0x2637a0) and frame (vf5 0x265398) run in the host after vf1, so the boot films (eabig then ssxintro) and the title come from it and the app's own queue (`src/bootfilms.rs`) goes | any | E1k2g4 | | |
