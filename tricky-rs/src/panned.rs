@@ -589,18 +589,21 @@ pub fn watch_shots(mut monitor: ResMut<Monitor>, entities: &bevy::ecs::entity::E
 }
 
 /// `Audio_PauseAll` 0x2153f8 / `Audio_UnpauseAll` 0x215488, which the pause menu calls as its first page opens
-/// (`PauseMenu_PushPage` 0x1ac410) and its last one closes (`PauseMenu_PopLevel` 0x1ac580): every voice that plays
-/// stops where it is and goes on from there. Pausing: `BankMonitor_PauseAll` 0x20bfe8 (each instance's pitch and
-/// volume to 0, a MIDI player paused, but not one stopping: +0x54, our [`Voice`]'s fade, which the driver keeps
+/// (`PauseMenu_PushPage` 0x1ac410) and its last one closes (`PauseMenu_PopLevel` 0x1ac580), and which
+/// `cFE3DStateVideo` calls on `Activate` 0x2ab9f8 (`cFE3DSound::vf32` 0x270af8 -> 0x21e4f0 -> `Audio_PauseAll`) and
+/// `Deactivate` 0x2aba30 (`cFE3DSound::vf33` 0x270b08 -> 0x21e520 -> `Audio_UnpauseAll`, row E1k4): every voice that
+/// plays stops where it is and goes on from there. Pausing: `BankMonitor_PauseAll` 0x20bfe8 (each instance's pitch
+/// and volume to 0, a MIDI player paused, but not one stopping: +0x54, our [`Voice`]'s fade, which the driver keeps
 /// running), the song (`MusicSys_PauseSong` 0x225240) and the streams (`StreamSys_FreezeAll` 0x229e00, their
 /// pitch to 0). Unpausing undoes the three (`StreamSys_UnfreezeAll` 0x229e68, `Audio_ResumeSong` 0x225260,
 /// `BankMonitor_UnpauseAll` 0x20c040: the pitch back; the volume is the next update's). Bevy's sink pause is the
 /// pitch held at 0. What starts while paused (the pause menu's own sounds) plays on.
 pub fn pause_all(
-    game: Res<crate::ui::Game>, mut was: Local<bool>, mut held: Local<Vec<Entity>>,
+    game: Res<crate::ui::Game>, films: Res<crate::bootfilms::Boot>, movie: Res<crate::movie::MoviePlayer>,
+    mut was: Local<bool>, mut held: Local<Vec<Entity>>,
     mut sinks: Query<(Entity, &AudioSink, Option<&Voice>)>,
 ) {
-    let paused = game.screen == crate::ui::Screen::Paused;
+    let paused = game.screen == crate::ui::Screen::Paused || films.showing() || movie.is_playing();
     if paused == *was { return; }
     *was = paused;
     if paused {

@@ -433,6 +433,32 @@ the front end's memory card overlay input and state screen frame by frame:
   and renders `CardScreen` with `SfnText` until `DONE`/`FAILED`. The 2D Bevy UI layout for the overlay panel
   stands in for the 3D front-end widget renderer (`cFEStateMCOverlay` builder 0x28f3e0) until `cFE3D` draws widgets.
 
+## E1k4: front end music under a video screen (`game/src/musichost.rs`, `src/panned.rs`, `src/pathmusic.rs`)
+
+Proven from `SLUS_203.26` (already ported and checked in `rendertail.rs`, `videoman.rs`, `fe_video.rs`, `fe_sound.rs`,
+`audio_final_check.rs`, `audio_sfx_check.rs`, `fe_manager.rs`):
+
+- **`cPS2VideoPlayer` (`0x2ba098`, `0x2ba190`, `0x2ba560`, `0x2ba810`, `0x2ba998`) and `cVideoStreamMan`
+  (`0x1ff6f0..0x200300`) do NOT touch the front end's menu music.** `cPS2VideoPlayer` only opens/closes its own
+  `.MPC` audio stream (`SND_StreamOpenEx` / `SND_StreamClose`); `cVideoStreamMan` plays silent `.SSS` textures.
+- **The front end's video screen (`cFE3DStateVideo`) pauses and resumes all game audio around playback through
+  `cFE3DSound` (`fe+0xa4`, vtable `0x3ad9d8`):**
+  - `cFE3DStateVideo::Activate` `0x2ab9f8` calls `cFE3DSound::vf32` (`+0x108` = `0x270af8`) → `0x21e4f0`
+    (`Audio_ResumeAfterSpeech` in `symbols.txt`, though it actually pauses): calls `SpeechSys_ClearEvent(audio, 0)`
+    `0x228d10` and tail-calls `Audio_PauseAll` `0x2153f8` (`BankMonitor_PauseAll` `0x20bfe8`, `MusicSys_PauseSong`
+    `0x225240`, `StreamSys_FreezeAll` `0x229e00`).
+  - `cFE3DStateVideo::Deactivate` `0x2aba30` clears `fe+0xf4` and calls `cFE3DSound::vf33` (`+0x110` = `0x270b08`)
+    → `0x21e520` (tail-calls `Audio_UnpauseAll` `0x215488`: `StreamSys_UnfreezeAll` `0x229e68`, `Audio_ResumeSong`
+    `0x225260`, `BankMonitor_UnpauseAll` `0x20c040`).
+  - On first boot, `cFE3D::vf4` `0x2637a0` pushes `eabig.mpc` → `ssxintro.mpc` ahead of `cFE3DStateTitle`, so the
+    title screen's menu music does not start until the boot films finish; when a video screen is pushed later (e.g.
+    the attract film after `0xe11` idle frames on the title), `Activate`/`Deactivate` pause and resume the playing
+    song right where it was.
+- **App (`src/panned.rs`, `src/pathmusic.rs`, `game/src/musichost.rs`):** `panned::pause_all` now runs
+  `Audio_PauseAll`/`Audio_UnpauseAll` when `films.showing() || movie.is_playing()` as well as when paused;
+  `MusicHost::pause_song` (`0x225240`) and `MusicHost::resume_song` (`0x225260`) drive `pm.engine`'s pause state
+  (`tests/musichost.rs`), and the `STANDIN` in `src/pathmusic.rs` is removed.
+
 ## E1k2c: the app's stage 1 after the start screen (`game/src/starthost.rs`, `tests/stage_one.rs`)
 
 `StartHost` now takes its modules from `cApplication` vf3 0x17bbd8 (`app::next_module`) as `App_MainLoop` 0x17c6e8

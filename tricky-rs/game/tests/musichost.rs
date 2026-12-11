@@ -233,3 +233,21 @@ fn the_big_air_duck_starts_and_stops_the_wind() {
     assert_eq!(host.wind_volume(), 0.0);
     assert_eq!(host.big_air_duck(&r, 0, true), Wind::Same);
 }
+
+/// `MusicSys_PauseSong` 0x225240 and `Audio_ResumeSong` 0x225260 on the host (called by `Audio_PauseAll` 0x2153f8 /
+/// `Audio_UnpauseAll` 0x215488 from `cFE3DStateVideo::Activate` 0x2ab9f8 / `Deactivate` 0x2aba30, row E1k4):
+/// pausing sets the stream pitch to 0 (`d.paused = true`), resuming restores it (`d.paused = false`).
+#[test]
+fn pause_and_resume_song_toggle_driver_paused() {
+    let Some(mut files) = disc_files() else { return };
+    let inf = files.load("data/config/music.inf").ok().flatten().expect("MUSIC.INF");
+    let mut host = MusicHost::new(&inf, Box::new(move |p: &str| files.load(p).ok().flatten()));
+    let mut d = Driver::new(44100, HashMap::new());
+    let index = host.song_index(b"Bassinvaders").expect("the song's section");
+    host.start_race_music(&mut d, index);
+    assert!(!d.paused);
+    host.pause_song(&mut d);
+    assert!(d.paused, "MusicSys_PauseSong must pause the stream driver");
+    host.resume_song(&mut d);
+    assert!(!d.paused, "Audio_ResumeSong must resume the stream driver");
+}

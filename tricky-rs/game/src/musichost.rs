@@ -609,6 +609,20 @@ impl MusicHost {
         f32::from_bits(self.mem.r32(SYS + 0x38a4 - 4))
     }
 
+    /// `MusicSys_PauseSong` 0x225240 (called by `Audio_PauseAll` 0x2153f8, e.g. pause menu and
+    /// `cFE3DStateVideo::Activate` 0x2ab9f8 -> `cFE3DSound::vf32` 0x270af8 -> 0x21e4f0)
+    pub fn pause_song(&mut self, d: &mut Driver) {
+        let (m, mut e) = self.env(d);
+        sys::pause_song(m, &mut e, SYS);
+    }
+
+    /// `Audio_ResumeSong` 0x225260 (called by `Audio_UnpauseAll` 0x215488, e.g. pause menu and
+    /// `cFE3DStateVideo::Deactivate` 0x2aba30 -> `cFE3DSound::vf33` 0x270b08 -> 0x21e520)
+    pub fn resume_song(&mut self, d: &mut Driver) {
+        let (m, mut e) = self.env(d);
+        sys::resume_song(m, &mut e, SYS);
+    }
+
     /// `MusicSys_StopSong`
     pub fn stop(&mut self, d: &mut Driver) {
         let (m, mut e) = self.env(d);

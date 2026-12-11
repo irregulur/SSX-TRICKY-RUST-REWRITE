@@ -506,9 +506,9 @@ pub struct PfPlayer;
 #[allow(clippy::too_many_arguments)]
 pub fn path_music(
     mut pm: ResMut<PathMusic>, sounds: Res<crate::sound::Sounds>, list: Res<LevelList>, game: Res<ui::Game>, mode: Res<Mode>, race: Res<RaceRes>,
-    rider: Res<RiderRes>, opponents: Res<Opponents>, lib: Res<crate::CharLib>, (course, levels, films): (Res<crate::coursemusic::CourseMusic>, Res<ui::AudioLevels>, Res<crate::bootfilms::Boot>), time: Res<Time>,
+    rider: Res<RiderRes>, opponents: Res<Opponents>, lib: Res<crate::CharLib>, (course, levels, films, movie): (Res<crate::coursemusic::CourseMusic>, Res<ui::AudioLevels>, Res<crate::bootfilms::Boot>, Res<crate::movie::MoviePlayer>), time: Res<Time>,
     mut streams: ResMut<Assets<PfStream>>, mut audio: ResMut<Assets<AudioSource>>, mut commands: Commands, mut sinks: Query<&mut AudioSink, With<PfPlayer>>,
-    mut last: Local<Option<(ui::Screen, RaceState, usize)>>,
+    (mut last, mut song_paused): (Local<Option<(ui::Screen, RaceState, usize)>>, Local<bool>),
 ) {
     if !pm.tried {
         pm.tried = true;
@@ -602,10 +602,13 @@ pub fn path_music(
         (99 - ((place - 1) * 99) / (n - 1)).clamp(0, 99) as u8
     } else { ((r.boost * 1.5).clamp(0.0, 1.0) * 99.0) as u8 };
     pm.shared.var.store(var, Ordering::Relaxed);
-    // the song starts at GO (held back during the intro and countdown), in the menus at once
-    // STANDIN: the menu song held back while a boot film plays (its own sound), until the game's music under the
-    // video screens is ported (row E1k4)
-    let start = (menu && !films.showing()) || (!menu && st != RaceState::Countdown && !course.holding);
+    // the song starts at GO (held back during the intro and countdown); in the menus it starts once `cFE3DStateTitle`
+    // activates after the boot films (`cFE3D` vf4 0x2637a0 pushes `eabig.mpc` -> `ssxintro.mpc` ahead of the title),
+    // and any video screen pushed later (e.g. the attract film) pauses and resumes the song via
+    // `cFE3DStateVideo::Activate` 0x2ab9f8 -> `Audio_PauseAll` 0x2153f8 / `Deactivate` 0x2aba30 -> `Audio_UnpauseAll`
+    // 0x215488 (row E1k4)
+    let video_active = films.showing() || movie.is_playing();
+    let start = (menu && !video_active) || (!menu && st != RaceState::Countdown && !course.holding);
     if pm.playing.is_none() && start && matches!(game.screen, ui::Screen::Menu | ui::Screen::Playing | ui::Screen::Results) {
         let shared = Arc::new(Shared::default());
         shared.var.store(var, Ordering::Relaxed);
@@ -665,20 +668,33 @@ pub fn path_music(
     // the game's music system: the path variable (`Music_SetPathVar`), then the frame (the song's volume, the
     // scheduler's ticks, Pathfinder's update)
     let mut duck_out = None;
+    let want_pause = game.screen == ui::Screen::Paused || video_active;
     if let Some((h, d)) = &mut pm.engine {
         let mut d = d.lock().unwrap();
+        if want_pause != *song_paused {
+            *song_paused = want_pause;
+            if want_pause {
+                h.pause_song(&mut d);
+            } else {
+                h.resume_song(&mut d);
+            }
+        }
         for ch in [1, 4, 6] {
             h.set_channel_slot(ch, levels.slot(ch as usize));
         }
         // `Audio_BigAirMusicDuck` 0x21b828, run by `Audio_InGameUpdate` 0x20ee58 each frame of a race: the song's
         // volume (`Song_UpdateVolume`, in the frame below), the air loops' slot and the wind
         // STANDIN: `Replay_IsPlaying` false (the app has no replays)
-        if !menu {
+        if !menu && !want_pause {
             let duck = tricky_game::musichost::DuckRider { motion: r.motion, t_land: r.predict.t_land, x4c: r.predict.x4c, x50: r.predict.x50 };
             duck_out = Some((h.big_air_duck(&duck, race.0.course_no, false), h.wind_volume()));
         }
-        h.set_path_var(&mut d, var);
-        h.frame(&mut d, time.delta_secs());
+        if !want_pause {
+            h.set_path_var(&mut d, var);
+            h.frame(&mut d, time.delta_secs());
+        }
+    } else {
+        *song_paused = false;
     }
     if let Some((w, v)) = duck_out {
         if w != tricky_game::musichost::Wind::Same && std::env::var("TRICKY_LOOPLOG").is_ok() {
