@@ -147,6 +147,8 @@ pub struct Flow {
     pub locked_courses: [bool; 12],
     /// the boards that can't be picked yet (the custom board's 0x267c70)
     pub locked_boards: [bool; 12],
+    /// the outfits that can't be picked yet (`Career_IsUnlocked` 0x163d98, row C16)
+    pub locked_outfits: [bool; 6],
     /// the pads in (the manager's 0x265870)
     pub pads: u32,
 }
@@ -166,6 +168,7 @@ impl Flow {
             locked_riders: [false; 12],
             locked_courses: [false; 12],
             locked_boards: [false; 12],
+            locked_outfits: [false; 6],
             pads: 1,
         }
     }
@@ -237,6 +240,7 @@ impl Flow {
         match item.label {
             Label::Rider(r) => !self.locked_riders.get(r as usize).copied().unwrap_or(true),
             Label::Course(c) => !self.locked_courses.get(c as usize).copied().unwrap_or(true),
+            Label::Outfit(o) => !self.locked_outfits.get(o as usize).copied().unwrap_or(true),
             Label::Board(b) => !self.locked_boards.get(b as usize).copied().unwrap_or(true),
             _ => true,
         }

@@ -168,3 +168,45 @@ fn cheats_match_the_original() {
     }
     eprintln!("{sounds} codes taken; cheats now {cheats:?}");
 }
+
+#[test]
+fn unlock_everything_cheat_opens_characters_outfits_boards_and_courses() {
+    use tricky_game::career::CareerFile;
+    use tricky_game::courses::{course_unlocked, Mode};
+    use tricky_game::fe_flow::{Flow, Item, Label};
+
+    let (mut c, _) = CareerFile::open(None, 0, 1, None);
+    let off = Cheats::default();
+    let mut on = Cheats::default();
+    let mut p = FePlayer { takes_codes: 1, ..Default::default() };
+    let mut env = Env { pad: CheatPad { connected: 1, ..Default::default() }, log: vec![] };
+    for &b in &UNLOCK_EVERYTHING {
+        env.pad.prev = CHORD;
+        env.pad.buttons = CHORD | b;
+        p.update_cheats(&mut on, &mut env);
+    }
+    env.pad.prev = CHORD;
+    env.pad.buttons = 0;
+    p.update_cheats(&mut on, &mut env);
+    assert_eq!(on.unlock_everything, 1);
+    assert_eq!(env.log, vec![Ev::Sound]);
+
+    c.assign_player_rider(0, 0, 3, &off); // Mac
+    // Without cheat: Brodi (6), outfit 5, board 10, Alaska (11) are locked
+    assert!(!c.is_character_unlocked(6, &off));
+    assert!(!c.is_outfit_unlocked(0, 5, &off));
+    assert!(!c.is_board_unlocked(0, 10, &off));
+    assert!(!course_unlocked(&c.unlocks(), Mode::CircuitRace as u32, 11, false));
+    // With UNLOCK_EVERYTHING cheat: all open
+    assert!(c.is_character_unlocked(6, &on));
+    assert!(c.is_outfit_unlocked(0, 5, &on));
+    assert!(c.is_board_unlocked(0, 10, &on));
+    assert!(course_unlocked(&c.unlocks(), Mode::CircuitRace as u32, 11, on.unlock_everything != 0));
+
+    // Flow::enabled respects locked_outfits
+    let mut flow = Flow::new();
+    let item = Item { label: Label::Outfit(5), id: 5 };
+    assert!(flow.enabled(&item));
+    flow.locked_outfits[5] = true;
+    assert!(!flow.enabled(&item));
+}

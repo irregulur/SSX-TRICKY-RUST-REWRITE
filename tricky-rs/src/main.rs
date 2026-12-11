@@ -205,9 +205,9 @@ fn prepare_lineup(
         roster.heat_ready = false;
         Some(career.0.race_roster())
     } else {
-        career.prepare_race(
+        career.prepare_race_with(
             roster, game.event, game.round, &ui::track_key(list), me, outfit, game.board, game.master,
-            &mut tricky_game::rand::rand_fx,
+            &game.cheats, &mut tricky_game::rand::rand_fx,
         )
     };
     let Some(rows) = rows else {
@@ -2239,7 +2239,7 @@ fn ride(
         r.stats.bytes = bytes;
     } else if let Some(levels) = game.levels {
         let i = row_of(mine);
-        r.stats.bytes = tricky_game::stats::player_bytes(&tricky_game::stats::BASE[i], &tricky_game::stats::CAPS[i], trickdata::BOARDS[i][game.board.min(11)].bonus, levels, game.master);
+        r.stats.bytes = tricky_game::stats::player_bytes(&tricky_game::stats::BASE[i], &tricky_game::stats::CAPS[i], trickdata::BOARDS[i][game.board.min(11)].bonus, levels, game.master || game.cheats.max_attrib != 0);
     }
     r.showoff = game.event == ui::Event::ShowOff;
     // stats+0x74: `Career_GetPlayerLevel` 0x164840 as `Career_SetupPlayerRider` 0x16a9d8 writes it (0x16ab28)

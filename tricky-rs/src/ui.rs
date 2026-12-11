@@ -201,21 +201,43 @@ impl CareerRes {
     }
     /// Player 0 in slot 0 on character `c` (`Career_AssignPlayerRider`), unless it is there already
     pub fn ensure_player(&mut self, c: u32) {
+        self.ensure_player_with(c, &tricky_game::cheats::Cheats::default());
+    }
+    /// Player 0 in slot 0 on character `c` (`Career_AssignPlayerRider`) with live cheats (row C16)
+    pub fn ensure_player_with(&mut self, c: u32, cheats: &tricky_game::cheats::Cheats) {
         if self.slot_character() != Some(c) {
-            self.0.assign_player_rider(0, 0, c as i32, &tricky_game::cheats::Cheats::default());
+            self.0.assign_player_rider(0, 0, c as i32, cheats);
         }
     }
-    /// `Career_IsCharacterUnlocked`
+    /// `Career_IsCharacterUnlocked` 0x163b10
+    #[cfg(test)]
     pub fn char_open(&self, name: &str) -> bool {
-        self.0.is_character_unlocked(Self::character(name), &tricky_game::cheats::Cheats::default())
+        self.char_open_with(name, &tricky_game::cheats::Cheats::default())
     }
-    /// `Career_IsCourseUnlocked` for the event (a folder not in the course table is open)
+    pub fn char_open_with(&self, name: &str, cheats: &tricky_game::cheats::Cheats) -> bool {
+        self.0.is_character_unlocked(Self::character(name), cheats)
+    }
+    /// `Career_IsCourseUnlocked` 0x163bb8 for the event (a folder not in the course table is open)
+    #[cfg(test)]
     pub fn course_open(&self, event: Event, key: &str) -> bool {
-        Self::course(key).is_none_or(|c| tricky_game::courses::course_unlocked(&self.0.unlocks(), Self::mode(event), c, false))
+        self.course_open_with(event, key, &tricky_game::cheats::Cheats::default())
     }
-    /// `Career_IsUnlockBitSet`: the slot's board bits (record +0x58)
+    pub fn course_open_with(&self, event: Event, key: &str, cheats: &tricky_game::cheats::Cheats) -> bool {
+        Self::course(key).is_none_or(|c| {
+            tricky_game::courses::course_unlocked(&self.0.unlocks(), Self::mode(event), c, cheats.unlock_everything != 0)
+        })
+    }
+    /// `Career_IsUnlockBitSet` 0x163d30: the slot's board bits (record +0x58)
+    #[cfg(test)]
     pub fn board_open(&self, board: usize) -> bool {
-        self.slot_character().is_some() && self.0.is_board_unlocked(0, board as u32, &tricky_game::cheats::Cheats::default())
+        self.board_open_with(board, &tricky_game::cheats::Cheats::default())
+    }
+    pub fn board_open_with(&self, board: usize, cheats: &tricky_game::cheats::Cheats) -> bool {
+        self.slot_character().is_some() && self.0.is_board_unlocked(0, board as u32, cheats)
+    }
+    /// `Career_IsUnlocked` 0x163d98: the slot's outfit bits (record +0x5c, row C16)
+    pub fn outfit_open_with(&self, outfit: usize, cheats: &tricky_game::cheats::Cheats) -> bool {
+        self.slot_character().is_some() && self.0.is_outfit_unlocked(0, outfit as u32, cheats)
     }
     /// The slot's medal points (record +4 race, +8 show-off), what the boards and the levels go by
     pub fn points(&self) -> u32 {
@@ -302,13 +324,15 @@ impl tricky_game::career::RecordsEnv for RecordsRun<'_> {
 /// Board unlock costs in career points (0x332148 table): the original's twelve boards per rider.
 pub const BOARD_POINTS: [u32; 12] = [0, 0, 5, 20, 35, 60, 90, 120, 160, 200, 240, 999];
 impl Game {
-    /// how far the riders are trained: fully when "master" is picked, else by career points
-    pub fn training(&self) -> f32 { if self.master { 1.0 } else { (self.points as f32 / 240.0).min(1.0) } }
+    /// how far the riders are trained: fully when "master" or `gCheat_MaxAttrib` is active, else by career points
+    pub fn training(&self) -> f32 {
+        if self.master || self.cheats.max_attrib != 0 { 1.0 } else { (self.points as f32 / 240.0).min(1.0) }
+    }
 }
 /// When a run ends, into the career block (`CareerRes::record_run`), and saved.
 pub fn records(mut game: ResMut<Game>, race: Res<RaceRes>, rider: Res<RiderRes>, list: Res<LevelList>, lib: Res<CharLib>, mut career: ResMut<CareerRes>, mut roster: ResMut<RosterRes>, mut was: Local<bool>, mut carried: Local<bool>) {
     let me = lib.chars.get(lib.player).map(|c| c.name.clone()).unwrap_or_default();
-    career.ensure_player(CareerRes::character(&me));
+    career.ensure_player_with(CareerRes::character(&me), &game.cheats);
     if !*carried {
         *carried = true;
         career.carry_old();
@@ -445,19 +469,29 @@ impl CareerRes {
     /// and (when advancing to heat 1 or 2) `Circuit_SetupEventRiders` `0x16d300` (row C12a).
     /// Returns `career+0x3260`: `4` when the next heat was prepared (`roster.heat_ready = true` if disc tables are
     /// loaded), or `2` when the event ended (final heat completed, eliminated, or non-race event; heat reset to 0).
+    #[cfg(test)]
     pub fn advance_circuit(
         &mut self,
         roster: &mut RosterRes,
         master: bool,
         rand_fx: &mut dyn FnMut() -> u32,
     ) -> u32 {
-        let cheats = tricky_game::cheats::Cheats::default();
+        self.advance_circuit_with(roster, master, &tricky_game::cheats::Cheats::default(), rand_fx)
+    }
+
+    pub fn advance_circuit_with(
+        &mut self,
+        roster: &mut RosterRes,
+        master: bool,
+        cheats: &tricky_game::cheats::Cheats,
+        rand_fx: &mut dyn FnMut() -> u32,
+    ) -> u32 {
         let data = roster.data.as_ref();
         let sel = &mut roster.sel;
         let heats = &mut roster.heats;
         let scenes = &mut roster.scenes;
         let mut built_next = false;
-        self.0.finish_race(&mut roster.circuit, &cheats, &mut |c, ci| {
+        self.0.finish_race(&mut roster.circuit, cheats, &mut |c, ci| {
             // `Circuit::out[r]` (`0x335664 + 0x10*r`) is the same word as `CircuitHeats::rows[r][3]`.
             for r in 0..12 {
                 heats.rows[r][3] = ci.out[r];
@@ -466,9 +500,9 @@ impl CareerRes {
                 let sel_tables = data.roster_tables();
                 let env = tricky_game::roster::PlayerRiderEnv {
                     words: [0, 0],
-                    character_cheat: 0,
-                    mallora: false,
-                    max_attrib: master,
+                    character_cheat: cheats.character[0],
+                    mallora: cheats.mallora != 0,
+                    max_attrib: master || cheats.max_attrib != 0,
                 };
                 let mut ctx = data.ctx(sel, &sel_tables, env, &tricky_game::career::InitialRelations);
                 c.circuit_setup_event_riders(0, heats, &mut ctx, rand_fx);
@@ -504,6 +538,7 @@ impl CareerRes {
     /// boards, outfits, stat bytes, rival pair attitudes), `+0x2b18` scene look records (`Career_FinalizeRoster`),
     /// `+0x2b04`/`+0x2b00` race seeds, and `roster.sel` (`PreRaceSel`) / `roster.heats` (`CircuitHeats`).
     /// Returns `None` when no `SLUS_203.26` ELF data was loaded (`TRICKY_DISC` absent).
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn prepare_race(
         &mut self,
@@ -517,13 +552,33 @@ impl CareerRes {
         master: bool,
         rand_fx: &mut dyn FnMut() -> u32,
     ) -> Option<Vec<tricky_game::roster::RaceRiderRow>> {
+        self.prepare_race_with(
+            roster, event, round, course_key, player_name, outfit, board, master,
+            &tricky_game::cheats::Cheats::default(), rand_fx,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_race_with(
+        &mut self,
+        roster: &mut RosterRes,
+        event: Event,
+        round: usize,
+        course_key: &str,
+        player_name: &str,
+        outfit: usize,
+        board: usize,
+        master: bool,
+        cheats: &tricky_game::cheats::Cheats,
+        rand_fx: &mut dyn FnMut() -> u32,
+    ) -> Option<Vec<tricky_game::roster::RaceRiderRow>> {
         let Some(data) = roster.data.as_ref() else {
             roster.player_stat_bytes = None;
             roster.race_seeds = None;
             return None;
         };
         let ch = Self::character(player_name);
-        self.ensure_player(ch);
+        self.ensure_player_with(ch, cheats);
         if self.0.r32(0x320c + 0x10) == 0 {
             self.0.rider_setup_init(tricky_game::career::CAREER_BASE + 0x30fc);
         }
@@ -538,9 +593,9 @@ impl CareerRes {
         self.0.clear_all_player_flags();
         let env = tricky_game::roster::PlayerRiderEnv {
             words: [0, 0],
-            character_cheat: 0,
-            mallora: false,
-            max_attrib: master,
+            character_cheat: cheats.character[0],
+            mallora: cheats.mallora != 0,
+            max_attrib: master || cheats.max_attrib != 0,
         };
         let mut prep = tricky_game::roster::RosterPrepareEnv {
             data,
@@ -826,9 +881,26 @@ pub struct Game {
     /// the front end's screens as the game's (row G9u), and the game's strings from `DATA/LANG/AMERICAN.LOC` (row E5a2)
     pub flow: tricky_game::fe_flow::Flow,
     pub text: crate::loc::GameText,
+    /// live button cheats (`gCheat_UnlockEverything` 0x3352a0, `gCheat_MaxAttrib` 0x3352ac, `gCheat_Mallora` 0x3352b0,
+    /// `gCheat_Character` 0x3352b8) and front-end cheat entry (`cCheatCodes::Update` 0x26cf60, row C16)
+    pub cheats: tricky_game::cheats::Cheats,
+    pub cheat_player: tricky_game::cheats::FePlayer,
+    pub cheat_dev: tricky_game::controls::PadDevice,
 }
 impl Default for Game {
-    fn default() -> Self { Self { screen: Screen::Menu, event: match std::env::var("TRICKY_EVENT").as_deref() { Ok("showoff") => Event::ShowOff, Ok("freeride") => Event::FreeRide, Ok("tutorial") => Event::Tutorial, _ => Event::Race }, round: 0, points: 0, levels: None, rivals: None, attitude: Default::default(), lineup: true, since: 0.0, table: Vec::new(), place: 0, master: false, cursor: 0, pause_cursor: 0, pause_left: None, row: 0, board: std::env::var("TRICKY_BOARD").ok().and_then(|b| b.parse().ok()).unwrap_or(0), track_step: 0, flow: tricky_game::fe_flow::Flow::new(), text: crate::loc::GameText::empty() } }
+    fn default() -> Self {
+        Self {
+            screen: Screen::Menu,
+            event: match std::env::var("TRICKY_EVENT").as_deref() { Ok("showoff") => Event::ShowOff, Ok("freeride") => Event::FreeRide, Ok("tutorial") => Event::Tutorial, _ => Event::Race },
+            round: 0, points: 0, levels: None, rivals: None, attitude: Default::default(), lineup: true, since: 0.0,
+            table: Vec::new(), place: 0, master: false, cursor: 0, pause_cursor: 0, pause_left: None, row: 0,
+            board: std::env::var("TRICKY_BOARD").ok().and_then(|b| b.parse().ok()).unwrap_or(0), track_step: 0,
+            flow: tricky_game::fe_flow::Flow::new(), text: crate::loc::GameText::empty(),
+            cheats: tricky_game::cheats::Cheats::default(),
+            cheat_player: tricky_game::cheats::FePlayer { takes_codes: 1, ..Default::default() },
+            cheat_dev: tricky_game::controls::PadDevice::default(),
+        }
+    }
 }
 impl Game {
     pub fn opponents(&self) -> usize { if self.screen != Screen::Menu && self.event != Event::Race { 0 } else { HEAT - 1 } }
@@ -950,16 +1022,47 @@ pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<T
     let down = keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::KeyS) || pad(GamepadButton::DPadDown);
     match game.screen {
         Screen::Menu => {
-            // the career's locks and the pads in, for the screens (M: fully trained, everything open, as the cheat)
+            // `cCheatCodes::Update` 0x26cf60 (row C16): hold L1 + R1, enter 12-button code, release to toggle cheats
+            let rec = crate::padhost::bevy_to_record(&keys, pads.iter().next(), false);
+            game.cheat_dev.read(rec.buttons, Some(rec.sticks.map(|s| s as u8)));
+            struct MenuCheatEnv { pad: tricky_game::cheats::CheatPad, hit: bool }
+            impl tricky_game::cheats::CheatEnv for MenuCheatEnv {
+                fn pad(&self, _: u32) -> tricky_game::cheats::CheatPad { self.pad }
+                fn rumble_on(&mut self, _: u32) {}
+                fn rumble(&mut self, _: u32, _: u32) {}
+                fn cheat_sound(&mut self) { self.hit = true; }
+            }
+            let mut cenv = MenuCheatEnv {
+                pad: tricky_game::cheats::CheatPad {
+                    connected: 1,
+                    prev: game.cheat_dev.prev,
+                    buttons: game.cheat_dev.buttons,
+                    input: 0,
+                },
+                hit: false,
+            };
+            let g = &mut *game;
+            g.cheat_player.update_cheats(&mut g.cheats, &mut cenv);
+            if cenv.hit {
+                println!(
+                    "cheat toggled: unlock_all={} max_attrib={} mallora={} character={:?}",
+                    g.cheats.unlock_everything, g.cheats.max_attrib, g.cheats.mallora, g.cheats.character
+                );
+                g.lineup = true;
+            }
+            // STANDIN: keyboard shortcut M toggles master mode (fully trained, everything open)
             if keys.just_pressed(KeyCode::KeyM) { game.master = !game.master; game.lineup = true; }
             let master = game.master;
+            let cheats = game.cheats;
             let event = event_of(game.flow.choices.game_mode);
-            for (k, d) in crate::trickdata::RIDERS.iter().enumerate() { game.flow.locked_riders[k] = !master && !career.char_open(d.name); }
+            for (k, d) in crate::trickdata::RIDERS.iter().enumerate() { game.flow.locked_riders[k] = !master && !career.char_open_with(d.name, &cheats); }
+            // the outfits (`Career_IsUnlocked` 0x163d98, row C16)
+            for k in 0..6 { game.flow.locked_outfits[k] = !master && !career.outfit_open_with(k, &cheats); }
             // the boards by career points, the uber board also by the career trick book (row C15b)
             let who = crate::trickdata::RIDERS[(game.flow.choices.rider[(game.flow.player().max(0) as usize).min(1)] as usize).min(11)].name;
-            for (k, l) in game.flow.locked_boards.iter_mut().enumerate().take(12) { *l = !master && !(career.board_open(k) || (k == 11 && book.complete_in_career(&career.0, who))); }
+            for (k, l) in game.flow.locked_boards.iter_mut().enumerate().take(12) { *l = !master && !(career.board_open_with(k, &cheats) || (k == 11 && book.complete_in_career(&career.0, who))); }
             for c in tricky_game::courses::COURSES.iter() {
-                let open = course_dir(&list, c.number).is_some_and(|i| master || career.course_open(event, &list.dirs[i].file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+                let open = course_dir(&list, c.number).is_some_and(|i| master || career.course_open_with(event, &list.dirs[i].file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), &cheats));
                 game.flow.locked_courses[c.number as usize] = !open;
             }
             game.flow.pads = (pads.iter().count() as u32).max(1);
@@ -1022,7 +1125,7 @@ pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<T
                 // On final heat / elimination / show-off, finish the event so `Circuit_SaveRiderPoints` & attribute
                 // updates still run; abandoning mid-circuit resets heat back to 0 without advancing.
                 if game.event != Event::Race || game.round + 1 >= ROUND_COUNT || game.place >= 3 {
-                    career.advance_circuit(&mut roster, game.master, &mut tricky_game::rand::rand_fx);
+                    career.advance_circuit_with(&mut roster, game.master, &game.cheats, &mut tricky_game::rand::rand_fx);
                     career.save();
                 } else {
                     career.reset_circuit(&mut roster);
@@ -1033,7 +1136,7 @@ pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<T
                 game.lineup = true;
             } else if ok && game.since > 0.8 {
                 let was_final_win = game.event == Event::Race && game.round + 1 >= ROUND_COUNT && game.place < 3;
-                let next = career.advance_circuit(&mut roster, game.master, &mut tricky_game::rand::rand_fx);
+                let next = career.advance_circuit_with(&mut roster, game.master, &game.cheats, &mut tricky_game::rand::rand_fx);
                 career.save();
                 game.points = career.points();
                 game.levels = career.levels();
