@@ -805,6 +805,12 @@ impl Env {
             crate::fe_scene::CAM_FRAME_CREATE => {
                 return crate::camera_rest::cam_anim_frame_create(m, self, x(0), x(1), x(2))
             }
+            // the front end's drawn list (row E1k2g3a): `List_PushBack` 0x2ac140, `FE3D_AddWidget` 0x2abc68, and
+            // `cFE3DThing` vf3 0x2accf8 / vf4 0x2accf0 (its +0x10 / +0x14 set)
+            0x2ac140 => crate::fe_helpers::push_back(m, x(0), x(1)),
+            0x2abc68 => return crate::fe_wbar::add_widget(m, self, x(0), x(1)),
+            0x2accf8 => crate::fe_wgroup::thing_set(m, x(0), 0x10, x(1)),
+            0x2accf0 => crate::fe_wgroup::thing_set(m, x(0), 0x14, x(1)),
             crate::fe_manager::init::CAMERA_CTOR => {
                 let buf = self.stack(0x20);
                 return crate::fe_scene::combined_ctor(m, self, x(0), buf);

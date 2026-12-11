@@ -8,7 +8,7 @@
 //! DMA (0x255df0) and texture and lightmap remaps (0x2606f8, 0x260898, E1k2g2f), then the start script
 //! (`World_RunScript` 0x13bad8, E1k2g2g). Steps 6 and 7 (row E1k2g3): the fog, the sprites, the riders' archives
 //! and loader, the new career and its first player, the 12 characters and the camera. The first call left
-//! unanswered is what row E1k2g3a still has to host: the camera pushed on the drawn list (`List_PushBack` 0x2ac140).
+//! unanswered is what row E1k2g4 still has to host: the screens' models (0x269a70).
 
 use tricky_data::big::Files;
 use tricky_data::disc::Disc;
@@ -117,6 +117,15 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     let rel = m.r32(0x3352b4);
     assert_ne!(rel, 0, "the relation table");
     assert_eq!(m.r32(rel + 0x70 + 0xc), 1, "a friend");
-    assert_eq!(&unknown[..1], &[0x2ac140], "the first call not answered: the camera on the drawn list");
+    // the drawn list (fe+0x80, row E1k2g3a, `List_PushBack` 0x2ac140): the camera, then the characters' group
+    let (l, t) = (fe + 0x80, fe + 0x80 + 0x10);
+    let (mut n, mut drawn) = (m.r32(l + 8), vec![]);
+    while n != t && drawn.len() < 64 {
+        drawn.push(n);
+        n = m.r32(n + 8);
+    }
+    let cam = drawn.iter().position(|&n| n == m.r32(fe + 0x50)).expect("the camera drawn");
+    assert!(drawn.len() > cam + 1, "the characters' group after the camera");
+    assert_eq!(&unknown[..1], &[0x269a70], "the first call not answered: the screens' models");
     let _ = std::fs::remove_dir_all(&card);
 }

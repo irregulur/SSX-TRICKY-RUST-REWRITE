@@ -628,8 +628,11 @@ Proven: `RelTable_Init` against the game in the function runner over random byte
 host's memory at their first call (`tests/boarder_obj_game.rs`); `tests/fe_start.rs` checks the archives, the 12
 characters, the camera and the relation table. Not checked against the game: `Career_InitNewGame` with a sound
 system (the host has none; E1k2g3b). The start screen's freed block is taken again by the relation table, so
-`tests/stage_one.rs` no longer finds the module's table there. Not hosted yet (the first call left unanswered): the
-camera pushed on the front end's drawn list (`List_PushBack` 0x2ac140, fe+0x80) and the groups after it (E1k2g3a).
+`tests/stage_one.rs` no longer finds the module's table there. Row E1k2g3a: the camera and the characters' group
+put on the front end's drawn list (fe+0x80: `List_PushBack` 0x2ac140; its head at +8, its tail node at +0x10 with
+the last at +0x14), the group's rotation added (`FE3D_AddWidget` 0x2abc68) and `cFE3DThing` vf3 0x2accf8 / vf4
+0x2accf0 (+0x10 / +0x14 set), all on existing ports (`fe_helpers::push_back`, `fe_wbar::add_widget`,
+`fe_wgroup::thing_set`). Not hosted yet (the first call left unanswered): the screens' models (0x269a70, E1k2g4).
 
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
