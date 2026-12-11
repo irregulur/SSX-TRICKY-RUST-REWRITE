@@ -77,7 +77,6 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
-| X1d | Split of X1: board snow tracks (`src/tracks.rs`) textured with `EffectsLoader` slot 23 (`gApp[0x30]+0x5c` = `"tral"` from `data/textures/particle.ssh`, `Fx_BoardTrack_Draw` 0x1331a8) using `boardtrack::Vertex`'s `(u, v)` coordinates instead of untextured strips | any | E1b2g8 | irregulur/neon (2026-12-11) | Split of X1 |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
@@ -98,6 +97,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| X1d | Split of X1: board snow tracks (`src/tracks.rs`) textured with `EffectsLoader` slot 23 (`*(gApp[0x30]+0x5c)` = `"tral"` from `data/textures/particle.ssh`, `Fx_BoardTrack_Draw` 0x1331a8) using `boardtrack::Vertex` `(u, v)` coordinates and Repeat sampling (`port-notes/effects.md`) | any | irregulur/neon | 2026-12-11 | 9c7a7548 |
 | G9u | (umbrella: G9u1, G9u2, G9u3) All parts done: app menus driven by `fe_flow` in `AMERICAN.LOC` strings, choices (event, course, difficulty, rider, outfit, board) handed to race setup | any | irregulur/neon | 2026-12-11 | 2e8b7609 |
 | G9u2 | The app's menus (`src/ui.rs`) on `fe_flow`: selected rider slot synced before outfit/board unlock checks and end-to-end menu-to-race flow verified against `AMERICAN.LOC` on `TRICKY_DISC` (`fe_flow::tests::menu_playtest_to_race_with_disc_strings`) | any | irregulur/neon | 2026-12-11 | 2e8b7609 |
 | G9u3 | The model's choices handed to the app: event, course, rider, outfit (X1a/C16), board, and difficulty (`0x32dea4` -> `career+0x2b14` and `AiRider::difficulty` in single-event mode 2) wired into race setup (`src/ui.rs`, `src/main.rs`); 2nd player split-screen is row L1, interactive menu play test stays on G9u2 | any | irregulur/neon | 2026-12-11 | 52efb3ea |
@@ -2423,6 +2423,7 @@ matches the original.
 - 2026-12-11 irregulur/neon: verified all 5 runner suites and closed G1a umbrella (all splits G1a1..G1a5b done).
 - 2026-12-11 irregulur/neon: claimed G9u3 and moved it to Done (52efb3ea; difficulty 0x32dea4 wired; 2P is L1, play test on G9u2).
 - 2026-12-11 irregulur/neon: claimed G9u2 and moved G9u2 + G9u umbrella to Done (2e8b7609).
+- 2026-12-11 irregulur/neon: split X1d from X1, claimed and moved to Done (9c7a7548).
 - 2026-12-11 irregulur/lynx: E1k2g2c2 done (the last 6 static constructors, f382c0f5).
 - 2026-12-11 irregulur/lynx: E1k2g2e done (8470bcfb); claimed E1k2g2f.
 - 2026-12-11 irregulur/lynx: E1k2g2f done (b23f30ee); added E1k2g2h (gap of E1k2g2f).
