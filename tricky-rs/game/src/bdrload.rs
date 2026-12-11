@@ -118,6 +118,22 @@ pub fn list_clear(m: &mut Mem, env: &mut dyn TextBoxEnv, l: u32) {
     env.call(m, MEM_SET, &[l + 0x130, 0xffff_ffff, 0xf0], &[]);
 }
 
+/// `BoarderShadow_AllocTexture` 0x1c8c70, called out by [`load_rider`]
+pub const SHADOW_ALLOC_TEXTURE: u32 = 0x1c8c70;
+/// `BdrLoad_LoadRider`'s address
+pub const LOAD_RIDER: u32 = 0x2010c8;
+
+/// `BdrLoad_LoadRider` 0x2010c8(_, b, shadow): the rider's (`b`, a `cBoarder`) outfit parts made
+/// ([`load_outfit_parts`] on its shape list +0x4838); with `shadow`, its shadow's texture (`BoarderShadow_AllocTexture`
+/// on the word at +8 of what +0x5ae0 points to)
+pub fn load_rider(m: &mut Mem, env: &mut dyn TextBoxEnv, b: u32, shadow: u32) {
+    load_outfit_parts(m, env, b + 0x4838);
+    if shadow != 0 {
+        let s = m.r32(m.r32(b + 0x5ae0) + 8);
+        env.call(m, SHADOW_ALLOC_TEXTURE, &[s], &[]);
+    }
+}
+
 /// `BdrLoad_LoadOutfitParts` 0x204068(l): the five parts named (`head`, `helm`, `boot`, `suit`, `bord`) and each
 /// given a texture to draw into (the renderer's +0x158: a 64 KB `dummy` buffer, `plr`, 128 × 128 (the suit's
 /// 256 × 256), 3, 4, 1; the buffer and 0 on the stack), the buffer freed after

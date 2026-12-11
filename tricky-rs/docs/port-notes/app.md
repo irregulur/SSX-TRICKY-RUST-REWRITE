@@ -598,6 +598,39 @@ rider's +0x150) is ported with the FPU's rounding; `TexFlip_Init` writes its thr
 every mesh, not at the mesh's copy (kept as the game does). Not hosted yet (the first call left unanswered): the fog
 `cFogObjMan::cFogObjMan` 0x1c9b20 (E1k2g3).
 
+## E1k2g3: vf1's steps 6 and 7 (`game/src/starthost.rs`, `game/src/boarder_obj.rs`, `tests/boarder_obj_game.rs`)
+
+The front end's vf1 after the start script, on the game's memory in the start host: the fog (`cFogObjMan` 0x1c9b20,
+`fog::manager_construct`), the sprites' dummy textures, the riders' two `cMemoryBigFile`s (0x23c9d0, its dtor
+0x23ca08, vf1 0x23ca70, vf2 0x23caa0), the async archive and the rider loader (`AsyncBdrLoad_Init` 0x201b50,
+`AsyncBdrLoad_SetMode` 0x201788, `AsyncBdrLoad_SetManagers` 0x201c10), the 12 characters (`FE3DCharacter_Init`
+0x265ed8 through `fe_scene::character_init`, the choice restored `FE3DCharSel_RestoreChoice` 0x267b18 on
+`fe_character::Look`) and the camera (`cFE3DCameraCombined::cFE3DCameraCombined` 0x26b3f8, `fe_scene::combined_ctor`). What these reach and are now answered on the game's bytes:
+
+- the career: `Career_InitNewGame` 0x1617a0 (the riders' relation table `gRelTable` 0x3352b4 made once: 0x900 bytes
+  of 0xdeadc0de from the heap, then `RelTable_Init` 0x167208 = `rivals::rel_table_init`, 12×12 entries of tolerance,
+  attitude, cap, relation; the new profile with the random streams 0x345e58/0x345e70 and the language gApp+0x58),
+  `Career_AssignPlayerRider` 0x1635b8, the profile's sound settings 0x161928 / 0x161a98 (through the sound object's
+  calls, which the host answers as no sound system: volumes 0, sets dropped);
+- the rider object: `cBoarder::cBoarder` 0x116828 (`boarder_obj::construct`: the ease records 0x122f10/0x1230e0,
+  the broad phase proxy, the skin, the animation controller, the outfit list, the air prediction, `Score_Init`
+  0x1553a8 with `Score_Reset` 0x155a20 and `Score_BankPoints` 0x155aa8 on `score::Score` in memory, the body's
+  skeleton) and its skin memory (`Boarder_InitSkinMem` 0x116a88); `AnimIds_Init` 0x15aec0, `MdfMemBank_Init`
+  0x203e98, the outfit's load (`BdrLoad_LoadRider` 0x2010c8) and `cBdrLoad::~cBdrLoad` 0x202478;
+- the camera's shot: `CamAnimFrame_Create` 0x1482c0, `AnimFrame_Clear` 0x1cb150, the course's camera animation by
+  hash (0x255150), and `cCameraNode::EvalFrame` 0x148550 (named here: the last virtual of `cCameraNode`'s table
+  0x36c6b0, +0x64; `lwc1 f12,0x14(a0)` then a jump to `cCamAnimFrame::vf1` 0x1cb768 with a0 + 0x1c, so
+  `cAnimFrame::vf1` 0x1cb300 on the node's frame at its time);
+- the block pool's `MemPool_Alloc` 0x23d3b0 and `strncmp` 0x2fd478.
+
+Proven: `RelTable_Init` against the game in the function runner over random bytes (`tests/rivals.rs`);
+`cBoarder::cBoarder` and `Boarder_InitSkinMem` byte for byte against the game in the function runner on the start
+host's memory at their first call (`tests/boarder_obj_game.rs`); `tests/fe_start.rs` checks the archives, the 12
+characters, the camera and the relation table. Not checked against the game: `Career_InitNewGame` with a sound
+system (the host has none; E1k2g3b). The start screen's freed block is taken again by the relation table, so
+`tests/stage_one.rs` no longer finds the module's table there. Not hosted yet (the first call left unanswered): the
+camera pushed on the front end's drawn list (`List_PushBack` 0x2ac140, fe+0x80) and the groups after it (E1k2g3a).
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.

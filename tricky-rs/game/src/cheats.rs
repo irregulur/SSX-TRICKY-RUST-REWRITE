@@ -33,6 +33,18 @@ pub struct Cheats {
     pub character: [u32; 1],
 }
 
+impl Cheats {
+    /// The switches in the game's memory
+    pub fn read(m: &crate::pf::Mem) -> Cheats {
+        Cheats {
+            unlock_everything: m.r32(0x3352a0),
+            max_attrib: m.r32(0x3352ac),
+            mallora: m.r32(0x3352b0),
+            character: [m.r32(0x3352b8)],
+        }
+    }
+}
+
 /// A front-end player as the cheats read it: +0 this frame's input word (the device's +0x2c), +4..+0x33 the twelve
 /// buttons entered, +0x34 how many (a byte), +0x38 whether codes are taken, +0x40 the device, +0x48 / +0x4c the
 /// rumble (on, strength).

@@ -267,6 +267,22 @@ impl std::fmt::Debug for Career {
 }
 
 impl Career {
+    /// The career in the game's memory (`gCareer` at [`CAREER_BASE`])
+    pub fn read(m: &crate::pf::Mem) -> Career {
+        Career {
+            bytes: (0..CAREER_SIZE as u32)
+                .map(|k| m.r8(CAREER_BASE + k))
+                .collect(),
+        }
+    }
+
+    /// Written back into the game's memory
+    pub fn write(&self, m: &mut crate::pf::Mem) {
+        for (k, b) in self.bytes.iter().enumerate() {
+            m.w8(CAREER_BASE + k as u32, *b);
+        }
+    }
+
     pub fn r32(&self, o: usize) -> u32 {
         u32::from_le_bytes(self.bytes[o..o + 4].try_into().unwrap())
     }

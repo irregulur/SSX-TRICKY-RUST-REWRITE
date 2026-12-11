@@ -866,3 +866,202 @@ impl Score {
 pub fn announce_speaks_trick(repeat: u32, mode: u32) -> bool {
     repeat == 0 || mode == 6
 }
+
+// ---- the score object on the game's memory (`cBoarder::cBoarder` 0x116828 makes one at boarder+0x5820)
+
+impl Score {
+    /// The score object at `at` in the game's memory, every field [`Score`] keeps (not +0x24c, a pointer)
+    pub fn load(m: &crate::pf::Mem, at: u32) -> Score {
+        let u = |o: u32| m.r32(at + o);
+        let i = |o: u32| m.r32(at + o) as i32;
+        let f = |o: u32| f32::from_bits(m.r32(at + o));
+        let mut s = Score {
+            x0c: u(0xc),
+            x10: u(0x10),
+            x14: u(0x14),
+            x18: u(0x18),
+            x1c: u(0x1c),
+            x20: u(0x20),
+            units: f(0x24),
+            mult: f(0x28),
+            grab_rate: f(0x2c),
+            spin: i(0x30),
+            flip: i(0x34),
+            grab_ticks: i(0x38),
+            rail_ticks: i(0x3c),
+            x40: i(0x40),
+            x44: i(0x44),
+            spin_scored: i(0x48),
+            flip_scored: i(0x4c),
+            x50: f(0x50),
+            x54: f(0x54),
+            x58: i(0x58),
+            x5c: i(0x5c),
+            grabs: [u(0x60), u(0x64), u(0x68)],
+            trick_id: [u(0x6c), u(0x70)],
+            x74: i(0x74),
+            x78: i(0x78),
+            x7c: i(0x7c),
+            x80: i(0x80),
+            x84: i(0x84),
+            x88: i(0x88),
+            x8c: i(0x8c),
+            x90: i(0x90),
+            pickup_points: i(0x94),
+            xbc: i(0xbc),
+            xc0: i(0xc0),
+            xc4: f(0xc4),
+            xc8: f(0xc8),
+            xcc: f(0xcc),
+            xd0: f(0xd0),
+            xd4: f(0xd4),
+            xd8: f(0xd8),
+            best_points: i(0xe4),
+            best: [u(0xe8), u(0xec)],
+            xf0: u(0xf0),
+            chain: i(0xf4),
+            recent_at: i(0x158),
+            ..Score::default()
+        };
+        for k in 0..9 {
+            s.pickups[k] = i(0x98 + 4 * k as u32);
+        }
+        for k in 0..6 {
+            s.ranks[k] = i(0xf8 + 4 * k as u32);
+        }
+        for k in 0..5 {
+            s.recent[k] = [u(0x130 + 8 * k as u32), u(0x134 + 8 * k as u32)];
+        }
+        for k in 0..12 {
+            let b = 0x15c + 0x14 * k as u32;
+            s.timed[k] = Timed {
+                kind: u(b),
+                value: i(b + 4),
+                life: f(b + 8),
+                age: f(b + 0xc),
+                extra: i(b + 0x10),
+            };
+        }
+        s
+    }
+
+    /// The fields [`Score::load`] reads written back at `at`
+    pub fn store(&self, m: &mut crate::pf::Mem, at: u32) {
+        let u32s = [
+            (0xc, self.x0c),
+            (0x10, self.x10),
+            (0x14, self.x14),
+            (0x18, self.x18),
+            (0x1c, self.x1c),
+            (0x20, self.x20),
+            (0x24, self.units.to_bits()),
+            (0x28, self.mult.to_bits()),
+            (0x2c, self.grab_rate.to_bits()),
+            (0x30, self.spin as u32),
+            (0x34, self.flip as u32),
+            (0x38, self.grab_ticks as u32),
+            (0x3c, self.rail_ticks as u32),
+            (0x40, self.x40 as u32),
+            (0x44, self.x44 as u32),
+            (0x48, self.spin_scored as u32),
+            (0x4c, self.flip_scored as u32),
+            (0x50, self.x50.to_bits()),
+            (0x54, self.x54.to_bits()),
+            (0x58, self.x58 as u32),
+            (0x5c, self.x5c as u32),
+            (0x60, self.grabs[0]),
+            (0x64, self.grabs[1]),
+            (0x68, self.grabs[2]),
+            (0x6c, self.trick_id[0]),
+            (0x70, self.trick_id[1]),
+            (0x74, self.x74 as u32),
+            (0x78, self.x78 as u32),
+            (0x7c, self.x7c as u32),
+            (0x80, self.x80 as u32),
+            (0x84, self.x84 as u32),
+            (0x88, self.x88 as u32),
+            (0x8c, self.x8c as u32),
+            (0x90, self.x90 as u32),
+            (0x94, self.pickup_points as u32),
+            (0xbc, self.xbc as u32),
+            (0xc0, self.xc0 as u32),
+            (0xc4, self.xc4.to_bits()),
+            (0xc8, self.xc8.to_bits()),
+            (0xcc, self.xcc.to_bits()),
+            (0xd0, self.xd0.to_bits()),
+            (0xd4, self.xd4.to_bits()),
+            (0xd8, self.xd8.to_bits()),
+            (0xe4, self.best_points as u32),
+            (0xe8, self.best[0]),
+            (0xec, self.best[1]),
+            (0xf0, self.xf0),
+            (0xf4, self.chain as u32),
+            (0x158, self.recent_at as u32),
+        ];
+        for (o, v) in u32s {
+            m.w32(at + o, v);
+        }
+        for (k, v) in self.pickups.iter().enumerate() {
+            m.w32(at + 0x98 + 4 * k as u32, *v as u32);
+        }
+        for (k, v) in self.ranks.iter().enumerate() {
+            m.w32(at + 0xf8 + 4 * k as u32, *v as u32);
+        }
+        for (k, v) in self.recent.iter().enumerate() {
+            m.w32(at + 0x130 + 8 * k as u32, v[0]);
+            m.w32(at + 0x134 + 8 * k as u32, v[1]);
+        }
+        for (k, e) in self.timed.iter().enumerate() {
+            let b = at + 0x15c + 0x14 * k as u32;
+            m.w32(b, e.kind);
+            m.w32(b + 4, e.value as u32);
+            m.w32(b + 8, e.life.to_bits());
+            m.w32(b + 0xc, e.age.to_bits());
+            m.w32(b + 0x10, e.extra as u32);
+        }
+    }
+}
+
+/// `Score_Init` 0x1553a8(s), on the game's memory: the twelve timed entries free, +0x24c 0, then [`reset_at`] and
+/// [`bank_points_at`]; `s`
+pub fn init_at(m: &mut crate::pf::Mem, s: u32) -> u32 {
+    for k in 0..12 {
+        m.w32(s + 0x15c + 0x14 * k, 0);
+    }
+    m.w32(s + 0x24c, 0);
+    reset_at(m, s);
+    bank_points_at(m, s);
+    s
+}
+
+/// `Score_Reset` 0x155a20(s), on the game's memory (as [`Score::reset`]): +0x74..+0x130 cleared (`EAMem_Set`),
+/// the best trick's points −1, the timed entries free, the recent tricks and where the next goes cleared, +0xc 0,
+/// the grab rate and the multiplier 1
+pub fn reset_at(m: &mut crate::pf::Mem, s: u32) {
+    crate::eamem::set(m, s + 0x74, 0, 0xbc);
+    m.w32(s + 0xe4, u32::MAX);
+    for k in 0..12 {
+        m.w32(s + 0x15c + 0x14 * k, 0);
+    }
+    crate::eamem::set(m, s + 0x130, 0, 0x28);
+    m.w32(s + 0xc, 0);
+    m.w32(s + 0x2c, 1f32.to_bits());
+    m.w32(s + 0x158, 0);
+    m.w32(s + 0x28, 1f32.to_bits());
+}
+
+/// `Score_BankPoints` 0x155aa8(s), on the game's memory (as [`Score::bank_points`]): the chain's points
+/// (`Score_CalcPoints` 0x155440) pushed as a 1.5 s message of kind 1 (`Scoring_PushMessage` 0x157330) when above 0,
+/// the combo reset (`Scoring_ResetCombo`), the chain cleared, one more bank; −0.12's bits
+pub fn bank_points_at(m: &mut crate::pf::Mem, s: u32) -> u32 {
+    let mut sc = Score::load(m, s);
+    let pts = calc_points(sc.units, sc.mult);
+    if 0 < pts {
+        sc.push_message(0x3fc0_0000, 1, pts, 0);
+    }
+    sc.reset_combo();
+    sc.chain = 0;
+    sc.x8c = sc.x8c.wrapping_add(1);
+    sc.store(m, s);
+    0xbdf5_b343
+}

@@ -10,6 +10,23 @@ pub struct Rand {
 }
 
 impl Rand {
+    /// A state (six words) in the game's memory
+    pub fn read(m: &crate::pf::Mem, at: u32) -> Rand {
+        let mut r = Rand { s: [0; 6] };
+        for (k, w) in r.s.iter_mut().enumerate() {
+            *w = m.r32(at + 4 * k as u32);
+        }
+        r
+    }
+    /// Written back at `at`
+    pub fn write(&self, m: &mut crate::pf::Mem, at: u32) {
+        for (k, w) in self.s.iter().enumerate() {
+            m.w32(at + 4 * k as u32, *w);
+        }
+    }
+}
+
+impl Rand {
     /// `Rand_Seed` 0x2402c0: every word is the seed plus its own constant.
     pub const fn seeded(x: u32) -> Self {
         Self {
@@ -92,6 +109,18 @@ pub struct Streams {
 }
 
 impl Streams {
+    /// The two streams' states in the game's memory (0x345e58, 0x345e70)
+    pub fn read(m: &crate::pf::Mem) -> Streams {
+        Streams {
+            fx: Rand::read(m, 0x345e58),
+            game: Rand::read(m, 0x345e70),
+        }
+    }
+    /// Written back into the game's memory
+    pub fn write(&self, m: &mut crate::pf::Mem) {
+        self.fx.write(m, 0x345e58);
+        self.game.write(m, 0x345e70);
+    }
     /// `Rand_SeedFx` 0x23d498
     pub fn seed_fx(&mut self, x: u32) {
         self.fx.seed(x);

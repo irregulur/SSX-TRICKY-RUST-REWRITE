@@ -595,6 +595,42 @@ impl Env {
         crate::wstr::vformat(m, dst, fmt, slots)
     }
 
+    /// The career's bytes (`gCareer` 0x32b390) through `f` with the sound object (`gAudio` 0x343050) as the
+    /// profile's sound settings see it: its volumes and music effect asked first (the calls answer as the game's
+    /// would, in the order `Profile_SyncAudioSettings` 0x161928 makes them), its speech level read (+0x383c), its
+    /// sets made after in the order the port made them; none without a sound object
+    fn with_career_audio(
+        &mut self,
+        m: &mut Mem,
+        f: impl FnOnce(&mut crate::career::Career, Option<&mut dyn crate::career::AudioSettings>),
+    ) {
+        let mut c = crate::career::Career::read(m);
+        let snd = m.r32(0x343050);
+        if snd == 0 {
+            f(&mut c, None);
+            c.write(m);
+            return;
+        }
+        let mut a = AudioCalls::default();
+        for (ch, v) in a.vol.iter_mut().enumerate().take(3) {
+            *v = f32::from_bits(self.game(m, 0x211f20, &[snd, ch as u32], &[]));
+        }
+        a.speech = f32::from_bits(m.r32(snd + 0x383c));
+        for (ch, v) in a.vol.iter_mut().enumerate().skip(3) {
+            *v = f32::from_bits(self.game(m, 0x211f20, &[snd, ch as u32], &[]));
+        }
+        a.mode = self.game(m, 0x21e688, &[snd], &[]);
+        f(&mut c, Some(&mut a));
+        c.write(m);
+        for (func, args, fl) in a.sets {
+            let args: Vec<u32> = args
+                .iter()
+                .map(|&w| if w == SND_SELF { snd } else { w })
+                .collect();
+            self.game(m, func, &args, &fl);
+        }
+    }
+
     /// Every function the screen and what it calls reach, by address
     pub(crate) fn game(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[F]) -> u32 {
         if f == self.trap && self.trapped.is_none() {
@@ -697,6 +733,83 @@ impl Env {
                 crate::fe_manager::fe_init(m, self, x(0), buf);
             }
             0x2637a0 => crate::fe_manager::fe_start(m, self, x(0)),
+            // vf1's steps 6 and 7 (row E1k2g3): the fog, the sprites' dummy textures, the riders' archives and their
+            // loader, the characters and the camera
+            crate::fe_manager::init::FOG_CTOR => {
+                return crate::fog::manager_construct(m, self, x(0), x(1))
+            }
+            crate::fe_manager::init::DUMMY_TEXTURES => {
+                crate::spriteload::dummy_textures(m, self, x(0))
+            }
+            crate::fe_manager::init::MEMBIG_CTOR => {
+                return crate::memorybig::construct(m, self, x(0))
+            }
+            0x23ca08 => crate::memorybig::destruct(m, self, x(0), x(1)),
+            0x23ca70 => crate::memorybig::vf1(m, self, x(0), x(1), x(2)),
+            0x23caa0 => crate::memorybig::vf2(m, self, x(0)),
+            crate::fe_manager::init::BDR_INIT => return crate::bdrload::init(m, x(0)),
+            crate::fe_manager::init::BDR_MODE => crate::bdrload::set_mode(m, x(0), x(1)),
+            crate::fe_manager::init::BDR_MANAGERS => {
+                crate::bdrload::set_managers(m, x(0), x(1), x(2), x(3))
+            }
+            crate::fe_manager::init::CHAR_INIT => {
+                let buf = self.stack(0xd0);
+                return crate::fe_scene::character_init(m, self, x(0), x(1), buf);
+            }
+            // the characters: the players' riders (`Career_AssignPlayerRider` 0x1635b8, on the career's bytes), the
+            // rider object and its skin's memory, its outfit's parts, the request's end, the choice restored
+            0x1635b8 => {
+                let (mut c, cheats) = (
+                    crate::career::Career::read(m),
+                    crate::cheats::Cheats::read(m),
+                );
+                c.assign_player_rider(x(1) as i32, x(2) as i32, x(3) as i32, &cheats);
+                c.write(m);
+            }
+            crate::boarder_obj::CTOR => return crate::boarder_obj::construct(m, self, x(0)),
+            crate::boarder_obj::INIT_SKIN_MEM => {
+                crate::boarder_obj::init_skin_mem(m, self, x(0), x(1))
+            }
+            crate::bdrload::LOAD_RIDER => crate::bdrload::load_rider(m, self, x(1), x(2)),
+            0x202478 => crate::bdrload::base_destruct(m, self, x(0), x(1)),
+            0x267b18 => {
+                let (c, cheats) = (
+                    crate::career::Career::read(m),
+                    crate::cheats::Cheats::read(m),
+                );
+                let mut look = crate::fe_character::Look::read(m, x(0));
+                look.restore_choice(&c, x(1) as i8, &cheats);
+                look.write(m, x(0));
+            }
+            // the camera's animation frame: cleared (`AnimFrame_Clear` 0x1cb150), its type node (0x17d048), the shot's
+            // name hashed (`Name_Hash` 0x240ed8) and found in the course (`Course_FindCamAnimByHash` 0x255150)
+            crate::camera_rest::ANIM_FRAME_CLEAR => crate::snapshot::anim_frame_clear(m, x(0)),
+            crate::camera_rest::TYPE_OBJ_NODE_NEW => {
+                crate::bxlist::type_node_new(m, x(0), x(1), x(2))
+            }
+            crate::camera_rest::NAME_HASH => return crate::animdata::name_hash(m, x(0)),
+            // `cCameraNode::EvalFrame` 0x148550(o) (its last virtual, the table's +0x64): a jump to `cCamAnimFrame::vf1`
+            // 0x1cb768 → `cAnimFrame::vf1` 0x1cb300, the frame (+0x1c) at the node's time (+0x14)
+            0x148550 => {
+                let t = rf(m, x(0) + 0x14);
+                crate::small_sys_x3r_check::c_anim_frame_vf1_1cb300(&mut Snd(m), x(0) + 0x1c, t);
+            }
+            crate::camera_rest::FIND_CAM_ANIM => {
+                return crate::course_lookup::find(
+                    m,
+                    x(0),
+                    crate::course_lookup::Hash::CamAnim,
+                    x(1),
+                );
+            }
+            crate::fe_scene::CAM_FRAME_CREATE => {
+                return crate::camera_rest::cam_anim_frame_create(m, self, x(0), x(1), x(2))
+            }
+            crate::fe_manager::init::CAMERA_CTOR => {
+                let buf = self.stack(0x20);
+                return crate::fe_scene::combined_ctor(m, self, x(0), buf);
+            }
+
             0x265398 => crate::fe_manager::update(m, self, x(0)),
             // the app's start (`cApplication` vf1 0x17ba50)
             0x17ba50 => crate::app::app_start(m, self, x(0)),
@@ -874,10 +987,41 @@ impl Env {
             crate::courseload::SHAPE_FIND => return crate::shapelib::find_by_name(m, x(0), x(1)),
             crate::courseload::SKY_INIT_LAYERS => crate::sky::init_layers(m, self, x(0)),
             crate::courseload::UV_SCROLL_CLEAR => crate::courseload::uv_scroll_clear_registry(m, self),
-            // STANDIN: not hosted yet: the career's new game (`Career_InitNewGame` 0x1617a0), the audio system
-            // (`Audio_CreateSystem` 0x20da50; the host's sound object stands for it), the triggers' manager
-            // (`WorldTriggerMgr_Create` 0x22be18) and the profile's sound settings (0x161928, 0x161a98)
-            f if crate::app::CAREER_STARTS.contains(&f) => {}
+            // `Career_InitNewGame` 0x1617a0(career): the riders' relation table made once (`gRelTable` 0x3352b4: 0x900
+            // bytes filled with 0xdeadc0de, `RelTable_Init` 0x167208), then the new profile on the career's bytes, the
+            // random streams' states and the language (gApp+0x58), with the sound object's settings
+            0x1617a0 => {
+                assert_eq!(x(0), crate::career::CAREER_BASE);
+                if m.r32(0x3352b4) == 0 {
+                    let t = Self::alloc_named(m, 0x379d40, 0x900, 0);
+                    if t != 0 {
+                        crate::eamem::set(m, t, 0xdead_c0de, 0x900);
+                    }
+                    m.w32(0x3352b4, t);
+                    crate::rivals::rel_table_init(m, t);
+                }
+                let mut rand = crate::rand::Streams::read(m);
+                let language = m.r32(m.r32(crate::bxlist::GAPP) + 0x58);
+                self.with_career_audio(m, |c, a| c.init_new_game(language, &mut rand, a));
+                rand.write(m);
+            }
+            // the profile's sound settings: `Profile_SyncAudioSettings` 0x161928, `Profile_ApplyAudioSettings` 0x161a98
+            0x161928 => {
+                assert_eq!(x(0), crate::career::CAREER_BASE);
+                let mut r = 0;
+                self.with_career_audio(m, |c, mut a| r = c.sync_audio(&mut a));
+                return r;
+            }
+            0x161a98 => {
+                assert_eq!(x(0), crate::career::CAREER_BASE);
+                self.with_career_audio(m, |c, mut a| c.apply_audio(&mut a));
+            }
+            // STANDIN: not hosted yet: the audio system (`Audio_CreateSystem` 0x20da50; the host's sound object stands
+            // for it: its volumes and music effect 0, `SndMgr_GetVolume` 0x211f20, `Audio_GetMusicFx` 0x21e688, and its
+            // settings kept nowhere, `SndMgr_SetVolume` 0x211db0, `Audio_SetSpeechLevel` 0x212210, `Audio_SetMusicFx`
+            // 0x212270) and the triggers' manager (`WorldTriggerMgr_Create` 0x22be18)
+            0x20da50 | 0x22be18 | 0x211db0 | 0x212210 | 0x212270 => {}
+            0x211f20 | 0x21e688 => return 0,
             crate::app::STRCPY => {
                 let s = ascii(m, x(1));
                 put_ascii(m, x(0), &s);
@@ -932,7 +1076,7 @@ impl Env {
                     m.w32(x(0) + 4 * k, 0x3f80_0000);
                 }
             }
-            ss::REND_COLOUR | ss::REND_ALPHA | ss::AUDIO_DELETE | ss::AUDIO_CREATE | ss::AUDIO_SETTINGS => {}
+            ss::REND_COLOUR | ss::REND_ALPHA | ss::AUDIO_DELETE => {}
             // the next module (`cFirstLoad`, row E1k3): STANDIN, its block given back unmade
             ss::START_MODULE_CTOR => return x(0),
             crate::game_main::APP_SET_MODE => m.w32(x(0) + 4, x(1)),
@@ -1069,9 +1213,6 @@ impl Env {
                 self.card_screen = crate::cardsave::build_screen(m, self, x(0));
                 return r;
             }
-            // the career's sound settings synced (`Profile_SyncAudioSettings` 0x161928): STANDIN, the app's career
-            // is synced before it is handed over (`Career::save_image`)
-            0x161928 => {}
             // the memory library
             0x2ccf70 | 0x2ccf98 => return Self::alloc_named(m, x(0), x(1), x(2)),
             0x2cc808 => crate::eamem::set(m, x(0), x(1), x(2)),
@@ -1082,6 +1223,12 @@ impl Env {
             }
             0x2ccfc0 => return crate::eamem::free(m, x(0)),
             0x114f80 | 0x14a040 => return crate::mempool::mem_free(m, x(0)),
+            0x23d3b0 => return crate::mempool::alloc(m, x(0), x(1), x(3), x(4), x(5)),
+            0x2fd478 => return crate::libc::strncmp(m, x(0), x(1), x(2)) as u32,
+            // the rider objects' parts: the clip ids' tables (`AnimIds_Init` 0x15aec0), a skin bank's memory
+            // (`MdfMemBank_Init` 0x203e98)
+            0x15aec0 => crate::animids::init(m),
+            0x203e98 => crate::bdrload::mem_bank_init(m, self, x(0), x(1)),
             _ => {
                 let top = self.sp;
                 self.sp -= 0x2000;
@@ -1244,6 +1391,78 @@ impl crate::trigscript::TrigEnv for Env {
     fn call(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[f32]) -> u32 {
         let fl: Vec<F> = fl.iter().map(|&v| F(v)).collect();
         self.game(m, f, a, &fl)
+    }
+}
+
+/// The sound object's place in [`AudioCalls`]'s recorded arguments
+const SND_SELF: u32 = 0xffff_fff0;
+
+/// The sound object's settings as read before the career's port runs, and the sets it makes (function, words,
+/// floats), for [`Env::with_career_audio`]
+#[derive(Default)]
+struct AudioCalls {
+    vol: [f32; 5],
+    speech: f32,
+    mode: u32,
+    sets: Vec<(u32, Vec<u32>, Vec<F>)>,
+}
+
+impl crate::career::AudioSettings for AudioCalls {
+    fn volume(&self, ch: u32) -> f32 {
+        self.vol[ch as usize]
+    }
+    fn speech(&self) -> f32 {
+        self.speech
+    }
+    fn mode(&self) -> u32 {
+        self.mode
+    }
+    /// `SndMgr_SetVolume` 0x211db0(volume, gAudio, channel)
+    fn set_volume(&mut self, ch: u32, v: f32) {
+        self.sets.push((0x211db0, vec![SND_SELF, ch], vec![F(v)]));
+    }
+    /// `Audio_SetSpeechLevel` 0x212210(level, gAudio)
+    fn set_speech(&mut self, v: f32) {
+        self.sets.push((0x212210, vec![SND_SELF], vec![F(v)]));
+    }
+    /// `Audio_SetMusicFx` 0x212270(gAudio, mode)
+    fn set_mode(&mut self, mode: u32) {
+        self.sets.push((0x212270, vec![SND_SELF, mode], vec![]));
+    }
+}
+
+impl crate::fog::FogEnv for Env {
+    fn base_construct(&mut self, m: &mut Mem, this: u32, a1: u32) {
+        crate::bxlist::node_new(m, this, a1);
+    }
+    fn base_destruct(&mut self, m: &mut Mem, this: u32, a1: u32) {
+        crate::bxlist::node_destroy(m, self, this, a1);
+    }
+    fn alloc(&mut self, m: &mut Mem, name: u32, size: u32) -> u32 {
+        Self::alloc_named(m, name, size, 0)
+    }
+    fn mem_free(&mut self, m: &mut Mem, p: u32) {
+        crate::mempool::mem_free(m, p);
+    }
+    fn delete(&mut self, m: &mut Mem, p: u32) {
+        crate::mempool::mem_free(m, p);
+    }
+    fn update_matrices(&mut self, m: &mut Mem, r: u32) {
+        self.game(m, 0x1e85b0, &[r], &[]);
+    }
+    fn renderer(&mut self, m: &mut Mem, func: u32, this: u32, args: &[u32]) -> u32 {
+        let mut a = vec![this];
+        a.extend_from_slice(args);
+        self.game(m, func, &a, &[])
+    }
+    fn cull_box(&mut self, m: &mut Mem, func: u32, this: u32, min: [u32; 4], max: [u32; 4]) -> u32 {
+        let mut a = vec![this];
+        a.extend_from_slice(&min);
+        a.extend_from_slice(&max);
+        self.game(m, func, &a, &[])
+    }
+    fn submit(&mut self, m: &mut Mem, r: u32, packet: u32, end: u32) {
+        self.game(m, 0x1e8838, &[r, packet, end, 0], &[]);
     }
 }
 

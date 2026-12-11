@@ -262,6 +262,7 @@ pub mod patchvu;
 pub mod shadow;
 pub mod skin;
 pub mod riderdraw;
+pub mod boarder_obj;
 pub mod boardfx;
 pub mod fxdraw;
 pub mod quad2d;

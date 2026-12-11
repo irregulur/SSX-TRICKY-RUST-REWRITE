@@ -384,3 +384,18 @@ impl RivalRider {
         r.attitude = (start + k) as i32 as i8;
     }
 }
+
+/// `RelTable_Init` 0x167208(t), on the game's memory: 12 × 12 entries of four words (0xc0 a row, the rider who
+/// feels): +0 the tolerance, +4 the attitude, +8 its cap, +0xc the relation (`RelTable_GetTolerance` 0x167dc0,
+/// `RelTable_GetAttitude` 0x167da0, `RelTable_GetAttitudeCap` 0x167de0, `RelTable_GetRelation` 0x167e00)
+pub fn rel_table_init(m: &mut crate::pf::Mem, t: u32) {
+    for me in 0..12 {
+        for other in 0..12 {
+            let e = t + 0xc0 * me as u32 + 0x10 * other as u32;
+            m.w32(e, TOLERANCE[me][other] as u32);
+            m.w32(e + 4, ATTITUDE[me][other] as u32);
+            m.w32(e + 8, CAP[me][other] as u32);
+            m.w32(e + 0xc, relation(me, other) as u32);
+        }
+    }
+}

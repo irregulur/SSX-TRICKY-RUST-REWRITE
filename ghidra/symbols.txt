@@ -2889,6 +2889,7 @@ D 3352ac gCheat_MaxAttrib
 D 33edf0 gEffectsLoader_ShapeNames
 D 31c790 gParticleVu_Prog7Chain
 D 3352b0 gCheat_Mallora
+D 3352b4 gRelTable
 D 32db6c gRace_EntryCount
 D 32db70 gRace_Entries
 D 331ea8 gRider_Table
@@ -4568,6 +4569,7 @@ F 19a390 cAnimComboNode Kill
 F 180d08 cGame vf4
 F 1811a0 cGame vf6
 F 148478 cCameraNode ~cCameraNode
+F 148550 cCameraNode EvalFrame
 F 19a8f0 cAnimTexFlipNode vf28
 G 102e00 StaticInit_SpinControl
 G 105b10 StaticInit_PrewindControl

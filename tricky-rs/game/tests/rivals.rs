@@ -193,3 +193,25 @@ fn grudges_as_the_game_keeps_them() {
     // after the race with no contact: back to the start
     assert_eq!(Grudge::new(index("Mac"), index("Zoe")).settled(), 30.0);
 }
+
+/// `RelTable_Init` 0x167208 against `rivals::rel_table_init`: the 0x900-byte table over random bytes, every byte
+#[test]
+fn the_relation_table_matches_the_original() {
+    let Some(mut r) = Runner::from_env() else {
+        return;
+    };
+    r.allow(0x167208);
+    const T: u32 = 0x0100_0000;
+    let mut g = Rng(0x1672_0801);
+    let junk: Vec<u8> = (0..0x900).map(|_| g.next() as u8).collect();
+    r.mem.write(T, &junk).unwrap();
+    r.cpu.set_gpr(4, T as u64);
+    r.call(0x167208).unwrap();
+    let mut theirs = vec![0u8; 0x900];
+    r.mem.read(T, &mut theirs).unwrap();
+    let mut m = tricky_game::pf::Mem {
+        regions: vec![(T, junk)],
+    };
+    tricky_game::rivals::rel_table_init(&mut m, T);
+    assert_eq!(m.regions[0].1, theirs);
+}

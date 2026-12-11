@@ -69,6 +69,26 @@ pub fn pick_free_outfit(c: &Career, rider: u32, n: i8, outfit: i8, start: i8, ch
 }
 
 impl Look {
+    /// The character `c`'s choice in the game's memory
+    pub fn read(m: &crate::pf::Mem, c: u32) -> Look {
+        Look {
+            rider: m.r32(c + 0xb0),
+            board: m.r8(c + 0x158) as i8,
+            outfit: m.r8(c + 0x159) as i8,
+            board_changed: m.r32(c + 0x15c),
+            outfit_changed: m.r32(c + 0x160),
+        }
+    }
+
+    /// Written back at `c`
+    pub fn write(&self, m: &mut crate::pf::Mem, c: u32) {
+        m.w32(c + 0xb0, self.rider);
+        m.w8(c + 0x158, self.board as u8);
+        m.w8(c + 0x159, self.outfit as u8);
+        m.w32(c + 0x15c, self.board_changed);
+        m.w32(c + 0x160, self.outfit_changed);
+    }
+
     /// `FE3DCharacter_SetBoard` 0x267c20: a different board noted as changed
     pub fn set_board(&mut self, b: i8) {
         if self.board != b {

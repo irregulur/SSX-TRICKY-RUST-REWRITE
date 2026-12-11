@@ -137,14 +137,9 @@ pub fn answer(m: &mut Mem, env: &mut dyn TrigEnv, f: u32, a: &[u32], fl: &[f32])
 
 /// `Rand_Next` 0x2401e0 on a state in the memory
 fn rand_next(m: &mut Mem, at: u32) -> u32 {
-    let mut r = Rand { s: [0; 6] };
-    for (k, w) in r.s.iter_mut().enumerate() {
-        *w = m.r32(at + 4 * k as u32);
-    }
+    let mut r = Rand::read(m, at);
     let v = r.draw();
-    for (k, w) in r.s.iter().enumerate() {
-        m.w32(at + 4 * k as u32, *w);
-    }
+    r.write(m, at);
     v
 }
 

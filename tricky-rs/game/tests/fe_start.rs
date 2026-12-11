@@ -6,8 +6,9 @@
 //! archive. Step 5 (row E1k2g2): the static constructors (`__main`), then the front end's course
 //! (`Course_LoadRenderData` 0x25edf0): its resolve (0x252350, row E1k2g2d), sphere trees (0x25f598, E1k2g2e), models'
 //! DMA (0x255df0) and texture and lightmap remaps (0x2606f8, 0x260898, E1k2g2f), then the start script
-//! (`World_RunScript` 0x13bad8, E1k2g2g). The first call left unanswered is what row E1k2g3 still has to host: the
-//! fog (`cFogObjMan::cFogObjMan` 0x1c9b20).
+//! (`World_RunScript` 0x13bad8, E1k2g2g). Steps 6 and 7 (row E1k2g3): the fog, the sprites, the riders' archives
+//! and loader, the new career and its first player, the 12 characters and the camera. The first call left
+//! unanswered is what row E1k2g3a still has to host: the camera pushed on the drawn list (`List_PushBack` 0x2ac140).
 
 use tricky_data::big::Files;
 use tricky_data::disc::Disc;
@@ -105,6 +106,17 @@ fn the_front_ends_start_runs_steps_three_and_four() {
         k
     };
     assert_eq!((count(3, 0xb), count(4, 0x3eb), count(3, 0x3e9)), (45, 12, 0), "the flips, the emitters, the threads");
-    assert_eq!(&unknown[..1], &[0x1c9b20], "the first call not answered: the fog");
+    // steps 6 and 7 (row E1k2g3): the archives and the rider loader (fe+0xc..0x18), the 12 characters (fe+0x20..)
+    // and the camera (fe+0x50); the career's relation table (`gRelTable` 0x3352b4) with Elise's friend Moby (7)
+    for at in [0xc, 0x10, 0x14, 0x18, 0x50] {
+        assert_ne!(m.r32(fe + at), 0, "fe+{at:#x}");
+    }
+    for k in 0..12 {
+        assert_ne!(m.r32(fe + 0x20 + 4 * k), 0, "character {k}");
+    }
+    let rel = m.r32(0x3352b4);
+    assert_ne!(rel, 0, "the relation table");
+    assert_eq!(m.r32(rel + 0x70 + 0xc), 1, "a friend");
+    assert_eq!(&unknown[..1], &[0x2ac140], "the first call not answered: the camera on the drawn list");
     let _ = std::fs::remove_dir_all(&card);
 }

@@ -37,7 +37,11 @@ fn stage_one_opens_the_archives_and_makes_the_front_end() {
     }
     assert!(h.env.unknown.is_empty(), "calls not answered: {:x?}", h.env.unknown);
     assert_eq!(h.stage(), 3, "stage 1 done, stage 3 next");
-    assert_eq!(h.m.r32(h.screen), tricky_game::game_main::MODULE_VTABLE, "the start screen destroyed (the module's table)");
+    // the start screen destroyed: its block given back, and the heap's since taken part of it again (the career's new
+    // game made the riders' relation table, 0x900 bytes, `Career_InitNewGame` 0x1617a0), so its tables are gone
+    let w = h.m.r32(h.screen);
+    assert!(w != tricky_game::start_screen::SCREEN_VTABLE && w != tricky_game::start_screen::SINGLE_VTABLE, "the start screen destroyed");
+    assert_ne!(h.m.r32(0x3352b4), 0, "the relation table made");
     let fe = h.front_end();
     assert_ne!(fe, 0, "the front end made");
     assert_eq!(h.m.r32(APP), fe, "the app's module");
