@@ -32,7 +32,7 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | E1 | Start-up and main loop: `entry` 0x100008, the `gApp` (0x337C58) init, `cGame::Init` 0x17E148, `cGame::Update` 0x181638, game modes and the front end ↔ race switch, pause (`cGame::IsPaused` 0x17F078) | unowned | F1 | | [est] Our Bevy app loop is the stand-in |
-| E1k2g2g | Split of E1k2g2: the start script (`World_RunScript` 0x13bad8, `World_FindScript` 0x260dd8) on the game's memory in the start host | any | E1k2g2e | irregulur/lynx (2026-12-11) | `cellhost.rs` has it on its own data |
+| E1k2g2i | Gap of E1k2g2g: `TriggerScript_ExecOp` 0x13bfd0 op 5's rider-distance test (VU0 `vadday`/`vmaddaz`/`vmaddw`, `vsqrt` on the rider's +0x150, `trigscript::test`) checked against the game in the function runner with a rider (the front end's script never reaches it; ported with the FPU's rounding) | any | E1k2g2g | | |
 | E1k2g3 | Split of E1k2f: vf1's steps 6 and 7: the fog (0x1c9b20), the sprites (0x1f1580, 0x1f9970, 0x1f9f38), the riders' archives (0x23c9d0, 0x23bd10, 0x201b50/0x201788/0x201c10), the profiles' places, the 12 characters (0x265ed8, 0x267b18), the camera (0x26b3f8) and the groups | any | E1k2g2g | | |
 | E1k2g4 | Split of E1k2f: vf1's steps 8 to 10: the screens', platforms' and medals' models (0x269a70, 0x269be8), the 10 movie screens, the 3D sound scene (0x2702e0), the title screen (0x293390, its +0x60); a test that vf1 reaches step 10 with every call answered | any | E1k2g3 | | |
 | E1k2h | Split of E1k2f: the front end's start (`cFE3D` vf4 0x2637a0) and frame (vf5 0x265398) run in the host after vf1, so the boot films (eabig then ssxintro) and the title come from it and the app's own queue (`src/bootfilms.rs`) goes | any | E1k2g4 | | |
@@ -97,6 +97,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| E1k2g2g | Split of E1k2g2: the start script (`World_RunScript` 0x13bad8, `World_FindScript` 0x260dd8, `cScriptNode` 0x13b978/0x13b8c0/0x13bc78, `TriggerScript_Run` 0x13be78, `TriggerScript_ExecOp` 0x13bfd0, the texture flips 0x142e90 and emitters 0x147cf8 it makes) on the game's memory in the start host (`trigscript.rs`); checked byte for byte against the game (`tests/trigscript_game.rs`) | any | irregulur/lynx | 2026-12-11 | 17c928d0 |
 | X1d | Split of X1: board snow tracks (`src/tracks.rs`) textured with `EffectsLoader` slot 23 (`*(gApp[0x30]+0x5c)` = `"tral"` from `data/textures/particle.ssh`, `Fx_BoardTrack_Draw` 0x1331a8) using `boardtrack::Vertex` `(u, v)` coordinates and Repeat sampling (`port-notes/effects.md`) | any | irregulur/neon | 2026-12-11 | 9c7a7548 |
 | G9u | (umbrella: G9u1, G9u2, G9u3) All parts done: app menus driven by `fe_flow` in `AMERICAN.LOC` strings, choices (event, course, difficulty, rider, outfit, board) handed to race setup | any | irregulur/neon | 2026-12-11 | 2e8b7609 |
 | G9u2 | The app's menus (`src/ui.rs`) on `fe_flow`: selected rider slot synced before outfit/board unlock checks and end-to-end menu-to-race flow verified against `AMERICAN.LOC` on `TRICKY_DISC` (`fe_flow::tests::menu_playtest_to_race_with_disc_strings`) | any | irregulur/neon | 2026-12-11 | 2e8b7609 |
@@ -2428,3 +2429,4 @@ matches the original.
 - 2026-12-11 irregulur/lynx: E1k2g2e done (8470bcfb); claimed E1k2g2f.
 - 2026-12-11 irregulur/lynx: E1k2g2f done (b23f30ee); added E1k2g2h (gap of E1k2g2f).
 - 2026-12-11 irregulur/lynx: E1k2g2h done (356372c9).
+- 2026-12-11 irregulur/lynx: E1k2g2g done (17c928d0); added E1k2g2i (gap of E1k2g2g).
