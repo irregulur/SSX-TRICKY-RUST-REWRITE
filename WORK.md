@@ -77,7 +77,6 @@ matches the original.
 | C9 | Pipedream (show-off only) | unowned | C0, E9 | | [est] |
 | C10 | Untracked (freeride) | unowned | C0, E9 | | [est] |
 | C14 | Single event, freeride and practice modes | unowned | C0, G9 | | [est] |
-| C16 | Unlockables: characters, outfits, boards, the hidden ones, and the button cheats | unowned | C12, E10 | irregulur/neon (2026-12-11) | [repo] |
 
 ## P4 Finishing
 
@@ -104,6 +103,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| C16 | Unlockables and button cheats: `cCheatCodes::Update` 0x26cf60 ticked live in `Screen::Menu` (`gCheat_UnlockEverything` 0x3352a0, `gCheat_MaxAttrib` 0x3352ac, `gCheat_Mallora` 0x3352b0, `gCheat_Character` 0x3352b8), `Flow::locked_outfits` wired to `Career_IsUnlocked` 0x163d98, and live `Cheats` passed to `Career_IsCharacterUnlocked` 0x163b10, `Career_IsCourseUnlocked` 0x163bb8, `Career_IsUnlockBitSet` 0x163d30, `Career_PrepareRace` and `Career_FinishRace` (`tests/cheats.rs`) | unowned | irregulur/neon | 2026-12-11 | a4dfc16f |
 | C13 | World Circuit show-off: clock (`cRaceHandler::Enter` 0x113740 / `Update` 0x113820 countdown in `Race::update` + `SpeechCall::TimeUp` 0x234058), checkpoints (`Boarder_HitCheckpoint` 0x11e6f8 / `Pickup_Time` 0x11e8a0 directly adding to `Race::clock`), and medals (`Circuit_GetMedal` 0x16baa8 / `0x335370` for results + win/loss finish animation; `tests/courses.rs`, `tests/circuit.rs`) | unowned | irregulur/neon | 2026-12-11 | 45feae29 |
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad` 0x2455c0..0x245838, `cFlakeSpinnerLoad` 0x243c78..0x244b20, `loadscreen::FirstLoadHost`) shown in the app (`FirstLoadOverlay` in `src/startscreen.rs`) after the start screen leaves and before the boot films (`DATA/TEXTURES/SPLASH.SSH` + `LOC(0x175)` at `(28, 430)` + fade in/out; `tests/loadscreen.rs`, `port-notes/app.md` E1k3) | any | irregulur/neon | 2026-12-11 | 1744dffd |
 | E1k4 | Split of E1k: front end music under a video screen: proven from `SLUS_203.26` that `cPS2VideoPlayer` 0x2ba560.. and `cVideoStreamMan` 0x1ffd80.. do not touch menu music; `cFE3DStateVideo::Activate` 0x2ab9f8 -> `cFE3DSound::vf32` 0x270af8 -> 0x21e4f0 -> `Audio_PauseAll` 0x2153f8 (`MusicSys_PauseSong` 0x225240) and `Deactivate` 0x2aba30 -> `vf33` 0x270b08 -> 0x21e520 -> `Audio_UnpauseAll` 0x215488 (`Audio_ResumeSong` 0x225260) pause/resume all game audio; wired in `MusicHost`, `panned::pause_all`, and `pathmusic.rs` (STANDIN removed; `tests/musichost.rs`, `port-notes/app.md` E1k4) | any | irregulur/neon | 2026-12-11 | 298133f3 |
@@ -2417,4 +2417,5 @@ matches the original.
 - 2026-12-11 irregulur/neon: claimed E1k4 and moved it to Done (298133f3).
 - 2026-12-11 irregulur/neon: claimed E1k3 and moved it to Done (1744dffd).
 - 2026-12-11 irregulur/neon: claimed C13 and moved it to Done (45feae29).
+- 2026-12-11 irregulur/neon: claimed C16 and moved it to Done (a4dfc16f).
 - 2026-12-11 irregulur/lynx: E1k2g2c2 done (the last 6 static constructors, f382c0f5).
