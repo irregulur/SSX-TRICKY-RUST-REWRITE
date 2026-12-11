@@ -77,7 +77,7 @@ matches the original.
 | C9 | Pipedream (show-off only) | unowned | C0, E9 | | [est] |
 | C10 | Untracked (freeride) | unowned | C0, E9 | | [est] |
 | C14 | Single event, freeride and practice modes | unowned | C0, G9 | | [est] |
-| C16 | Unlockables: characters, outfits, boards, the hidden ones, and the button cheats | unowned | C12, E10 | | [repo] |
+| C16 | Unlockables: characters, outfits, boards, the hidden ones, and the button cheats | unowned | C12, E10 | irregulur/neon (2026-12-11) | [repo] |
 
 ## P4 Finishing
 
