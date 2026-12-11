@@ -1059,10 +1059,12 @@ pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<T
             let cheats = game.cheats;
             let event = event_of(game.flow.choices.game_mode);
             for (k, d) in crate::trickdata::RIDERS.iter().enumerate() { game.flow.locked_riders[k] = !master && !career.char_open_with(d.name, &cheats); }
+            let sel_rider = (game.flow.choices.rider[(game.flow.player().max(0) as usize).min(1)] as usize).min(11);
+            career.ensure_player_with(sel_rider as u32, &cheats);
             // the outfits (`Career_IsUnlocked` 0x163d98, row C16)
             for k in 0..6 { game.flow.locked_outfits[k] = !master && !career.outfit_open_with(k, &cheats); }
             // the boards by career points, the uber board also by the career trick book (row C15b)
-            let who = crate::trickdata::RIDERS[(game.flow.choices.rider[(game.flow.player().max(0) as usize).min(1)] as usize).min(11)].name;
+            let who = crate::trickdata::RIDERS[sel_rider].name;
             for (k, l) in game.flow.locked_boards.iter_mut().enumerate().take(12) { *l = !master && !(career.board_open_with(k, &cheats) || (k == 11 && book.complete_in_career(&career.0, who))); }
             for c in tricky_game::courses::COURSES.iter() {
                 let open = course_dir(&list, c.number).is_some_and(|i| master || career.course_open_with(event, &list.dirs[i].file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), &cheats));

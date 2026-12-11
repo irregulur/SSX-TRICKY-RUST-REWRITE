@@ -546,4 +546,60 @@ mod tests {
         assert_eq!(f.cursor(), 11);
         assert_eq!(f.accept(), Outcome::Opened(Screen::CharAccept));
     }
+
+    #[test]
+    fn menu_playtest_to_race_with_disc_strings() {
+        // Walk Title -> ModeSelect -> World Circuit -> CharSelect -> CharAccept -> CharModify (Outfit + Board) ->
+        // EventSel -> VenueSel -> Race, verifying every screen's title and text items resolve in AMERICAN.LOC when
+        // TRICKY_DISC is present (row G9u2).
+        let loc = std::env::var("TRICKY_DISC")
+            .ok()
+            .and_then(|p| tricky_data::disc::Disc::open(&p).ok())
+            .and_then(|mut d| d.read_path("/DATA/LANG/AMERICAN.LOC").ok().flatten())
+            .map(tricky_data::loc::LocFile::new);
+        let check_screen = |f: &Flow| {
+            let items = f.items();
+            assert!(!items.is_empty(), "{:?} has no items", f.screen());
+            if let Some(ref loc) = loc {
+                if let Some(tid) = title_text(f.screen(), f.player()) {
+                    assert!(!loc.get(tid).unwrap_or_default().is_empty(), "{:?} title {tid:#x}", f.screen());
+                }
+                for it in &items {
+                    if let Label::Text(id) = it.label {
+                        assert!(!loc.get(id).unwrap_or_default().is_empty(), "{:?} item {id:#x}", f.screen());
+                    }
+                }
+            }
+        };
+        let mut f = Flow::new();
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 0), Outcome::Opened(Screen::ModeSelect));
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 1), Outcome::Opened(Screen::CharSelect)); // World Circuit
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 0), Outcome::Opened(Screen::CharAccept)); // Mac
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 0), Outcome::Opened(Screen::CharModify));
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 1), Outcome::Opened(Screen::CustomBody));
+        check_screen(&f);
+        f.locked_outfits[5] = true;
+        assert_eq!(pick(&mut f, 5), Outcome::Stay);
+        assert_eq!(pick(&mut f, 1), Outcome::Closed);
+        assert_eq!(pick(&mut f, 2), Outcome::Opened(Screen::CustomBoard));
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 2), Outcome::Closed);
+        assert_eq!(pick(&mut f, 0), Outcome::Opened(Screen::EventSel));
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 0), Outcome::Opened(Screen::DifficultSel)); // Single Event Race -> Difficulty
+        check_screen(&f);
+        assert_eq!(pick(&mut f, 1), Outcome::Opened(Screen::VenueSel)); // Semi-Pro
+        check_screen(&f);
+        match pick(&mut f, 0) {
+            Outcome::Race(c) => {
+                assert_eq!((c.game_mode, c.difficulty, c.course, c.rider[0], c.outfit[0], c.board[0]), (2, 1, 0, RIDER_ORDER[0], 1, 2));
+            }
+            o => panic!("expected Race, got {o:?}"),
+        }
+    }
 }
