@@ -4,9 +4,9 @@
 //! +8) answered by the game's own code: the block pool, the world lists, the players, the animations' archive, the
 //! renderer's texture manager, the effects' textures, the lens effects, the videos and the fonts; then the front end's
 //! archive. Step 5 (row E1k2g2): the static constructors (`__main`), then the front end's course
-//! (`Course_LoadRenderData` 0x25edf0). The first calls left unanswered are what rows E1k2g2d..E1k2g2g still have to
-//! host: the course's resolve (0x252350), sphere trees (0x25f598), models' DMA (0x255df0), texture and lightmap remaps
-//! (0x2606f8, 0x260898) and the start script (`World_RunScript` 0x13bad8).
+//! (`Course_LoadRenderData` 0x25edf0): its resolve (0x252350, row E1k2g2d), sphere trees (0x25f598, E1k2g2e), models'
+//! DMA (0x255df0) and texture and lightmap remaps (0x2606f8, 0x260898, E1k2g2f). The first call left unanswered is
+//! what row E1k2g2g still has to host: the start script (`World_RunScript` 0x13bad8).
 
 use tricky_data::big::Files;
 use tricky_data::disc::Disc;
@@ -85,10 +85,13 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     let rec = m.r32(inst + 0xec);
     let recs = m.r32(ssf + 0x38);
     assert!(rec >= recs && (rec - recs) % 0x18 == 0, "the first object's physics record");
-    assert_eq!(
-        &unknown[..4],
-        &[0x255df0, 0x2606f8, 0x260898, 0x13bad8],
-        "the first calls not answered: the models' DMA, the remaps, the start script"
-    );
+    // the textures (row E1k2g2f, `Course_RemapTextures` 0x2606f8, `Course_RemapLightmapTextures` 0x260898): the
+    // `.ssh` and the lightmaps' handed to the renderer, the first material's texture number made the renderer's
+    for f in ["|data/models/ssxfe.ssh", "|data/models/ssxfe_L.ssh"] {
+        assert!(h.env.loaded.iter().any(|l| l == f), "{f} loaded");
+    }
+    let mat = tricky_game::course_lookup::material(&m, w, 0);
+    assert!(m.r16(mat) < 0x100, "the first material's texture");
+    assert_eq!(&unknown[..1], &[0x13bad8], "the first call not answered: the start script");
     let _ = std::fs::remove_dir_all(&card);
 }

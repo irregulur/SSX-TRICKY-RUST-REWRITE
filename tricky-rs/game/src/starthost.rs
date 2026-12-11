@@ -840,6 +840,24 @@ impl Env {
                 crate::rendertail::sphere_tree_cache_init(m, self, x(0), na, da, nb, db);
             }
             crate::sphload::CACHE_DTOR => crate::rendertail::sphere_tree_buf_cache_dtor(m, self, x(0), x(1)),
+            // the models' DMA when the resolve gave 0 (`CourseDma_TryResolveModels` 0x255df0), the textures' and the
+            // lightmaps' remaps (0x2606f8, frame 0x60; 0x260898, frame 0x80) on the `.ssh`'s table
+            // (`World_LoadTextures` 0x2609d0, frame 0x90) and the shape library's directory
+            crate::courseload::TRY_RESOLVE_MODELS => return crate::course_dma::try_resolve_models(m, self, x(0), x(1)),
+            crate::texremap::REMAP_TEXTURES => {
+                let sp = self.stack(crate::texremap::REMAP_FRAME);
+                crate::texremap::remap_textures(m, self, x(0), x(1), sp);
+            }
+            crate::texremap::REMAP_LIGHTMAPS => {
+                let sp = self.stack(crate::texremap::REMAP_LIGHTMAPS_FRAME);
+                crate::texremap::remap_lightmaps(m, self, x(0), x(1), sp);
+            }
+            crate::texremap::LOAD_TEXTURES => {
+                let sp = self.stack(crate::texremap::LOAD_FRAME);
+                return crate::texremap::load_textures(m, self, x(0), x(1), x(2), sp);
+            }
+            0x2c266c => return crate::shapelib::get_entry(m, x(0), x(1)),
+            0x2c2694 => return crate::shapelib::get_entry_name(m, x(0), x(1), x(2)),
             crate::courseload::COLL_CACHE_INIT => crate::patch_cache::init_coll(m, self, x(0), x(1)),
             crate::courseload::SHAPE_FIND => return crate::shapelib::find_by_name(m, x(0), x(1)),
             crate::courseload::SKY_INIT_LAYERS => crate::sky::init_layers(m, self, x(0)),

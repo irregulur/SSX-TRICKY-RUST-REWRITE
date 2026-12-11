@@ -563,8 +563,17 @@ blocks, 0x150 bytes each, `bxSphereTree`'s table 0x3a4018 over `SphereTree`'s 0x
 Models" blocks, 0x14 bytes each) are made on the game's heap and kept at w+0x18 / +0x1c and w+0x20 / +0x24. Not
 proven: the constructor's own 0x10-byte frame (where it builds the (0, 0, 0, 1) it stores at +0x90) is not written
 by the port; the game reads the halfword at 4 when `File_Load` gives 0 for a file that exists (the port treats it as
-a wrong file). Not hosted yet (the first calls left unanswered): the models' DMA 0x255df0 and the remaps 0x2606f8 /
-0x260898 (E1k2g2f), the start script 0x13bad8 (E1k2g2g).
+a wrong file). Row E1k2g2f hosts the rest of the world's load (`texremap.rs`): the models' DMA when the resolve gave 0
+(`CourseDma_TryResolveModels` 0x255df0, `course_dma`), `World_LoadTextures` 0x2609d0 (frame 0x90: each shape of the
+`.ssh` handed to the renderer, +0x154 with "wrld" 0x3a7d48 and 0, the answers in a "texidmap" 0x3a7d38 table filled
+first with 0xdeadc0ed), `Course_RemapTextures` 0x2606f8 (frame 0x60: the materials' four halfword numbers, their
++0x44 lists and the patches' numbers of kind 1, 3 bits each in +0x1ac, made the renderer's) and
+`Course_RemapLightmapTextures` 0x260898 (frame 0x80: the patches' numbers of kind 5, or −1 without the file).
+Proven (read from the code, checked byte for byte on all 12 courses with the lightmaps there and not, in
+`tests/texremap_game.rs`); the halfword numbers take the low half of the table's word. Not proven: when the `.ssh`
+is not there `Course_RemapTextures` still reads its frame's first word as the table (whatever the stack held) and
+frees it when not 0; the port does the same on the host's stack. Not hosted yet (the first call left unanswered):
+the start script 0x13bad8 (E1k2g2g).
 
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
