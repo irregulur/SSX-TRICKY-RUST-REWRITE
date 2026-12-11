@@ -6,17 +6,22 @@
 //! 8), here a darkening mesh and an additive one, the strips' weights as their alpha.
 //!
 //! What the strip reads of the rider: the surface, motion and hit kind, the board's corners (`pose::board_corners`
-//! on `Rider::board_bone_frame`), the velocity, the ground's normal and the brake and steer. STANDIN: the ground point
-//! is the rider's place on the snow, the motions 5 and 6's two skeleton vectors are the board's middle corners (the
-//! skeleton, row G5), the light set is a fixed sun (the rider's lights, row G7b), and the strip is untextured (the
-//! track texture's u, v are not used; the lit pass is added at a fifth for it).
+//! on `Rider::board_bone_frame`), the velocity, the ground's normal and the brake and steer. `Fx_BoardTrack_Draw`
+//! binds `EffectsLoader` slot 23 (`gApp[0x30] + 0x5c` = `"tral"` from `data/textures/particle.ssh`, row X1d) with
+//! `Vertex`'s `(u, v)` coordinates. STANDIN: the ground point is the rider's place on the snow, the motions 5 and
+//! 6's two skeleton vectors are the board's middle corners (the skeleton, row G5), and without a disc the strip
+//! falls back to untextured strips with the lit pass at a fifth.
 
 use crate::rider::Rider;
 use crate::{ui, Mode, Opponents, RiderRes};
 use bevy::asset::RenderAssetUsages;
+use bevy::image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use tricky_game::boardtrack::{self, DrawEnv, Lights, TrackIn, Trail, Vertex};
+
+/// `EffectsLoader` slot for `Fx_BoardTrack_Draw` 0x1331a8 (`*(gApp[0x30] + 0x5c)` = index `0x5c / 4 = 23`, `"tral"`).
+const TRACK_TEX_SLOT: usize = 0x5c / 4;
 
 type V4 = [f32; 4];
 
@@ -24,24 +29,48 @@ type V4 = [f32; 4];
 pub struct TrackMesh;
 
 #[derive(Resource)]
-pub struct Tracks { trails: Vec<Trail>, dark: Handle<Mesh>, light: Handle<Mesh> }
+pub struct Tracks { trails: Vec<Trail>, dark: Handle<Mesh>, light: Handle<Mesh>, textured: bool }
 
-pub fn setup_tracks(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+pub fn setup_tracks(
+    mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
     let (dark, light) = (meshes.add(empty()), meshes.add(empty()));
-    let base = StandardMaterial { base_color: Color::WHITE, unlit: true, double_sided: true, cull_mode: None, ..default() };
+    let tex = crate::particles::sheet(&mut images)
+        .get(TRACK_TEX_SLOT)
+        .and_then(|h| h.as_ref())
+        .and_then(|h| images.get(h).cloned())
+        .map(|mut img| {
+            img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: ImageAddressMode::Repeat,
+                address_mode_v: ImageAddressMode::Repeat,
+                ..ImageSamplerDescriptor::linear()
+            });
+            images.add(img)
+        });
+    let textured = tex.is_some();
+    let base = StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: tex,
+        unlit: true,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    };
     // the shaded side: black at the strip's weight; the lit side: added on
     let dark_mat = materials.add(StandardMaterial { alpha_mode: AlphaMode::Blend, ..base.clone() });
     let light_mat = materials.add(StandardMaterial { alpha_mode: AlphaMode::Add, ..base });
     for (mesh, mat) in [(dark.clone(), dark_mat), (light.clone(), light_mat)] {
         commands.spawn((Mesh3d(mesh), MeshMaterial3d(mat), Transform::IDENTITY, bevy::render::view::NoFrustumCulling, TrackMesh));
     }
-    commands.insert_resource(Tracks { trails: Vec::new(), dark, light });
+    commands.insert_resource(Tracks { trails: Vec::new(), dark, light, textured });
 }
 
 fn empty() -> Mesh {
     let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
     m.insert_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3]);
     m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; 3]);
+    m.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32; 2]; 3]);
     m.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[0.0f32; 4]; 3]);
     m.insert_indices(Indices::U32(vec![0, 1, 2]));
     m
@@ -90,10 +119,10 @@ fn track_in(r: &Rider, lights: Lights) -> TrackIn {
 }
 
 /// The renderer `Fx_BoardTrack_Draw` calls: the blend state it sets picks the mesh, the strips go into it
-struct Collect<'a> { origin: V4, pass: u32, dark: &'a mut Strips, light: &'a mut Strips }
+struct Collect<'a> { origin: V4, pass: u32, textured: bool, dark: &'a mut Strips, light: &'a mut Strips }
 
 #[derive(Default)]
-struct Strips { pos: Vec<[f32; 3]>, col: Vec<[f32; 4]>, idx: Vec<u32> }
+struct Strips { pos: Vec<[f32; 3]>, uv: Vec<[f32; 2]>, col: Vec<[f32; 4]>, idx: Vec<u32> }
 
 impl DrawEnv for Collect<'_> {
     fn vcall(&mut self, off: u32, a1: Option<u32>, _a2: Option<u32>, _f12: Option<f32>) -> u32 {
@@ -103,19 +132,22 @@ impl DrawEnv for Collect<'_> {
         0
     }
     fn view_word(&mut self) -> u32 {
-        0
+        TRACK_TEX_SLOT as u32
     }
     fn origin_quad(&mut self) -> V4 {
         // (the draw takes ten times this from every point: the strip comes out relative to the player)
         self.origin.map(|x| x * 0.1)
     }
     fn draw_strip(&mut self, verts: &[Vertex]) {
-        // STANDIN: no track texture (it modulates both passes in the game): the lit pass added at a fifth
-        let (s, rgb) = if self.pass == 4 { (&mut *self.dark, 0.0) } else { (&mut *self.light, 0.2) };
+        // With `"tral"` from `particle.ssh`, modulate at full vertex brightness (`rgb = 0x80` -> 1.0) on the lit
+        // pass; without a disc (STANDIN), fall back to untextured lit strips at a fifth.
+        let lit_rgb = if self.textured { 1.0 } else { 0.2 };
+        let (s, rgb) = if self.pass == 4 { (&mut *self.dark, 0.0) } else { (&mut *self.light, lit_rgb) };
         let base = s.pos.len() as u32;
         for v in verts {
             // the game's cm, z up, relative to the player, as the port's metres
             s.pos.push([v.pos[0] * 0.01, v.pos[2] * 0.01, -v.pos[1] * 0.01]);
+            s.uv.push([v.u, v.v]);
             s.col.push([rgb, rgb, rgb, (v.w as i32).clamp(0, 0x80) as f32 / 128.0]);
         }
         for i in 0..verts.len().saturating_sub(2) as u32 {
@@ -143,7 +175,7 @@ pub fn tracks(
     for mut tf in place.iter_mut() { tf.translation = origin; }
     let (mut dark, mut light) = (Strips::default(), Strips::default());
     for t in &tracks.trails {
-        let mut env = Collect { origin: game(origin, 0.0), pass: 0, dark: &mut dark, light: &mut light };
+        let mut env = Collect { origin: game(origin, 0.0), pass: 0, textured: tracks.textured, dark: &mut dark, light: &mut light };
         boardtrack::board_track_draw(t, &mut env);
     }
     if std::env::var("TRICKY_TRACKDBG").is_ok() {
@@ -154,9 +186,10 @@ pub fn tracks(
     }
     for (handle, mut s) in [(tracks.dark.clone(), dark), (tracks.light.clone(), light)] {
         if let Some(m) = meshes.get_mut(&handle) {
-            if s.idx.is_empty() { s.pos = vec![[0.0; 3]; 3]; s.col = vec![[0.0; 4]; 3]; s.idx = vec![0, 1, 2]; }
+            if s.idx.is_empty() { s.pos = vec![[0.0; 3]; 3]; s.uv = vec![[0.0; 2]; 3]; s.col = vec![[0.0; 4]; 3]; s.idx = vec![0, 1, 2]; }
             m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; s.pos.len()]);
             m.insert_attribute(Mesh::ATTRIBUTE_POSITION, s.pos);
+            m.insert_attribute(Mesh::ATTRIBUTE_UV_0, s.uv);
             m.insert_attribute(Mesh::ATTRIBUTE_COLOR, s.col);
             m.insert_indices(Indices::U32(s.idx));
         }

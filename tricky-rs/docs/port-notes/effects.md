@@ -151,3 +151,8 @@ the game's.
   0x12fef0, ground only, |e| > 0.3 with e = steer·(1 − |rider+0x1fc|), sign by stance): width [22]·(|e| − 0.2), tilt
   ±[23] along the normal, bend [24]·speed·e eased 1/30 a tick. Splashes (`Fx_LandingSplash` 0x12ccc8,
   `Fx_Splash_EmitAtPoint` 0x12c7e0): none if [22] < 0.02, ring size [22]·0.8.
+- **Board snow track texture (row X1d, proven):** `Fx_BoardTrack_Draw` `0x1331a8` reads `*(gApp[0x30] + 0x5c)`,
+  which is slot `0x5c / 4 = 23` of `EffectsLoader_LoadTextures` `0x1caef8` (`TEX_NAMES[23]` = `"tral"` in
+  `data/textures/particle.ssh`). `src/tracks.rs` now binds `"tral"` (with repeat U/V sampling) on both the
+  shaded (blend 4) and lit (blend 8) track meshes using `boardtrack::Vertex`'s `(u, v)` coordinates and full
+  vertex brightness (`1.0`) on the lit pass, falling back to untextured strips only when `TRICKY_DISC` is absent.
