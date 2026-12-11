@@ -77,6 +77,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1d | Split of X1: board snow tracks (`src/tracks.rs`) textured with `EffectsLoader` slot 23 (`gApp[0x30]+0x5c` = `"tral"` from `data/textures/particle.ssh`, `Fx_BoardTrack_Draw` 0x1331a8) using `boardtrack::Vertex`'s `(u, v)` coordinates instead of untextured strips | any | E1b2g8 | irregulur/neon (2026-12-11) | Split of X1 |
 | X2 | Function index at 100% ported (every function either ported or marked not needed, with a reason, e.g. PS2 hardware glue) | any | F1 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
