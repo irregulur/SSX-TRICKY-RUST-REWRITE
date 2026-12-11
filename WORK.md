@@ -48,7 +48,6 @@ state machine and the renderer are ours. Nothing has been checked against the or
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | G1 | Boarder state machine: every state (0x00–0x14) and motion (0–6), their enter/update/exit, `cBoarder` vtable, in the original's order per tick | unowned | F1 | | [repo] Many states ported one by one; the dispatch is ours |
-| G1a | Prewind, jump, takeoff, spin and flip control (`PrewindState_Update` 0x1050e8, `Jump_ApplyImpulse` 0x1284e0, `Takeoff_SetSpinRates` 0x126e30, `SpinState_Update` 0x100908, `SpinState_StartFromStick` 0x102158) checked | any | F4a | | [repo] Ported, unchecked Split: G1a1, G1a2 |
 | G7 | Rendering, as the PS2 renderer does it. Split before claiming: | unowned | E3a, E3b | | [repo] |
 | G9 | Front end: title, main menu, mode select, rider / outfit / board select, options, records, trick book screens, unlock screens, music player, loading screens (`gApp+0x734`) | unowned | E1, E5 | | [repo] `ui.rs` is ours. Split (2026-10-16): G9b the shared machinery, G9c–G9t the screens (logic ported and checked in the runner, widgets as calls out), G9u the app's menus on them |
 | G9u | (umbrella: G9u1, G9u2, G9u3) The app's menus (`src/ui.rs`, ours) on the ported screens: the screen flow and choices as the game's, drawn with the app's widgets until the game's widget drawing is ported | any | G9b–G9t | | Split of G9; split (2026-10-16) |
@@ -103,6 +102,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| G1a | (umbrella: G1a1, G1a2, G1a3, G1a4, G1a5a, G1a5b) All five functions (`PrewindState_Update` 0x1050e8, `Jump_ApplyImpulse` 0x1284e0, `Takeoff_SetSpinRates` 0x126e30, `SpinState_Update` 0x100908, `SpinState_StartFromStick` 0x102158) ported, `checked` in `function-index.csv`, wired in `Rider::step`, and re-verified passing in the runner (`tests/jump.rs`, `tests/takeoff.rs`, `tests/spin_start.rs`, `tests/prewind.rs`, `tests/spin.rs`) | any | irregulur/neon | 2026-12-11 | 9589867 |
 | C16 | Unlockables and button cheats: `cCheatCodes::Update` 0x26cf60 ticked live in `Screen::Menu` (`gCheat_UnlockEverything` 0x3352a0, `gCheat_MaxAttrib` 0x3352ac, `gCheat_Mallora` 0x3352b0, `gCheat_Character` 0x3352b8), `Flow::locked_outfits` wired to `Career_IsUnlocked` 0x163d98, and live `Cheats` passed to `Career_IsCharacterUnlocked` 0x163b10, `Career_IsCourseUnlocked` 0x163bb8, `Career_IsUnlockBitSet` 0x163d30, `Career_PrepareRace` and `Career_FinishRace` (`tests/cheats.rs`) | unowned | irregulur/neon | 2026-12-11 | a4dfc16f |
 | C13 | World Circuit show-off: clock (`cRaceHandler::Enter` 0x113740 / `Update` 0x113820 countdown in `Race::update` + `SpeechCall::TimeUp` 0x234058), checkpoints (`Boarder_HitCheckpoint` 0x11e6f8 / `Pickup_Time` 0x11e8a0 directly adding to `Race::clock`), and medals (`Circuit_GetMedal` 0x16baa8 / `0x335370` for results + win/loss finish animation; `tests/courses.rs`, `tests/circuit.rs`) | unowned | irregulur/neon | 2026-12-11 | 45feae29 |
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad` 0x2455c0..0x245838, `cFlakeSpinnerLoad` 0x243c78..0x244b20, `loadscreen::FirstLoadHost`) shown in the app (`FirstLoadOverlay` in `src/startscreen.rs`) after the start screen leaves and before the boot films (`DATA/TEXTURES/SPLASH.SSH` + `LOC(0x175)` at `(28, 430)` + fade in/out; `tests/loadscreen.rs`, `port-notes/app.md` E1k3) | any | irregulur/neon | 2026-12-11 | 1744dffd |
@@ -2418,4 +2418,5 @@ matches the original.
 - 2026-12-11 irregulur/neon: claimed E1k3 and moved it to Done (1744dffd).
 - 2026-12-11 irregulur/neon: claimed C13 and moved it to Done (45feae29).
 - 2026-12-11 irregulur/neon: claimed C16 and moved it to Done (a4dfc16f).
+- 2026-12-11 irregulur/neon: verified all 5 runner suites and closed G1a umbrella (all splits G1a1..G1a5b done).
 - 2026-12-11 irregulur/lynx: E1k2g2c2 done (the last 6 static constructors, f382c0f5).
