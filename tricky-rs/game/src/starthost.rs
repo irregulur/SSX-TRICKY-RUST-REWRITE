@@ -123,6 +123,9 @@ pub struct Env {
     mounted: HashMap<u32, String>,
     /// the functions called that the host does not answer (each once)
     pub unknown: Vec<u32>,
+    /// for the tests against the game: the memory and the arguments at the first call of `trap`
+    pub trap: u32,
+    pub trapped: Option<(Mem, Vec<u32>)>,
     /// the kernel's semaphores made (`CreateSema` 0x3067e0): the last id handed out
     semas: u32,
     /// the memory card manager run by [`crate::cardsave`] (`cMCOverlayManager`, its owner the front end's
@@ -387,6 +390,8 @@ impl Env {
             mounts: 0,
             mounted: HashMap::new(),
             unknown: Vec::new(),
+            trap: 0,
+            trapped: None,
             semas: 0,
             loaded: Vec::new(),
             manager: 0,
@@ -592,6 +597,9 @@ impl Env {
 
     /// Every function the screen and what it calls reach, by address
     pub(crate) fn game(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[F]) -> u32 {
+        if f == self.trap && self.trapped.is_none() {
+            self.trapped = Some((m.clone(), a.to_vec()));
+        }
         let saved = self.sp;
         let r = self.dispatch(m, f, a, fl);
         self.sp = saved;
@@ -612,6 +620,10 @@ impl Env {
             return r;
         }
         if let Some(r) = cr::answer(m, self, f, a, g(0).0) {
+            return r;
+        }
+        let floats: Vec<f32> = fl.iter().map(|v| v.0).collect();
+        if let Some(r) = crate::trigscript::answer(m, self, f, a, &floats) {
             return r;
         }
         match f {
@@ -1225,6 +1237,13 @@ impl crate::asyncbig::BigEnv for Env {
 impl crate::animseq::SeqEnv for Env {
     fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
         self.game(m, f, args, &[])
+    }
+}
+
+impl crate::trigscript::TrigEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, a: &[u32], fl: &[f32]) -> u32 {
+        let fl: Vec<F> = fl.iter().map(|&v| F(v)).collect();
+        self.game(m, f, a, &fl)
     }
 }
 

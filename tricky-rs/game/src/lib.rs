@@ -28,6 +28,7 @@ pub mod control;
 pub mod controls;
 pub mod copies;
 pub mod controllers;
+pub mod trigscript;
 pub mod course_ground;
 pub mod knockables;
 pub mod courses;

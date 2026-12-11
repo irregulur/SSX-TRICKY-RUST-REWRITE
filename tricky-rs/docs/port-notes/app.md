@@ -572,8 +572,31 @@ first with 0xdeadc0ed), `Course_RemapTextures` 0x2606f8 (frame 0x60: the materia
 Proven (read from the code, checked byte for byte on all 12 courses with the lightmaps there and not, in
 `tests/texremap_game.rs`); the halfword numbers take the low half of the table's word. Not proven: when the `.ssh`
 is not there `Course_RemapTextures` still reads its frame's first word as the table (whatever the stack held) and
-frees it when not 0; the port does the same on the host's stack. Not hosted yet (the first call left unanswered):
-the start script 0x13bad8 (E1k2g2g).
+frees it when not 0; the port does the same on the host's stack.
+
+## E1k2g2g: the start script (`game/src/trigscript.rs`, `tests/trigscript_game.rs`, `tests/fe_start.rs`)
+
+The front end's world script (`World_RunScript` 0x13bad8 on its `.ssf` function, from the front end's vf1) runs on
+the game's memory in the start host (`trigscript::answer` before the host's own calls). `World_FindScript` 0x260dd8
+(the `.ssf`'s functions, 0x18 bytes at +0x30, count +0x2c, `stricmp` on +8), `World_DeleteScriptObject` 0x13bbc0
+(the first thread of list 3, type 0x3e9, on the same record, vf0 with 3), the thread (`cScriptNode`, 0xf0 bytes
+of 0xdeadc0de from the block pool 0x345e48, its constructors 0x13b978 by name / 0x13b8c0 effect on an object /
+0x13bc78 by number; 0x13b978 leaves +0xe4 as the block was), `TriggerScript_Run` 0x13be78 (= `cScriptNode::Update`
+0x13bd38: the wait at +0x40 counted down by 0.016666668, ops run until 0 waits or −1 stops, the thread deleted
+after) and `TriggerScript_ExecOp` 0x13bfd0 (27 ops by the jump table at 0x36b630: 0 controller, 1 camera node,
+2 effect, 3/9 the controller's vf +0xc4, 4 wait, 5 tests, 6 points, 7 an effect's thread on an object, 8 sound,
+10/11 the controller's vf +0xb4 / +0xbc, 0xd reset, 0xe..0x12 pickups and boosts, 0x15/0x1a a function's thread,
+0x17 camera shake, 0x18 teleport, 0x19 rail). Of the controllers (`TriggerScript_Op0_SpawnController` 0x13c5d0)
+and effects (`TriggerOp_SpawnEffect` 0x13d130) only what the front end's script makes is ported: the texture flips
+(type 0xb: `cTexFlipNode` 0x142e90, `cTexFlip` 0x142ac8, `TexFlip_Init` 0x142af0, `TexFlip_SetFrame` 0x142c78) and
+the particle emitters (type 0: `cEmitterNode` 0x147cf8, `ParticleSys_Create` 0x1d8490 through `emitter::create`);
+every other constructor and the rider's, sound's and camera's calls go to the host by address. Proven: read from
+the code and checked byte for byte against the game in the function runner on the start host's own memory (the
+script makes 57 effect threads: 45 texture flips on list 3 and 12 emitters on list 4, all threads done and
+deleted). Not proven: op 5's rider-distance test (VU0 `vadday`/`vmaddaz`/`vmaddw` then `vsqrt`, x²+y²+z²+w² of the
+rider's +0x150) is ported with the FPU's rounding; `TexFlip_Init` writes its three 0xffff halfwords at +0x36 for
+every mesh, not at the mesh's copy (kept as the game does). Not hosted yet (the first call left unanswered): the fog
+`cFogObjMan::cFogObjMan` 0x1c9b20 (E1k2g3).
 
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
