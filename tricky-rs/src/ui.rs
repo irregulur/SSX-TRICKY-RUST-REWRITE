@@ -177,10 +177,11 @@ impl CareerRes {
         for k in 0..4 { career.clear_player_slot(k); }
         Self(career)
     }
-    /// The career saved to the virtual card through the game's settings save ([`crate::startscreen::card_save`])
+    /// Queue the career to be saved to the virtual card over frames through the front end's memory card overlay
+    /// ([`crate::startscreen::CardSaveOverlay`], row E1k2e)
     pub fn save(&mut self) {
         self.0.save_image(None);
-        crate::startscreen::card_save(&self.0.bytes);
+        crate::startscreen::request_card_save();
     }
     /// The game's number of a character (`rivals::NAMES`: Eddie 0 .. Marisol 11)
     pub fn character(name: &str) -> u32 {
@@ -937,10 +938,11 @@ pub fn trick_book(mut rider: ResMut<RiderRes>, lib: Res<CharLib>, mut book: ResM
 }
 
 /// Menu and results input. Riding input is read in `ride`.
-pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<Time>, mut game: ResMut<Game>, mut lib: ResMut<CharLib>, mode: Res<Mode>, mut career: ResMut<CareerRes>, mut roster: ResMut<RosterRes>, list: Res<LevelList>, book: Res<crate::book::Book>, tutorial: Res<crate::tutorial::TutorialHost>, films: Res<crate::bootfilms::Boot>) {
+#[allow(clippy::too_many_arguments)]
+pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<Time>, mut game: ResMut<Game>, mut lib: ResMut<CharLib>, mode: Res<Mode>, mut career: ResMut<CareerRes>, mut roster: ResMut<RosterRes>, list: Res<LevelList>, book: Res<crate::book::Book>, tutorial: Res<crate::tutorial::TutorialHost>, films: Res<crate::bootfilms::Boot>, card_save: Res<crate::startscreen::CardSaveOverlay>) {
     game.since += time.delta_secs();
-    // a film's video screen on top of the stack takes the frame (`cFE3D` vf5 0x265398 / vf6 0x264fd8)
-    if *mode != Mode::Ride || films.showing() { return; }
+    // a film's video screen or the memory card overlay on top of the stack takes the frame (`cFE3D` vf5 0x265398 / vf6 0x264fd8)
+    if *mode != Mode::Ride || films.showing() || card_save.showing() { return; }
     let pad = |b: GamepadButton| pads.iter().any(|p| p.just_pressed(b));
     let ok = keys.just_pressed(KeyCode::Enter) || pad(GamepadButton::South) || pad(GamepadButton::Start);
     let back = keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::East);

@@ -406,6 +406,33 @@ The app: `CareerRes::save` (`src/ui.rs`) syncs the career and calls `startscreen
 reads `memcard/BASLUS-20326-SET0001/BASLUS-20326-SET0001` straight (STANDIN, for when the start screen does not
 run), else the old `tricky-career.sav` once; that file is no longer written.
 
+## E1k2e: the card save's questions shown over frames (`game/src/cardsave.rs`, `game/src/starthost.rs`, `src/startscreen.rs`, `src/ui.rs`)
+
+`CardSave::run_confirmed` (the E1k2d STANDIN that auto-pressed accept in a loop) is removed. `CardSave` now runs
+the front end's memory card overlay input and state screen frame by frame:
+
+- **Proven (ported and checked in `fe_mcard.rs` / `tests/fe_mcard.rs`, now hosted in `starthost.rs`):**
+  - `CardSave::new` sets up the front end's pad key-event pointers (`gApp+0x734` -> `fe`, `fe+0x74` -> `p1`,
+    `fe+0x78` -> `p2`). `CardSave::frame_key(key)` writes the key from `KeyRepeat::update` (`PadDevice_UpdateRepeat`
+    0x17a958) to `p1` and ticks `MemCardOp_Update` 0x1ceee0 once.
+  - `starthost::Env` answers `cFEStateMCOverlay` vf2 0x290de0 with `fe_mcard::pad_buttons` (and its `FEInput_Is*`
+    callees 0x26cde8..0x26ce88): in state 9 (overwrite confirm), Start (`0x0d`) is ignored so only Cross (`0x64`)
+    confirms overwrite and Triangle (`0x62`) returns to state 7.
+  - `starthost::Env` captures `cFEStateMCOverlay` vf54 0x2917b0 (`fe_mcard::on_state`), `FEMemCard_ShowDialog`
+    0x291e00 (button bitmask -> sprite `0x51`/`0x50` and `AMERICAN.LOC` string id), `FEMemCard_ShowPrompt` 0x292638
+    (card `+0x1a0` -> `0x15e` or `0xdeb`), and `FEMemCard_LayoutMessage` 0x292e70 (`card +0x1e0` header / `+0x1b0`
+    detail) into `CardScreen` (`CardSave::view()`), including the state 7 slot list, state 9 overwrite dialog,
+    saving progress messages/prompts, and state 19 (`0x13`) save-complete dialog (`0x1bf`).
+  - Verified on `SLUS_203.26` and `SSX Tricky (USA).iso` in `tests/cardsave.rs`: first save reaches state 7 (`Slots`),
+    accepts via Cross (`0x64`), reaches state 0x13 (`Dialog`, 1 button), confirms to `DONE`; second save reaches
+    state 9 (`Dialog`, 2 buttons), ignores Start (`0x0d`), cancels back to state 7 on Triangle (`0x62`), then
+    overwrites on Cross (`0x64`) with `env.unknown` empty.
+- **App (`src/startscreen.rs`, `src/ui.rs`):** `CareerRes::save` queues a save request (`request_card_save`);
+  `CardSaveOverlay` (`run_card_save`, running before `ui::menus`) starts `CardSave` when not in start screen, boot
+  films, or active riding, steps one frame per `GameTick` from the pad/keyboard, blocks `ui::menus` while active,
+  and renders `CardScreen` with `SfnText` until `DONE`/`FAILED`. The 2D Bevy UI layout for the overlay panel
+  stands in for the 3D front-end widget renderer (`cFEStateMCOverlay` builder 0x28f3e0) until `cFE3D` draws widgets.
+
 ## E1k2c: the app's stage 1 after the start screen (`game/src/starthost.rs`, `tests/stage_one.rs`)
 
 `StartHost` now takes its modules from `cApplication` vf3 0x17bbd8 (`app::next_module`) as `App_MainLoop` 0x17c6e8

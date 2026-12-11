@@ -131,6 +131,8 @@ pub struct Env {
     pub manager: u32,
     pub pad: u32,
     pub message: String,
+    /// Snapshot of `cFEStateMCOverlay` vf54 0x2917b0 for the app's card save UI (row E1k2e)
+    pub card_screen: crate::cardsave::CardScreen,
     /// the files the screen loaded (`File_LoadAlloc`), by the game's path: the sprite sets' textures are in them
     pub loaded: Vec<String>,
 }
@@ -402,7 +404,54 @@ impl Env {
             manager: 0,
             pad: 0,
             message: String::new(),
+            card_screen: crate::cardsave::CardScreen::default(),
         }
+    }
+
+    /// Look up a localized string by id from `AMERICAN.LOC` (empty if missing)
+    pub(crate) fn loc_text(&self, id: u32) -> String {
+        self.loc.as_ref().and_then(|l| l.get(id)).unwrap_or_default()
+    }
+
+    /// Read the memory card manager's message for its current state (`MemCardUI_SetMessage` 0x1d2fe8)
+    pub(crate) fn read_manager_message(&mut self, m: &mut Mem, o: u32) -> String {
+        let saved_sp = self.sp;
+        let buf = self.stack(0x400);
+        crate::eamem::set(m, buf, 0, 0x400);
+        mc::memcard_ui_set_message(m, self, o, buf, 0x200);
+        let s = wide(m, buf);
+        self.sp = saved_sp;
+        s
+    }
+
+    /// Virtual call on a memory card object (`card` whose vtable pointer is at `+0`, slot at `vt + off + 4`)
+    pub(crate) fn card_vcall(&mut self, m: &mut Mem, card: u32, off: u32, args: &[u32]) -> u32 {
+        if card == 0 {
+            return 0;
+        }
+        let vt = m.r32(card);
+        if vt == 0 {
+            return 0;
+        }
+        let adj = m.r16(vt.wrapping_add(off)) as i16 as u32;
+        let f = m.r32(vt.wrapping_add(off + 4));
+        let mut a = Vec::with_capacity(args.len() + 1);
+        a.push(card.wrapping_add(adj));
+        a.extend_from_slice(args);
+        self.game(m, f, &a, &[])
+    }
+
+    /// Call a card virtual that writes a wide string into a stack buffer at argument index `buf_arg`
+    pub(crate) fn read_card_wide(&mut self, m: &mut Mem, card: u32, off: u32, args: &[u32], buf_arg: usize) -> String {
+        let saved_sp = self.sp;
+        let buf = self.stack(0x200);
+        crate::eamem::set(m, buf, 0, 0x200);
+        let mut a = args.to_vec();
+        a[buf_arg] = buf;
+        self.card_vcall(m, card, off, &a);
+        let s = wide(m, buf);
+        self.sp = saved_sp;
+        s
     }
 
     /// A virtual call on `obj` (its table at +0)
@@ -901,25 +950,38 @@ impl Env {
                 fd::wstr_set_ascii(m, w, x(1));
                 return self.wformat(m, x(0), w, &a[2.min(a.len())..]);
             }
+            // the front end's pad key queries (`FEInput_Is*`, used by `cFEStateMCOverlay` vf2 0x290de0)
+            0x26cde8 => return crate::fe_misc::input_is(m, x(0), 0xd),
+            0x26cdf8 => return crate::fe_misc::input_is(m, x(0), 0x1b),
+            0x26ce08 => return u32::from(matches!(m.r32(x(0)), 0x64 | 0xd)),
+            0x26ce30 => return u32::from(matches!(m.r32(x(0)), 0x62 | 0x1b)),
+            0x26ce68 => return u32::from(m.r32(x(0)) == 0x63),
+            0x26ce78 => return u32::from(m.r32(x(0)) == 0x4800),
+            0x26ce88 => return u32::from(m.r32(x(0)) == 0x5000),
             // the memory card manager (`cMCOverlayManager`, [`crate::cardsave`]): its state's set-up and reset
             0x1ce9f8 => {
                 let scratch = self.stack(0x30);
                 crate::frontend_x3o2_check::cselect_next_event_overlay_vf54(&mut Snd(m), self, x(0), x(1), scratch);
             }
             0x1d0ec8 => crate::frontend_x3o1_check::cselect_next_event_overlay_vf1(&mut Snd(m), self, x(0)),
-            // its owner, the front end's `cFEStateMCOverlay` (its second table 0x3b1398), without its widgets
-            // (STANDIN: the front end's screen for the card, row G9y4, is not shown; the host keeps the message):
-            // the buttons, the state's set-up with the message, the clear, the show
-            0x290de0 => return self.pad,
+            // its owner, the front end's `cFEStateMCOverlay` (its second table 0x3b1398, row G9y4 / E1k2e):
+            // vf2 0x290de0 (`fe_mcard::pad_buttons`), vf54 0x2917b0 (state screen snapshot), vf1 clear, vf55 show
+            0x290de0 => {
+                if self.pad != 0 || m.r32(APP + 0x734) == 0 {
+                    return self.pad;
+                }
+                return crate::fe_mcard::pad_buttons(m, self, x(0));
+            }
             0x2917b0 => {
                 self.game(m, 0x1ce9f8, &[x(0), x(1)], &[]);
-                let buf = self.stack(0x400);
-                crate::eamem::set(m, buf, 0, 0x400);
-                mc::memcard_ui_set_message(m, self, x(0), buf, 0x200);
-                self.message = wide(m, buf);
+                self.message = self.read_manager_message(m, x(0));
+                self.card_screen = crate::cardsave::build_screen(m, self, x(0));
             }
             0x292c70 => return self.game(m, 0x1d0ec8, &[x(0)], &[]),
-            0x292d40 => mc::mc_overlay_set_mode(m, x(0), x(1)),
+            0x292d40 => {
+                mc::mc_overlay_set_mode(m, x(0), x(1));
+                self.card_screen = crate::cardsave::build_screen(m, self, x(0));
+            }
             0x290fd0 | 0x2914d0 | 0x2916c8 | 0x2914a0 | 0x293210 | 0x293218 => {}
             0x291498 => return 0,
             0x291470 => return crate::fe_mcard::vf3(m, self, x(0)),
@@ -931,8 +993,16 @@ impl Env {
             0x2912e8 => return crate::fe_mcard::finish(m, self, x(0)),
             0x291648 => return self.game(m, 0x1d21c8, &[x(0)], &[]),
             0x291688 => return self.game(m, 0x1d2200, &[x(0)], &[]),
-            0x292918 => return self.game(m, 0x1d2278, &[x(0)], &[]),
-            0x292940 => return self.game(m, 0x1d2230, &[x(0)], &[]),
+            0x292918 => {
+                let r = self.game(m, 0x1d2278, &[x(0)], &[]);
+                self.card_screen = crate::cardsave::build_screen(m, self, x(0));
+                return r;
+            }
+            0x292940 => {
+                let r = self.game(m, 0x1d2230, &[x(0)], &[]);
+                self.card_screen = crate::cardsave::build_screen(m, self, x(0));
+                return r;
+            }
             // the career's sound settings synced (`Profile_SyncAudioSettings` 0x161928): STANDIN, the app's career
             // is synced before it is handed over (`Career::save_image`)
             0x161928 => {}

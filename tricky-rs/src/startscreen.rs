@@ -6,12 +6,23 @@
 //!
 //! What it draws (its quads and strings in the 640 × 480 screen) is shown as UI nodes over a black screen.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use bevy::prelude::*;
+use tricky_game::cardsave::{CardSave, CardScreen, CardViewKind, SPRITE_ACCEPT};
 use tricky_game::controls::PadDevice;
+use tricky_game::input::KeyRepeat;
 use tricky_game::starthost::{Draw, StartHost};
 
 use crate::sfnfont::SfnText;
 use crate::{bootfilms, padhost, ui, GameTick};
+
+static SAVE_PENDING: AtomicBool = AtomicBool::new(false);
+
+/// Queue a frame-driven memory card save (`CardSaveOverlay`, row E1k2e) for the next menu/results frame.
+pub fn request_card_save() {
+    SAVE_PENDING.store(true, Ordering::Relaxed);
+}
 
 #[derive(Resource, Default)]
 pub struct StartScreen {
@@ -23,11 +34,36 @@ pub struct StartScreen {
     shown: Vec<Draw>,
 }
 
+/// Frame-driven memory card save overlay (row E1k2e): runs [`CardSave`] (`cMCOverlayManager` 0x1ce490 +
+/// `cFEStateMCOverlay` table 0x3b1398) one tick at a time and shows the game's own slot, overwrite and completion
+/// screens to the player.
+#[derive(Resource, Default)]
+pub struct CardSaveOverlay {
+    active: Option<CardSave>,
+    dev: PadDevice,
+    keys: KeyRepeat,
+    root: Option<Entity>,
+    shown: Option<CardScreen>,
+}
+
+impl CardSaveOverlay {
+    /// Whether the memory card save overlay is currently active (menus take no input under it).
+    pub fn showing(&self) -> bool {
+        self.active.is_some()
+    }
+}
+
 #[derive(Component)]
 struct StartNode;
 
+#[derive(Component)]
+struct CardSaveNode;
+
 pub fn plugin(app: &mut App) {
-    app.init_resource::<StartScreen>().add_systems(Startup, start).add_systems(Update, run.before(ui::menus));
+    app.init_resource::<StartScreen>()
+        .init_resource::<CardSaveOverlay>()
+        .add_systems(Startup, start)
+        .add_systems(Update, (run, run_card_save).chain().before(ui::menus));
 }
 
 /// The virtual card's folder. STANDIN: our place for the PS2's memory card in slot 1
@@ -55,20 +91,133 @@ pub fn card_save_file() -> std::path::PathBuf {
     card_root().join("BASLUS-20326-SET0001").join("BASLUS-20326-SET0001")
 }
 
-/// The career (`Career`'s bytes, from its start) written to the card the game's way: `Career_SaveToCard`
-/// 0x1d2078 and the memory card overlay ([`tricky_game::cardsave`]) on the disc's executable, the player's answers
-/// all yes (STANDIN until the front end's card screen shows them, G9y4). Whether it was written.
-pub fn card_save(career: &[u8]) -> bool {
-    let Some((elf, loc, read)) = disc(true) else {
-        eprintln!("career: no disc (TRICKY_DISC), not saved");
-        return false;
-    };
-    let mut s = tricky_game::cardsave::CardSave::new(&elf, loc, read, card_root(), career);
-    let (seen, ok) = s.run_confirmed();
-    if !ok {
-        eprintln!("career: the save to the card failed ({seen:x?}: {})", s.message());
+/// Start a queued memory card save when safe (not during start screen, boot films, or active riding) and step it
+/// over frames with player input (`cFEStateMCOverlay` vf2 0x290de0 + vf54 0x2917b0, row E1k2e).
+#[allow(clippy::too_many_arguments)]
+fn run_card_save(
+    tick: Res<GameTick>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>,
+    st: Res<StartScreen>, boot: Res<bootfilms::Boot>, game: Res<ui::Game>, career: Res<ui::CareerRes>,
+    mut overlay: ResMut<CardSaveOverlay>, mut commands: Commands,
+) {
+    let overlay = &mut *overlay;
+    if overlay.active.is_none()
+        && SAVE_PENDING.load(Ordering::Relaxed)
+        && st.host.is_none()
+        && !boot.showing()
+        && game.screen != ui::Screen::Playing
+    {
+        SAVE_PENDING.store(false, Ordering::Relaxed);
+        if std::env::var("TRICKY_SIM").is_ok() {
+            return;
+        }
+        let Some((elf, loc, read)) = disc(true) else {
+            eprintln!("career: no disc (TRICKY_DISC), not saved");
+            return;
+        };
+        overlay.dev = PadDevice::default();
+        overlay.keys = KeyRepeat::default();
+        overlay.shown = None;
+        overlay.active = Some(CardSave::new(&elf, loc, read, card_root(), &career.0.bytes));
     }
-    ok
+
+    let Some(save) = overlay.active.as_mut() else { return };
+    for _ in 0..tick.n {
+        let mut rec = padhost::bevy_to_record(&keys, pads.iter().next(), false);
+        // Keyboard menu navigation mapped to PS2 pad buttons so `KeyRepeat` + `fe_mcard::pad_buttons` 0x290de0 work
+        // on keyboard as well as gamepad (Space = Cross 0x64, Enter = Start 0x0d, Esc = Triangle 0x62).
+        if keys.pressed(KeyCode::Escape) { rec.buttons |= padhost::LIBPAD_TRIANGLE; }
+        if keys.pressed(KeyCode::ArrowUp) || keys.pressed(KeyCode::KeyW) { rec.buttons |= padhost::LIBPAD_UP; }
+        if keys.pressed(KeyCode::ArrowDown) || keys.pressed(KeyCode::KeyS) { rec.buttons |= padhost::LIBPAD_DOWN; }
+        overlay.dev.read(rec.buttons, Some(rec.sticks.map(|s| s as u8)));
+        overlay.keys.update(overlay.dev.buttons);
+        let key = overlay.keys.key;
+        save.frame_key(key);
+        if save.is_done() {
+            break;
+        }
+    }
+
+    if save.is_done() {
+        if !save.succeeded() {
+            eprintln!("career: the save to the card ended without writing ({:#x}: {})", save.state(), save.message());
+        }
+        overlay.active = None;
+        overlay.shown = None;
+        if let Some(r) = overlay.root.take() {
+            commands.entity(r).despawn();
+        }
+        return;
+    }
+
+    let view = save.view().clone();
+    if overlay.root.is_some() && overlay.shown.as_ref() == Some(&view) {
+        return;
+    }
+    overlay.shown = Some(view.clone());
+    if let Some(r) = overlay.root.take() {
+        commands.entity(r).despawn();
+    }
+    if matches!(view.kind, CardViewKind::Hidden) {
+        return;
+    }
+
+    // STANDIN: 2D Bevy UI layout for `cFEStateMCOverlay`'s 3D widgets (builder 0x28f3e0, until `cFE3D` draws widgets)
+    let full = || Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(0.0),
+        top: Val::Px(0.0),
+        width: Val::Percent(100.0),
+        height: Val::Percent(100.0),
+        ..default()
+    };
+    let root = commands
+        .spawn((full(), BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.78)), GlobalZIndex(9100), CardSaveNode))
+        .id();
+    let white = Color::WHITE;
+    let gold = Color::srgb(0.953, 0.729, 0.106);
+    let dim = Color::srgb(0.8, 0.85, 0.9);
+    commands.entity(root).with_children(|p| {
+        let mut line = |text: String, x: f32, y: f32, scale: f32, color: Color| {
+            if !text.is_empty() {
+                p.spawn((full(), SfnText { font: 1, text, x, y, scale, color, ..default() }));
+            }
+        };
+        line(view.title.clone(), 40.0, 60.0, 1.35, gold);
+        match &view.kind {
+            CardViewKind::Hidden => {}
+            CardViewKind::Message { header, detail, text, prompt } => {
+                line(header.clone(), 40.0, 120.0, 1.0, dim);
+                line(detail.clone(), 40.0, 150.0, 0.9, dim);
+                line(text.clone(), 40.0, 220.0, 1.05, white);
+                if let Some(pr) = prompt {
+                    line(pr.clone(), 40.0, 310.0, 0.95, gold);
+                }
+            }
+            CardViewKind::Slots { header, detail, slots, selected, accept, back } => {
+                line(header.clone(), 40.0, 115.0, 1.0, dim);
+                line(detail.clone(), 40.0, 145.0, 0.9, dim);
+                for (i, slot) in slots.iter().enumerate() {
+                    let prefix = if i == *selected { "> " } else { "  " };
+                    let color = if i == *selected { gold } else { white };
+                    line(format!("{prefix}{}: {slot}", i + 1), 60.0, 195.0 + i as f32 * 34.0, 1.1, color);
+                }
+                line(format!("[X / Space] {accept}    [Tri / Esc] {back}"), 40.0, 380.0, 0.95, dim);
+            }
+            CardViewKind::Dialog { text, buttons } => {
+                line(text.clone(), 40.0, 180.0, 1.05, white);
+                let mut hint = String::new();
+                for (k, b) in buttons.iter().enumerate() {
+                    if k > 0 {
+                        hint.push_str("    ");
+                    }
+                    let tag = if b.sprite == SPRITE_ACCEPT { "[X / Space]" } else { "[Tri / Esc]" };
+                    hint.push_str(&format!("{tag} {}", b.label));
+                }
+                line(hint, 40.0, 340.0, 1.0, gold);
+            }
+        }
+    });
+    overlay.root = Some(root);
 }
 
 /// The screen made at the app's start, with the disc (`TRICKY_DISC`) and when the app opens on the menus; the boot
