@@ -553,7 +553,7 @@ impl CareerRes {
         rand_fx: &mut dyn FnMut() -> u32,
     ) -> Option<Vec<tricky_game::roster::RaceRiderRow>> {
         self.prepare_race_with(
-            roster, event, round, course_key, player_name, outfit, board, master,
+            roster, event, round, course_key, player_name, outfit, board, 0, master,
             &tricky_game::cheats::Cheats::default(), rand_fx,
         )
     }
@@ -568,6 +568,7 @@ impl CareerRes {
         player_name: &str,
         outfit: usize,
         board: usize,
+        difficulty: u32,
         master: bool,
         cheats: &tricky_game::cheats::Cheats,
         rand_fx: &mut dyn FnMut() -> u32,
@@ -588,6 +589,7 @@ impl CareerRes {
         let course = Self::course(course_key).unwrap_or(0);
         self.0.w32(0x2af8, course);
         self.0.w32(0x2afc, Self::mode(event));
+        self.0.w32(0x2b14, difficulty.min(2));
         self.0.w32(0x320c + 0x14, round.min(2) as u32);
         self.0.w32(0x27dc, if event == Event::Race { HEAT as u32 } else { 1 });
         self.0.clear_all_player_flags();
@@ -874,9 +876,10 @@ pub struct Game {
     pub pause_cursor: usize,
     /// the pause menu's last button that leaves it, for its sound (`PauseMenu_UpdateMainPage` 0x1ace00)
     pub pause_left: Option<PauseButton>,
-    /// which menu row is being changed, the player's board (0 to 11), and a pending track change
+    /// which menu row is being changed, the player's board (0 to 11), difficulty (`0x32dea4`: 0..2), and a pending track change
     pub row: usize,
     pub board: usize,
+    pub difficulty: u32,
     pub track_step: i32,
     /// the front end's screens as the game's (row G9u), and the game's strings from `DATA/LANG/AMERICAN.LOC` (row E5a2)
     pub flow: tricky_game::fe_flow::Flow,
@@ -894,7 +897,7 @@ impl Default for Game {
             event: match std::env::var("TRICKY_EVENT").as_deref() { Ok("showoff") => Event::ShowOff, Ok("freeride") => Event::FreeRide, Ok("tutorial") => Event::Tutorial, _ => Event::Race },
             round: 0, points: 0, levels: None, rivals: None, attitude: Default::default(), lineup: true, since: 0.0,
             table: Vec::new(), place: 0, master: false, cursor: 0, pause_cursor: 0, pause_left: None, row: 0,
-            board: std::env::var("TRICKY_BOARD").ok().and_then(|b| b.parse().ok()).unwrap_or(0), track_step: 0,
+            board: std::env::var("TRICKY_BOARD").ok().and_then(|b| b.parse().ok()).unwrap_or(0), difficulty: 0, track_step: 0,
             flow: tricky_game::fe_flow::Flow::new(), text: crate::loc::GameText::empty(),
             cheats: tricky_game::cheats::Cheats::default(),
             cheat_player: tricky_game::cheats::FePlayer { takes_codes: 1, ..Default::default() },
@@ -1072,12 +1075,14 @@ pub fn menus(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, time: Res<T
             else if ok && game.since > 0.2 {
                 game.since = 0.0;
                 if let tricky_game::fe_flow::Outcome::Race(c) = game.flow.accept() {
-                    // the choices handed to the app (row G9u3, C11e): the event, the course, the first player's rider and board
+                    // the choices handed to the app (row G9u3, C11e): event, course, difficulty (`0x32dea4`),
+                    // first player's rider, outfit (`flow.choices.outfit[0]`), and board
                     game.event = event_of(c.game_mode);
                     game.cursor = match game.event { Event::Race => 0, Event::ShowOff => 1, Event::FreeRide => 2, Event::Tutorial => 3 };
                     let name = crate::trickdata::RIDERS[(c.rider[0] as usize).min(11)].name;
                     if let Some(k) = lib.chars.iter().position(|ch| ch.name.eq_ignore_ascii_case(name)) { lib.player = k; }
                     game.board = (c.board[0] as usize).min(11);
+                    game.difficulty = c.difficulty.min(2);
                     let target_course = if game.event == Event::Tutorial { 10 } else { c.course as u32 };
                     if let Some(i) = course_dir(&list, target_course) { game.track_step = i as i32 - list.current as i32; }
                     career.reset_circuit(&mut roster);

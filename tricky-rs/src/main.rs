@@ -206,7 +206,7 @@ fn prepare_lineup(
         Some(career.0.race_roster())
     } else {
         career.prepare_race_with(
-            roster, game.event, game.round, &ui::track_key(list), me, outfit, game.board, game.master,
+            roster, game.event, game.round, &ui::track_key(list), me, outfit, game.board, game.difficulty, game.master,
             &game.cheats, &mut tricky_game::rand::rand_fx,
         )
     };
@@ -2295,7 +2295,12 @@ fn ride(
             put(&mut o.rider, o.gate);
             let slot = o.gate + 6usize.saturating_sub(n) / 2;
             o.port.start_path = starts.get(slot).copied();
-            o.port.difficulty = game.round.min(2) as u32;
+            // `0x32dea4` in single-event race (mode 2), else the circuit heat (`0x32de9c`, row G9u3)
+            o.port.difficulty = if game.flow.choices.game_mode == 2 {
+                game.difficulty.min(2)
+            } else {
+                game.round.min(2) as u32
+            };
             o.port.ai = None;
         }
     }
