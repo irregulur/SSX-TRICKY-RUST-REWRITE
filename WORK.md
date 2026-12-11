@@ -77,7 +77,6 @@ matches the original.
 | C8 | Alaska | unowned | C0, E9 | | [est] |
 | C9 | Pipedream (show-off only) | unowned | C0, E9 | | [est] |
 | C10 | Untracked (freeride) | unowned | C0, E9 | | [est] |
-| C13 | World Circuit show-off: clock, checkpoints, medals | unowned | C0, E12 | irregulur/neon (2026-12-11) | [repo] README: show-off medals "still mine" |
 | C14 | Single event, freeride and practice modes | unowned | C0, G9 | | [est] |
 | C16 | Unlockables: characters, outfits, boards, the hidden ones, and the button cheats | unowned | C12, E10 | | [repo] |
 
@@ -106,6 +105,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| C13 | World Circuit show-off: clock (`cRaceHandler::Enter` 0x113740 / `Update` 0x113820 countdown in `Race::update` + `SpeechCall::TimeUp` 0x234058), checkpoints (`Boarder_HitCheckpoint` 0x11e6f8 / `Pickup_Time` 0x11e8a0 directly adding to `Race::clock`), and medals (`Circuit_GetMedal` 0x16baa8 / `0x335370` for results + win/loss finish animation; `tests/courses.rs`, `tests/circuit.rs`) | unowned | irregulur/neon | 2026-12-11 | 45feae29 |
 | E1k3 | Split of E1k: the first loading screen (`cFirstLoad` 0x2455c0..0x245838, `cFlakeSpinnerLoad` 0x243c78..0x244b20, `loadscreen::FirstLoadHost`) shown in the app (`FirstLoadOverlay` in `src/startscreen.rs`) after the start screen leaves and before the boot films (`DATA/TEXTURES/SPLASH.SSH` + `LOC(0x175)` at `(28, 430)` + fade in/out; `tests/loadscreen.rs`, `port-notes/app.md` E1k3) | any | irregulur/neon | 2026-12-11 | 1744dffd |
 | E1k4 | Split of E1k: front end music under a video screen: proven from `SLUS_203.26` that `cPS2VideoPlayer` 0x2ba560.. and `cVideoStreamMan` 0x1ffd80.. do not touch menu music; `cFE3DStateVideo::Activate` 0x2ab9f8 -> `cFE3DSound::vf32` 0x270af8 -> 0x21e4f0 -> `Audio_PauseAll` 0x2153f8 (`MusicSys_PauseSong` 0x225240) and `Deactivate` 0x2aba30 -> `vf33` 0x270b08 -> 0x21e520 -> `Audio_UnpauseAll` 0x215488 (`Audio_ResumeSong` 0x225260) pause/resume all game audio; wired in `MusicHost`, `panned::pause_all`, and `pathmusic.rs` (STANDIN removed; `tests/musichost.rs`, `port-notes/app.md` E1k4) | any | irregulur/neon | 2026-12-11 | 298133f3 |
 | E1k2e | Gap of E1k2d: the card save's questions (slot list, overwrite confirm, save complete) shown to the player over frames through `cFEStateMCOverlay` (table 0x3b1398, vf2 0x290de0 `fe_mcard::pad_buttons`, vf54 0x2917b0 `CardScreen`, `FEMemCard_ShowDialog` 0x291e00, `FEMemCard_ShowPrompt` 0x292638); `CardSave::run_confirmed` STANDIN removed; app drives `CardSaveOverlay` per `GameTick` before `ui::menus` (`tests/cardsave.rs`, `port-notes/app.md` E1k2e) | any | irregulur/neon | 2026-12-11 | b5b0cfec |
@@ -2416,3 +2416,4 @@ matches the original.
 - 2026-12-11 irregulur/neon: claimed E1k2e and moved it to Done (b5b0cfec).
 - 2026-12-11 irregulur/neon: claimed E1k4 and moved it to Done (298133f3).
 - 2026-12-11 irregulur/neon: claimed E1k3 and moved it to Done (1744dffd).
+- 2026-12-11 irregulur/neon: claimed C13 and moved it to Done (45feae29).
