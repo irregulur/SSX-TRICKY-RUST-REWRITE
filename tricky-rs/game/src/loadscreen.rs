@@ -2561,3 +2561,188 @@ pub fn set_vec4(m: &mut Mem, env: &mut dyn TextBoxEnv, it: u32, v: u32) {
     let f = [rf(m, v), rf(m, v + 4), rf(m, v + 8), rf(m, v + 0xc)];
     fcall(m, env, SET_VEC4, &[it, v], &f);
 }
+
+// --- E1k3: self-contained host for `cFirstLoad` (0x2455c0..0x245838) in the app ---
+
+/// Draw output captured from one `cFlakeSpinnerLoad::vf6` 0x244b20 + `cFirstLoad::DrawBackground` 0x245760 frame.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FirstLoadFrame {
+    /// Full-screen `data/textures/splash.ssh` (`spla`) drawn in white (`cFirstLoad::DrawBackground` 0x245760)
+    pub show_splash: bool,
+    /// Localized `"LOADING..."` (`LOC(0x175)`) text + `(x, y, scale)` from `PRINTF_SHADOWED_A` 0x19d568
+    pub loading_text: Option<(String, f32, f32, f32)>,
+    /// Full-screen fade overlay RGBA (`[r, g, b, a]`, black fading from 1.0 -> 0.0 on entry and 0.0 -> 1.0 on exit)
+    pub fade_rgba: Option<[f32; 4]>,
+}
+
+const HOST_APP: u32 = 0x0100_0000;
+const HOST_REND: u32 = 0x0100_0800;
+const HOST_RVT: u32 = 0x0100_0900;
+const HOST_LOC: u32 = 0x0100_0d00;
+const HOST_THIS: u32 = 0x0100_1000;
+const HOST_SCRATCH: u32 = 0x0100_2000;
+const HOST_SCRATCH2: u32 = 0x0100_2100;
+const HOST_REND_BASE: u32 = 0x00ff_0000;
+const HOST_FIRST_DRAW_BG: u32 = 0x0024_5760;
+const HOST_FIRST_DRAW_OV: u32 = 0x0024_5838;
+const HOST_FIRST_START: u32 = 0x0024_5680;
+const HOST_FIRST_POLL: u32 = 0x0024_56b8;
+
+struct FirstLoadEnv {
+    next_file: u32,
+    next_tex: u32,
+    splash_tex: u32,
+    current_tex: u32,
+    loading_text: String,
+    frame: FirstLoadFrame,
+}
+
+impl TextBoxEnv for FirstLoadEnv {
+    fn call(&mut self, m: &mut Mem, func: u32, args: &[u32], fargs: &[F]) -> u32 {
+        match func {
+            HOST_FIRST_DRAW_BG => {
+                first_draw_background(m, self, args[0], HOST_SCRATCH2);
+                0
+            }
+            HOST_FIRST_DRAW_OV => 0,
+            HOST_FIRST_START => {
+                first_start(m, self, args[0]);
+                0
+            }
+            HOST_FIRST_POLL => first_poll(m, self, args[0], HOST_SCRATCH2),
+            FILE_LOAD => {
+                self.next_file += 1;
+                self.next_file
+            }
+            FILE_IS_DONE => 1,
+            FILE_FINISH => {
+                if let Some(&out) = args.get(1) {
+                    if out != 0 {
+                        m.w32(out, 0x0100_3000);
+                    }
+                }
+                0
+            }
+            SHAPE_FIND | SHAPE_ENTRY => 0x0100_3100,
+            SET_COLOUR => {
+                let (dst, src) = (args[0], args[1]);
+                for k in 0..4u32 {
+                    m.w32(dst + 4 * k, m.r32(src + 4 * k));
+                }
+                0
+            }
+            LOC => args[1],
+            PRINTF_SHADOWED_A => {
+                let s = if args[1] == 0x175 { self.loading_text.clone() } else { String::new() };
+                self.frame.loading_text = Some((s, fargs[1].0, fargs[2].0, fargs[0].0));
+                0
+            }
+            FILLED_RECT => {
+                let c = args[0];
+                // PS2 colour record layout: [a, r, g, b]
+                let a = f32::from_bits(m.r32(c));
+                let r = f32::from_bits(m.r32(c + 4));
+                let g = f32::from_bits(m.r32(c + 8));
+                let b = f32::from_bits(m.r32(c + 0xc));
+                if self.current_tex == self.splash_tex && self.splash_tex != 0 {
+                    self.frame.show_splash = true;
+                } else if self.current_tex == u32::MAX {
+                    self.frame.fade_rgba = Some([r, g, b, a]);
+                }
+                0
+            }
+            f if (HOST_REND_BASE..HOST_REND_BASE + 0x400).contains(&f) => match f - HOST_REND_BASE {
+                0x70 => 1,
+                0x58 => 640,
+                0x60 => 480,
+                0x150 => {
+                    self.next_tex += 1;
+                    if args.get(2).copied() == Some(FIRST_SHAPE) {
+                        self.splash_tex = self.next_tex;
+                    }
+                    self.next_tex
+                }
+                0x1f0 => {
+                    self.current_tex = args.get(1).copied().unwrap_or(u32::MAX);
+                    0
+                }
+                _ => 0,
+            },
+            _ => 0,
+        }
+    }
+}
+
+/// Hosted `cFirstLoad` (`0x2455c0..0x245838`, board row E1k3): runs the ported `cFirstLoad` / `cFlakeSpinnerLoad`
+/// functions on `Mem` and captures each frame's splash, `"LOADING..."` text (`LOC(0x175)`), and fade overlay.
+pub struct FirstLoadHost {
+    m: Mem,
+    env: FirstLoadEnv,
+    fading_out: bool,
+}
+
+impl FirstLoadHost {
+    /// Construct (`cFirstLoad::cFirstLoad` 0x2455c0), start (`vf1` 0x243ea0), poll through step 4 (`vf2` 0x243f00 +
+    /// `cFirstLoad::StartAssetLoad` 0x245680 + `PollAssetLoad` 0x2456b8), and enter (`vf4` 0x2443b0).
+    pub fn new(loading_text: String) -> Self {
+        let mut m = Mem {
+            regions: vec![
+                (0x0033_7c00, vec![0; 0x800]),
+                (0x003a_5200, vec![0; 0x200]),
+                (0x0100_0000, vec![0; 0x4000]),
+            ],
+        };
+        m.w32(APP, HOST_APP);
+        m.w32(HOST_APP + 0x50, HOST_LOC);
+        m.w32(HOST_APP + 0x724, HOST_REND);
+        m.w32(HOST_REND + 0x10, HOST_RVT);
+        for off in (0..0x400u32).step_by(8) {
+            m.w32(HOST_RVT + off, 0);
+            m.w32(HOST_RVT + off + 4, HOST_REND_BASE + off);
+        }
+        for (off, func) in [
+            (0x40u32, HOST_FIRST_DRAW_BG),
+            (0x48, HOST_FIRST_DRAW_OV),
+            (0x50, HOST_FIRST_START),
+            (0x58, HOST_FIRST_POLL),
+        ] {
+            m.w32(FIRST_VTABLE + off, 0);
+            m.w32(FIRST_VTABLE + off + 4, func);
+        }
+        let mut env = FirstLoadEnv {
+            next_file: 0,
+            next_tex: 0,
+            splash_tex: 0,
+            current_tex: u32::MAX,
+            loading_text,
+            frame: FirstLoadFrame::default(),
+        };
+        first_new(&mut m, &mut env, HOST_THIS);
+        start(&mut m, &mut env, HOST_THIS);
+        for _ in 0..16 {
+            if poll(&mut m, &mut env, HOST_THIS, HOST_SCRATCH) != 0 {
+                break;
+            }
+        }
+        start_bars(&mut m, &mut env, HOST_THIS, HOST_SCRATCH);
+        Self { m, env, fading_out: false }
+    }
+
+    /// Current fade alpha (`this + 0x8c`: starts at `1.0`, fades to `0.0` in 60 ticks, then to `1.0` in 30 ticks)
+    pub fn fade_alpha(&self) -> f32 {
+        f32::from_bits(self.m.r32(HOST_THIS + 0x8c))
+    }
+
+    /// Advance one 60 Hz tick (`vf5` 0x2444c0), start fade-out (`vf3` 0x244490) once `ready_to_leave` is true and
+    /// fade-in has finished, draw (`vf6` 0x244b20), and return `(frame, done)`.
+    pub fn step(&mut self, ready_to_leave: bool) -> (FirstLoadFrame, bool) {
+        self.env.frame = FirstLoadFrame::default();
+        tick(&mut self.m, &mut self.env, HOST_THIS);
+        if ready_to_leave && !self.fading_out && self.fade_alpha() == 0.0 {
+            self.fading_out = true;
+        }
+        let done = if self.fading_out { fade_in(&mut self.m, HOST_THIS) != 0 } else { false };
+        draw(&mut self.m, &mut self.env, HOST_THIS, HOST_SCRATCH);
+        (self.env.frame.clone(), done)
+    }
+}

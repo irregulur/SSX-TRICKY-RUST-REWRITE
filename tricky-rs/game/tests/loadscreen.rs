@@ -883,3 +883,38 @@ fn loading_screens_match_the_original() {
     println!("{steps:?} poll steps, {pics} shapes added, {fades} draws' rects, {filled} sprite tables filled");
     assert!(steps.iter().all(|&s| s > 30) && pics > 30 && fades > 50 && filled > 50);
 }
+
+#[test]
+fn first_load_host_fades_in_draws_splash_and_fades_out() {
+    let mut host = ls::FirstLoadHost::new("LOADING...".into());
+    assert_eq!(host.fade_alpha(), 1.0);
+    // 61 ticks at -0x3c888889 (~1/60) per tick fade from 1.0 down to 0.0 (60 leaves 2.79e-7)
+    for i in 0..61 {
+        let (f, done) = host.step(true);
+        assert!(f.show_splash, "tick {i}: splash drawn");
+        assert_eq!(f.loading_text, Some(("LOADING...".into(), 28.0, 430.0, 1.0)));
+        assert!(!done, "tick {i}: not done yet");
+        if i < 60 {
+            let rgba = f.fade_rgba.expect("fading in");
+            assert_eq!([rgba[0], rgba[1], rgba[2]], [0.0, 0.0, 0.0]);
+            assert!(rgba[3] > 0.0 && rgba[3] < 1.0);
+        } else {
+            assert_eq!(host.fade_alpha(), 0.0);
+            assert!(f.fade_rgba.is_none());
+        }
+    }
+    // 30 ticks at +1/30 per tick fade from 0.0 back up to 1.0 and finish
+    let mut finished_at = None;
+    for i in 1..=35 {
+        let (f, done) = host.step(true);
+        assert!(f.show_splash);
+        let rgba = f.fade_rgba.expect("fading out");
+        assert_eq!([rgba[0], rgba[1], rgba[2]], [0.0, 0.0, 0.0]);
+        if done {
+            assert_eq!(rgba[3], 1.0);
+            finished_at = Some(i);
+            break;
+        }
+    }
+    assert_eq!(finished_at, Some(30), "30 ticks at 1/30 to fade out to 1.0");
+}

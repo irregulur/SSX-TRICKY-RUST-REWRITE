@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use tricky_game::cardsave::{CardSave, CardScreen, CardViewKind, SPRITE_ACCEPT};
 use tricky_game::controls::PadDevice;
 use tricky_game::input::KeyRepeat;
+use tricky_game::loadscreen::{FirstLoadFrame, FirstLoadHost};
 use tricky_game::starthost::{Draw, StartHost};
 
 use crate::sfnfont::SfnText;
@@ -53,17 +54,67 @@ impl CardSaveOverlay {
     }
 }
 
+/// First loading screen (`cFirstLoad` 0x2455c0..0x245838, `tricky_game::loadscreen`, row E1k3): shown in the
+/// game's order after the start screen leaves and before the boot films, fading in over `data/textures/splash.ssh`
+/// (`spla`) with `"LOADING..."` (`LOC(0x175)` at `(28, 430)`) and fading out to black.
+#[derive(Resource, Default)]
+pub struct FirstLoadOverlay {
+    host: Option<FirstLoadHost>,
+    first_start: bool,
+    splash: Option<Handle<Image>>,
+    root: Option<Entity>,
+    shown: Option<FirstLoadFrame>,
+}
+
+impl FirstLoadOverlay {
+    /// Start `cFirstLoad` after the start screen leaves; returns false if the splash could not be loaded (caller
+    /// releases `Boot` directly).
+    fn begin(&mut self, first_start: bool, images: &mut Assets<Image>) -> bool {
+        let Some(p) = std::env::var("TRICKY_DISC").ok() else { return false };
+        let Ok(mut d) = tricky_data::disc::Disc::open(&p) else { return false };
+        let loc = d.read_path("/DATA/LANG/AMERICAN.LOC").ok().flatten().map(tricky_data::loc::LocFile::new);
+        let loading_text = loc.as_ref().and_then(|l| l.get(0x175)).unwrap_or_default();
+        let splash_bytes = d.read_path("/DATA/TEXTURES/SPLASH.SSH").ok().flatten();
+        let splash = splash_bytes
+            .as_deref()
+            .and_then(|b| tricky_data::ssh::SshFile::open(b).ok())
+            .and_then(|s| s.find("spla").or_else(|| s.shapes.first()).and_then(|sh| sh.image.clone()))
+            .map(|img| {
+                images.add(Image::new(
+                    bevy::render::render_resource::Extent3d {
+                        width: img.width as u32,
+                        height: img.height as u32,
+                        depth_or_array_layers: 1,
+                    },
+                    bevy::render::render_resource::TextureDimension::D2,
+                    img.rgba_modulated(),
+                    bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+                    bevy::asset::RenderAssetUsages::default(),
+                ))
+            });
+        self.first_start = first_start;
+        self.splash = splash;
+        self.shown = None;
+        self.host = Some(FirstLoadHost::new(loading_text));
+        true
+    }
+}
+
 #[derive(Component)]
 struct StartNode;
+
+#[derive(Component)]
+struct FirstLoadNode;
 
 #[derive(Component)]
 struct CardSaveNode;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<StartScreen>()
+        .init_resource::<FirstLoadOverlay>()
         .init_resource::<CardSaveOverlay>()
         .add_systems(Startup, start)
-        .add_systems(Update, (run, run_card_save).chain().before(ui::menus));
+        .add_systems(Update, (run, run_first_load, run_card_save).chain().before(ui::menus));
 }
 
 /// The virtual card's folder. STANDIN: our place for the PS2's memory card in slot 1
@@ -91,18 +142,83 @@ pub fn card_save_file() -> std::path::PathBuf {
     card_root().join("BASLUS-20326-SET0001").join("BASLUS-20326-SET0001")
 }
 
-/// Start a queued memory card save when safe (not during start screen, boot films, or active riding) and step it
-/// over frames with player input (`cFEStateMCOverlay` vf2 0x290de0 + vf54 0x2917b0, row E1k2e).
+/// Step `cFirstLoad` (`FirstLoadHost`, row E1k3) one tick per `GameTick` after the start screen leaves; when its
+/// fade-out finishes (`cFlakeSpinnerLoad::vf3` 0x244490), despawn the overlay and release the boot films.
+fn run_first_load(
+    tick: Res<GameTick>, mut fl: ResMut<FirstLoadOverlay>, mut boot: ResMut<bootfilms::Boot>, mut commands: Commands,
+) {
+    let fl = &mut *fl;
+    let Some(host) = fl.host.as_mut() else { return };
+    let mut frame = None;
+    let mut done = false;
+    for _ in 0..tick.n {
+        let (f, d) = host.step(true);
+        frame = Some(f);
+        if d {
+            done = true;
+            break;
+        }
+    }
+    if done {
+        fl.host = None;
+        fl.shown = None;
+        if let Some(r) = fl.root.take() {
+            commands.entity(r).despawn();
+        }
+        boot.release(fl.first_start);
+        return;
+    }
+    let Some(frame) = frame else { return };
+    if fl.root.is_some() && fl.shown.as_ref() == Some(&frame) {
+        return;
+    }
+    fl.shown = Some(frame.clone());
+    if let Some(r) = fl.root.take() {
+        commands.entity(r).despawn();
+    }
+    let full = || Node {
+        position_type: PositionType::Absolute,
+        left: Val::Px(0.0),
+        top: Val::Px(0.0),
+        width: Val::Percent(100.0),
+        height: Val::Percent(100.0),
+        ..default()
+    };
+    let root = commands.spawn((full(), BackgroundColor(Color::BLACK), GlobalZIndex(9050), FirstLoadNode)).id();
+    let splash = fl.splash.clone();
+    commands.entity(root).with_children(|p| {
+        if frame.show_splash {
+            if let Some(image) = splash {
+                p.spawn((full(), ImageNode { image, ..default() }));
+            }
+        }
+        if let Some((text, x, y, scale)) = &frame.loading_text {
+            if !text.is_empty() {
+                // `PRINTF_SHADOWED_A` 0x19d568: drop shadow then white text at (28, 430)
+                p.spawn((full(), SfnText { font: 1, text: text.clone(), x: *x + 2.0, y: *y + 2.0, scale: *scale, color: Color::BLACK, ..default() }));
+                p.spawn((full(), SfnText { font: 1, text: text.clone(), x: *x, y: *y, scale: *scale, color: Color::WHITE, ..default() }));
+            }
+        }
+        if let Some([r, g, b, a]) = frame.fade_rgba {
+            p.spawn((full(), BackgroundColor(Color::srgba(r, g, b, a))));
+        }
+    });
+    fl.root = Some(root);
+}
+
+/// Start a queued memory card save when safe (not during start screen, first load, boot films, or active riding)
+/// and step it over frames with player input (`cFEStateMCOverlay` vf2 0x290de0 + vf54 0x2917b0, row E1k2e).
 #[allow(clippy::too_many_arguments)]
 fn run_card_save(
     tick: Res<GameTick>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>,
-    st: Res<StartScreen>, boot: Res<bootfilms::Boot>, game: Res<ui::Game>, career: Res<ui::CareerRes>,
+    st: Res<StartScreen>, fl: Res<FirstLoadOverlay>, boot: Res<bootfilms::Boot>, game: Res<ui::Game>, career: Res<ui::CareerRes>,
     mut overlay: ResMut<CardSaveOverlay>, mut commands: Commands,
 ) {
     let overlay = &mut *overlay;
     if overlay.active.is_none()
         && SAVE_PENDING.load(Ordering::Relaxed)
         && st.host.is_none()
+        && fl.host.is_none()
         && !boot.showing()
         && game.screen != ui::Screen::Playing
     {
@@ -264,12 +380,12 @@ fn sheets(host: &StartHost, have: usize, images: &mut Assets<Image>) -> Vec<(Han
 }
 
 /// Each game tick a frame of the screen with the first pad's buttons; when it leaves, the career it read (if any)
-/// taken and the films let go. Its draws shown.
+/// taken, `cFirstLoad` (`FirstLoadOverlay`, row E1k3) shown before the boot films, and its draws shown.
 #[allow(clippy::too_many_arguments)]
 fn run(
     tick: Res<GameTick>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut st: ResMut<StartScreen>,
-    mut boot: ResMut<bootfilms::Boot>, mut career: ResMut<ui::CareerRes>, mut levels: ResMut<ui::AudioLevels>,
-    mut images: ResMut<Assets<Image>>, mut commands: Commands,
+    mut fl: ResMut<FirstLoadOverlay>, mut boot: ResMut<bootfilms::Boot>, mut career: ResMut<ui::CareerRes>,
+    mut levels: ResMut<ui::AudioLevels>, mut images: ResMut<Assets<Image>>, mut commands: Commands,
 ) {
     let st = &mut *st;
     let Some(host) = st.host.as_mut() else { return };
@@ -291,8 +407,11 @@ fn run(
             c.apply_audio(&mut Some(&mut *levels as &mut dyn tricky_game::career::AudioSettings));
         }
         // stage 1 (`App_OpenBigFiles` 0x17bdf8, `cFE3D::cFE3D` 0x263280 with 1) ran in the host as the screen left:
-        // on the career's first start the front end's start plays the boot films
-        boot.release(host.first_start());
+        // show `cFirstLoad` (row E1k3) before releasing the boot films
+        let first_start = host.first_start();
+        if !fl.begin(first_start, &mut images) {
+            boot.release(first_start);
+        }
         st.host = None;
         if let Some(r) = st.root.take() {
             commands.entity(r).despawn();

@@ -459,6 +459,27 @@ Proven from `SLUS_203.26` (already ported and checked in `rendertail.rs`, `video
   `MusicHost::pause_song` (`0x225240`) and `MusicHost::resume_song` (`0x225260`) drive `pm.engine`'s pause state
   (`tests/musichost.rs`), and the `STANDIN` in `src/pathmusic.rs` is removed.
 
+## E1k3: the first loading screen in the app (`game/src/loadscreen.rs`, `src/startscreen.rs`)
+
+Proven from `SLUS_203.26` (`cFirstLoad` vtable `0x3a52d8`, ported and checked in `game/src/loadscreen.rs` /
+`tests/loadscreen.rs`):
+
+- `cFirstLoad::cFirstLoad` `0x2455c0` sets both fade colours (`+0x94`, `+0xa4`) to opaque black (`[1.0, 0, 0, 0]`
+  in PS2 `[a, r, g, b]` layout) and `+0x40c = -1`.
+- `cFlakeSpinnerLoad::vf1` `0x243ea0` / `vf2` `0x243f00` + `cFirstLoad::StartAssetLoad` `0x245680` /
+  `PollAssetLoad` `0x2456b8` load `data/textures/hud.ssh` (`map4`), `data/fonts/title.sfn`, `data/fonts/menu.sfn`,
+  and `data/textures/splash.ssh` (`0x3a4ca8`, shape `spla` `0x3a4cc8` -> `+0x40c`).
+- `cFirstLoad::DrawBackground` `0x245760` draws `splash.ssh` full-screen (`640 × 480`) in white;
+  `cFirstLoad::DrawOverlay` `0x245838` is empty (`jr ra; nop`).
+- `cFlakeSpinnerLoad::vf6` `0x244b20` draws `LOC(0x175)` (`"LOADING..."`) at `(28.0, 430.0)` with
+  `PRINTF_SHADOWED_A` `0x19d568` at step 4, then a full-screen fade rect at `+0x8c` alpha (`-1/60` per tick over 60
+  frames on entry; `+1/30` per tick over 30 frames on exit via `vf3` `0x244490`).
+- **Host & app:** `loadscreen::FirstLoadHost` runs the ported `cFirstLoad` / `cFlakeSpinnerLoad` functions on `Mem`
+  and emits `FirstLoadFrame`. `FirstLoadOverlay` in `src/startscreen.rs` starts when `StartScreen` leaves (keeping
+  `boot.held = true`), displays `DATA/TEXTURES/SPLASH.SSH` + `LOC(0x175)` + the fade overlay over frames, and calls
+  `boot.release(first_start)` once `vf3` finishes fading to black, putting the startup sequence in the exact PS2
+  order: `cStartScreenSingle` → `cFirstLoad` → boot films (`eabig.mpc`, `ssxintro.mpc`) → Title.
+
 ## E1k2c: the app's stage 1 after the start screen (`game/src/starthost.rs`, `tests/stage_one.rs`)
 
 `StartHost` now takes its modules from `cApplication` vf3 0x17bbd8 (`app::next_module`) as `App_MainLoop` 0x17c6e8
