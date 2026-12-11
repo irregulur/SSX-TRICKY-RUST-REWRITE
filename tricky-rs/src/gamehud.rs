@@ -794,7 +794,7 @@ pub fn game_hud(
     // the course's limit and stopping at 0 (`cRaceHandler::Enter` 0x113740, `cRaceHandler::Update` 0x113820), else the
     // race time, counting up
     let clock = if game.event == ui::Event::ShowOff {
-        (ui::showoff(&ui::track_key(&list)).1 + race.bonus - race.time).max(0.0)
+        race.showoff_clock()
     } else {
         race.time
     };

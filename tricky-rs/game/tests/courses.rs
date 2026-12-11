@@ -167,3 +167,35 @@ fn rider_lighting_is_the_venue_tables() {
         assert_eq!(&got[..], &want[..], "course {c}");
     }
 }
+
+#[test]
+fn showoff_race_clock_countdown_bonus_and_time_up() {
+    use glam::Vec3;
+    use tricky_game::race::{Race, RaceState, SpeechCall};
+    use tricky_game::rider::Rider;
+
+    let mut race = Race::new((0..10).map(|i| Vec3::new(0.0, 0.0, i as f32 * 50.0)).collect());
+    race.course_no = 1; // Snowdream: 90.0 s show-off limit
+    race.mode = tricky_game::courses::Mode::CircuitShowoff as u32;
+    let rider = Rider::new(Vec3::ZERO, 0.0);
+
+    // During countdown, showoff_clock reports the course's starting limit (90.0 s)
+    assert!(race.state == RaceState::Countdown);
+    assert_eq!(race.showoff_clock(), 90.0);
+
+    // Advance past the 2.5 s countdown -> Running; clock starts at 90.0 s (`cRaceHandler::Enter` 0x113740)
+    race.update(&rider, &[], 2.5);
+    assert!(race.state == RaceState::Running);
+    // First running frame also steps the clock down by dt (2.5 s)
+    assert!((race.showoff_clock() - 87.5).abs() < 1e-4, "clock {}", race.showoff_clock());
+
+    // Bonus time (`Pickup_Time` 0x11e8a0 / `Boarder_HitCheckpoint` 0x11e6f8) adds directly to the clock
+    race.add_showoff_time(15.0);
+    assert!((race.showoff_clock() - 102.5).abs() < 1e-4);
+
+    // Run down to 0 -> Finished + SpeechCall::TimeUp (`cRaceHandler::Update` 0x113820)
+    race.update(&rider, &[], 102.5);
+    assert!(race.state == RaceState::Finished);
+    assert_eq!(race.showoff_clock(), 0.0);
+    assert!(race.speech.contains(&SpeechCall::TimeUp));
+}

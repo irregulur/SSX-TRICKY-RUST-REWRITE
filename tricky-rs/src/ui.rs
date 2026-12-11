@@ -1125,8 +1125,8 @@ pub fn hud(
             }
             HudItem::Time => match game.event {
                 Event::Race => format!("{}\n", clock(race.0.time)),
-                // show-off runs against the clock
-                Event::ShowOff => clock((showoff(&track_key(&list)).1 + race.0.bonus - race.0.time).max(0.0)).to_string(),
+                // show-off runs against the game's clock (`cRaceHandler::Enter` 0x113740 / `Update` 0x113820)
+                Event::ShowOff => clock(race.0.showoff_clock()).to_string(),
                 Event::FreeRide => format!("{}{}", clock(race.0.time), race.0.best.map(|b| format!("   best {}", clock(b))).unwrap_or_default()),
                 Event::Tutorial => clock(race.0.time),
             },
@@ -1248,7 +1248,10 @@ pub fn hud(
                     }
                     Event::ShowOff => {
                         let sh = showoff(&track_key(&list)).0;
-                        let medal = sh.iter().position(|s| r.score >= *s);
+                        let medal = match tricky_game::courses::medal(r.score as i32, race.0.course_no) {
+                            m @ 0..=2 => Some(m as usize),
+                            _ => None,
+                        };
                         let verdict = medal
                             .map(|m| format!("{} {}", game.text.medal_caps(m), game.text.medal_word()))
                             .unwrap_or_else(|| game.text.won_no_medal());

@@ -2157,7 +2157,7 @@ fn ride(
                     let secs = f32::from_bits(value);
                     if target.showoff {
                         let _ = target.sc.add_pickup_time(secs);
-                        race.0.bonus += secs;
+                        race.0.add_showoff_time(secs);
                         target.last_trick = format!("+{secs:.0}s");
                         target.trick_timer = 2.0;
                     }
@@ -2817,21 +2817,18 @@ fn ride(
     }
     lerp.alpha = tick.alpha;
     for o in opponents.0.iter_mut() { o.draw.alpha = lerp.alpha; }
-    // across the line: the heat is over
-    // show-off ends when its clock runs out
-    if playing && game.event == ui::Event::ShowOff && race.0.state == RaceState::Running && race.0.time >= ui::showoff(&ui::track_key(&list)).1 + race.0.bonus {
-        race.0.state = RaceState::Finished;
-        // `cRaceHandler::Update` 0x113820: the clock out with a rider racing → `Speech_OnTimeUp` 0x234058
-        if rider.0.fin.is_none() || opponents.0.iter().any(|o| o.driver.finished.is_none()) {
-            race.0.speech.push(tricky_game::race::SpeechCall::TimeUp);
-        }
-    }
+    // across the line or show-off clock out (`cRaceHandler::Update` 0x113820): the heat is over;
     // over the line the rider brakes to a stop and reacts; the results come once it has stood
-    // there (4 s after the line, as cRaceHandler_Update waits for Boarder_IsFinishedAndStopped)
+    // there (4 s after the line, as cRaceHandler_Update waits for Boarder_IsFinishedAndStopped).
+    // Show-off win is any medal (`Circuit_GetMedal` 0x16baa8 < 3, row C13).
     if race.0.state == RaceState::Finished && rider.0.fin.is_none() {
         let n = opponents.0.len() + 1;
         let place = opponents.0.iter().filter(|o| o.driver.finished.is_some_and(|t| t < race.0.time)).count();
-        let win = if game.event == ui::Event::ShowOff { true } else { place < n.div_ceil(2) };
+        let win = if game.event == ui::Event::ShowOff {
+            tricky_game::courses::medal(rider.0.score as i32, race.0.course_no) < 3
+        } else {
+            place < n.div_ceil(2)
+        };
         rider.0.start_finish(win);
     }
     // TRICKY_POST=win|lose|rival: jump straight to the end of the race (to look at the post-race scenes)

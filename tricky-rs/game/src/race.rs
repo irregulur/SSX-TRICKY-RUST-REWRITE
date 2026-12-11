@@ -450,6 +450,24 @@ impl Race {
     pub fn snap_player_follow(&mut self, pos: Vec3) {
         self.player_follow = crate::aiglue::follow_start(&self.ai_paths, None, pos);
     }
+    /// Whether the current mode is a timed show-off (modes 3 and 5: `courses::Mode::Showoff`, `CircuitShowoff`)
+    pub fn is_showoff(&self) -> bool { self.mode == 3 || self.mode == 5 }
+    /// The show-off clock (`cRaceHandler::Enter` 0x113740 / `Update` 0x113820): the course's starting time limit
+    /// during the countdown, then the live countdown clock (`self.clock`, clamped at 0).
+    pub fn showoff_clock(&self) -> f32 {
+        if self.state == RaceState::Countdown {
+            crate::courses::time_limit(self.course_no, self.mode)
+        } else {
+            self.clock.max(0.0)
+        }
+    }
+    /// Add bonus seconds to the show-off clock (`Pickup_Time` 0x11e8a0 / `Boarder_HitCheckpoint` 0x11e6f8).
+    pub fn add_showoff_time(&mut self, secs: f32) {
+        self.bonus += secs;
+        if self.is_showoff() && self.state == RaceState::Running {
+            self.clock += secs;
+        }
+    }
     /// Metres of racing line still to go from a line point.
     pub fn remaining(&self, idx: usize) -> f32 { self.line.windows(2).skip(idx).map(|w| (w[1] - w[0]).length()).sum() }
     pub fn progress(&self) -> f32 { if self.line.len() < 2 { 0.0 } else { self.idx as f32 / (self.line.len() - 1) as f32 } }
@@ -460,7 +478,11 @@ impl Race {
         match self.state {
             RaceState::Countdown => {
                 if !self.intro { self.countdown -= dt; }
-                if self.countdown <= 0.0 { self.state = RaceState::Running; }
+                if self.countdown <= 0.0 {
+                    self.state = RaceState::Running;
+                    // `cRaceHandler::Enter` 0x113740: show-offs (modes 3, 5) start the clock at the course's limit
+                    self.clock = crate::courses::time_limit(self.course_no, self.mode);
+                }
             }
             RaceState::Running => {
                 self.time += dt;
@@ -476,9 +498,30 @@ impl Race {
             RaceState::Finished => {}
         }
         if self.state == RaceState::Countdown { return; }
-        self.clock += dt;
+        // `cRaceHandler::Update` 0x113820: in show-offs (modes 3, 5) the clock counts down and clamps at 0;
+        // in other modes it counts up
+        let time_up = if self.is_showoff() {
+            let left = self.clock - dt;
+            if left <= 0.0 {
+                self.clock = 0.0;
+                true
+            } else {
+                self.clock = left;
+                false
+            }
+        } else {
+            self.clock += dt;
+            false
+        };
         self.race_line_ticks(r, others, dt);
         if self.state != RaceState::Running { return; }
+        if time_up {
+            // `cRaceHandler::Update` 0x113820: show-off clock out finishes every rider and calls `Speech_OnTimeUp`
+            // 0x234058 if any rider had not yet finished (+0x418 negative)
+            self.state = RaceState::Finished;
+            self.speech.push(SpeechCall::TimeUp);
+            return;
+        }
         // the finish: `Boarder_Finish` from the player's event bits
         let mut crossed = self.hooks.contains(&Hook::Finish(0));
         if self.race_lines.is_none() {
@@ -801,6 +844,7 @@ impl crate::control::EventEnv for Hooks<'_> {
         let mut calls = Vec::new();
         if let Some(add) = crate::boarder_misc::hit_checkpoint(race.mode, 0 <= r.finish, &mut count, &others, arg as i32, &mut gap, &mut calls) {
             race.bonus += add;
+            race.clock += add;
         }
         if let Some(m) = race.line_riders.get_mut(k) {
             m.checkpoints = count;
