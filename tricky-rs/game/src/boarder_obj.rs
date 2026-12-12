@@ -80,3 +80,13 @@ pub fn init_skin_mem(m: &mut Mem, e: &mut dyn RenderEnv, b: u32, small: u32) {
     };
     crate::rendertail::rider_skin_init_mem(m, e, b + 0x79c, a, c);
 }
+
+/// `Boarder_SetRiderInfo` 0x116a68(b, rider, info): the rider (+0x460) and its record (+0x464), the record's +0x40
+/// and +0x44 into +0x1b8 and +0x420
+pub fn set_rider_info(m: &mut Mem, b: u32, rider: u32, info: u32) {
+    let v = m.r32(info + 0x44);
+    m.w32(b + 0x1b8, m.r32(info + 0x40));
+    m.w32(b + 0x460, rider);
+    m.w32(b + 0x420, v);
+    m.w32(b + 0x464, info);
+}

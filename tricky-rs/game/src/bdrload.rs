@@ -583,6 +583,156 @@ pub fn add_part(m: &mut Mem, env: &mut dyn TextBoxEnv, flag: u32, a2: u32, mpf: 
     }
 }
 
+pub const MPF_OPEN: u32 = 0x208468;
+pub const RESET_ANIM: u32 = 0x117170;
+pub const ALLOC_LODS: u32 = 0x207b58;
+pub const ALLOC_PARTS: u32 = 0x206d68;
+pub const RESOLVE_NAMES: u32 = 0x2082b8;
+pub const REGISTER_SHAPES: u32 = 0x2042e8;
+pub const REBIND_SHAPES: u32 = 0x2043f8;
+pub const SHADOW_TEXTURE: u32 = 0x1c8c70;
+pub const RESOLVE_MATERIALS: u32 = 0x208328;
+pub const SKIN_BIND: u32 = 0x207198;
+pub const SKIN_SCALE: u32 = 0x208220;
+pub const ADD_PART: u32 = 0x201118;
+pub const LOD_ADD_PART: u32 = 0x206ac0;
+pub const STRNICMP: u32 = 0x2fd398;
+/// The parts' names (`.mpf` entries) by the rider's choices (its +0x464 record) and the LOD's kind (0..3): the
+/// body's three (+0x50: 0x30 a body, 0xc a kind), the head's five (+0x58: 0x50 a head, 0x14 a kind), the board's
+/// one (+0x40 the board: 0xc, +0x44: 4; the kind 3 at +0x18)
+pub const BODY_PARTS: u32 = 0x341318;
+pub const HEAD_PARTS: u32 = 0x341588;
+pub const BOARD_PARTS: u32 = 0x341998;
+
+/// `MpfFile_AddPart` 0x208488(mpf, name, lod): the first of the file's entries (its header's +4 of them, 0x50
+/// bytes each from the `.mpf`'s +4) whose name matches `name` in 15 characters (`strnicmp` 0x2fd398) added to the
+/// LOD (`SkinLod_AddPart` 0x206ac0: the entry, its data at the `.mpf`'s +8 plus the entry's +0x10)
+pub fn mpf_add_part(m: &mut Mem, env: &mut dyn TextBoxEnv, mpf: u32, name: u32, lod: u32) {
+    let count = m.r16(m.r32(mpf) + 4) as i16 as i32;
+    for i in 0..count {
+        let entry = m.r32(mpf + 4).wrapping_add((i as u32).wrapping_mul(0x50));
+        if env.call(m, STRNICMP, &[entry, name, 0xf], &[]) == 0 {
+            let data = m.r32(mpf + 8).wrapping_add(m.r32(entry + 0x10));
+            env.call(m, LOD_ADD_PART, &[lod, entry, data], &[]);
+            return;
+        }
+    }
+}
+
+/// `BdrLoad_BuildSkin` 0x201138(load, rec): rider slot `rec`'s skin built from the files bound to it
+/// (`bind_textures`; `sp` the stack it runs on, 0x100 bytes below the caller's). With the loader's mode set, the
+/// renderer (gApp+0x724) waited on (its +0x78 until not 0). The rider is the slot's +4 (its skin +0x79c, its shape
+/// list +0x4838, its choices +0x464), the word +0xc:
+/// - with the meshes (bit 8): the rider's animation reset (`Boarder_ResetAnim` 0x117170); the head, body and board
+///   `.mpf`s opened (`MpfFile_Open` 0x208468 at `sp` +0x20, +0, +0x10 on the slot's +0x20, +0x1c, +0x24); the
+///   LODs the word's low four bits name (their kinds at `sp` +0x30) made (`RiderSkin_AllocLods` 0x207b58), each
+///   (the skin's +0x3f18, 0x5900 bytes apart) given as many parts as names it has (the board's, the head's five,
+///   the body's three; `SkinLod_AllocParts` 0x206d68; the kind 3 LOD kept at the skin's +0x3f20) and its parts
+///   added (`BdrLoad_AddPart` 0x201118) in the order body 0, board, head 2, body 2, head 3, 4, 0, 1, body 1;
+/// - else with the board (bit 9): the board `.mpf` opened (`sp` +0), each LOD (kinds at `sp` +0x10) its board
+///   part added;
+///
+/// then with the outfit (bit 11), meshes or board: the names resolved (`RiderSkin_ResolveTextureNames` 0x2082b8),
+/// the slot's five textures (+0x3c..) that are there registered (`BdrLoad_RegisterShapes` 0x2042e8) for a slot of
+/// no owner (+8), and the shadow's texture made (`BoarderShadow_AllocTexture` 0x1c8c70 on the rider's +0x5ae0's
+/// +8) with bit 3; for an owned slot rebound (`BdrLoad_RebindShapes` 0x2043f8); with meshes or board the
+/// materials resolved (`RiderSkin_ResolveMaterials` 0x208328). With meshes or board the skin bound
+/// (`RiderSkin_Bind` 0x207198 on the rider's +0x4ae0) and scaled (`RiderSkin_Scale` 0x208220), both by the choices'
+/// +0x60. The skin built (+0x3f14 1).
+pub fn build_skin(m: &mut Mem, env: &mut dyn TextBoxEnv, load: u32, rec: u32, sp: u32) {
+    while m.r32(load) != 0 && vcall(m, env, renderer(m), 0x78, &[]) == 0 {}
+    let rider = m.r32(rec + 4);
+    let info = m.r32(rider + 0x464);
+    let list = rider + 0x4838;
+    let skin = rider + 0x79c;
+    let board = |m: &Mem, kind: u32| {
+        let at = m.r32(info + 0x44).wrapping_mul(4).wrapping_add(m.r32(info + 0x40).wrapping_mul(0xc));
+        m.r32(BOARD_PARTS.wrapping_add(if kind == 3 { at + 0x18 } else { at }))
+    };
+    let kinds = |m: &mut Mem, at: u32| {
+        let bits = m.r8(rec + 0xc) as u32;
+        let mut n = 0;
+        for k in 0..4 {
+            if (bits >> k) & 1 != 0 {
+                m.w32(at + 4 * n, k);
+                n += 1;
+            }
+        }
+        n
+    };
+    let flags = m.r32(rec + 0xc);
+    if flags & WANT_MESHES != 0 {
+        env.call(m, RESET_ANIM, &[rider], &[]);
+        let (head, body, bmpf) = (sp + 0x20, sp, sp + 0x10);
+        env.call(m, MPF_OPEN, &[head, m.r32(rec + 0x20)], &[]);
+        env.call(m, MPF_OPEN, &[body, m.r32(rec + 0x1c)], &[]);
+        env.call(m, MPF_OPEN, &[bmpf, m.r32(rec + 0x24)], &[]);
+        let n = kinds(m, sp + 0x30);
+        env.call(m, ALLOC_LODS, &[skin, n], &[]);
+        for a in 0..n {
+            let kind = m.r32(sp + 0x30 + 4 * a);
+            let b = board(m, kind);
+            let heads = HEAD_PARTS.wrapping_add(m.r32(info + 0x58).wrapping_mul(0x50)).wrapping_add(kind * 0x14);
+            let bodies = BODY_PARTS.wrapping_add(m.r32(info + 0x50).wrapping_mul(0x30)).wrapping_add(kind * 0xc);
+            let mut parts = (b != 0) as u32;
+            parts += (0..5).filter(|k| m.r32(heads + 4 * k) != 0).count() as u32;
+            parts += (0..3).filter(|k| m.r32(bodies + 4 * k) != 0).count() as u32;
+            let lod = m.r32(skin + 0x3f18).wrapping_add(a * 0x5900);
+            env.call(m, ALLOC_PARTS, &[lod, parts], &[]);
+            if kind == 3 {
+                m.w32(skin + 0x3f20, lod);
+            }
+            for (name, mpf) in [
+                (m.r32(bodies), body),
+                (b, bmpf),
+                (m.r32(heads + 8), head),
+                (m.r32(bodies + 8), body),
+                (m.r32(heads + 0xc), head),
+                (m.r32(heads + 0x10), head),
+                (m.r32(heads), head),
+                (m.r32(heads + 4), head),
+                (m.r32(bodies + 4), body),
+            ] {
+                env.call(m, ADD_PART, &[load, name, lod, mpf], &[]);
+            }
+        }
+    } else if flags & WANT_BOARD != 0 {
+        env.call(m, MPF_OPEN, &[sp, m.r32(rec + 0x24)], &[]);
+        let n = kinds(m, sp + 0x10);
+        for a in 0..n {
+            let b = board(m, m.r32(sp + 0x10 + 4 * a));
+            let lod = m.r32(skin + 0x3f18).wrapping_add(a * 0x5900);
+            env.call(m, ADD_PART, &[load, b, lod, sp], &[]);
+        }
+    }
+    let flags = m.r32(rec + 0xc);
+    if flags & (WANT_OUTFIT | WANT_MESHES | WANT_BOARD) != 0 {
+        env.call(m, RESOLVE_NAMES, &[skin, list], &[]);
+        let owned = m.r32(rec + 8) != 0;
+        for k in 0..5 {
+            let t = m.r32(rec + 0x3c + 4 * k);
+            if t != 0 {
+                env.call(m, if owned { REBIND_SHAPES } else { REGISTER_SHAPES }, &[list, t], &[]);
+            }
+        }
+        if !owned && m.r8(rec + 0xc) & 8 != 0 {
+            let shadow = m.r32(m.r32(rider + 0x5ae0) + 8);
+            env.call(m, SHADOW_TEXTURE, &[shadow], &[]);
+        }
+        if m.r32(rec + 0xc) & (WANT_MESHES | WANT_BOARD) != 0 {
+            env.call(m, RESOLVE_MATERIALS, &[skin, list], &[]);
+        }
+    }
+    let scale = crate::ps2f::F(f32::from_bits(m.r32(info + 0x60)));
+    if m.r32(rec + 0xc) & (WANT_MESHES | WANT_BOARD) != 0 {
+        env.call(m, SKIN_BIND, &[skin, rider + 0x4ae0], &[scale]);
+    }
+    if m.r32(rec + 0xc) & (WANT_MESHES | WANT_BOARD) != 0 {
+        env.call(m, SKIN_SCALE, &[skin], &[scale]);
+    }
+    m.w32(skin + 0x3f14, 1);
+}
+
 /// `StaticInit_BdrLoad` 0x208540(): writes the three static 3-float colour triples at `0x3d2958`, `0x3d2968`, and
 /// `0x3d2978`
 pub fn static_init_bdr_load(m: &mut Mem) {

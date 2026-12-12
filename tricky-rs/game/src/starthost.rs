@@ -113,6 +113,8 @@ pub struct Env {
     layer: u32,
     /// the async loads in flight (`AsyncFile_Load` 0x2c5e20): their files
     loads: HashMap<u32, Option<Vec<u8>>>,
+    /// the loads' callbacks waiting for the next poll (`AsyncFile_SetCallback` 0x2c6070): the load, the function
+    callbacks: Vec<(u32, u32)>,
     /// the files opened whole (`File_Open` 0x2c8018 for the animations' loader): their bytes, by our handle
     opened: HashMap<u32, Vec<u8>>,
     /// `Career_Start` 0x163358 was called (no career came from the card)
@@ -127,6 +129,7 @@ pub struct Env {
     pub trapped: Option<(Mem, Vec<u32>)>,
     /// the kernel's semaphores made (`CreateSema` 0x3067e0): the last id handed out
     semas: u32,
+    load_count: u32,
     /// the memory card manager run by [`crate::cardsave`] (`cMCOverlayManager`, its owner the front end's
     /// `cFEStateMCOverlay`), the buttons it is handed (its bits: 0x800 accept, 0x20 back, 0x20001 up, 0x40002 down)
     /// and its message for its state
@@ -369,6 +372,9 @@ impl StartHost {
     }
 }
 
+/// The thread the start host runs the game's calls on: the main one (the kernel's `GetThreadId` 0x3066d0)
+const MAIN_THREAD: u32 = 1;
+
 impl Env {
     /// The calls' answers with the language's strings, the files and the card's folder
     pub fn new(loc: Option<tricky_data::loc::LocFile>, files: Files, card: impl Into<std::path::PathBuf>) -> Self {
@@ -383,6 +389,7 @@ impl Env {
             sheet: NO_SHEET,
             layer: 0,
             loads: HashMap::new(),
+            callbacks: Vec::new(),
             opened: HashMap::new(),
             career_started: false,
             mounts: 0,
@@ -391,6 +398,7 @@ impl Env {
             trap: 0,
             trapped: None,
             semas: 0,
+            load_count: 0,
             loaded: Vec::new(),
             manager: 0,
             pad: 0,
@@ -453,6 +461,13 @@ impl Env {
         self.game(m, f, &[me], &[])
     }
 
+    /// The loads' callbacks waiting (`AsyncFile_SetCallback` 0x2c6070), run in order with their load
+    pub fn poll(&mut self, m: &mut Mem) {
+        for (h, f) in std::mem::take(&mut self.callbacks) {
+            self.game(m, f, &[h], &[]);
+        }
+    }
+
     /// A call the host does not answer, noted once
     fn note_unknown(&mut self, f: u32) {
         if !self.unknown.contains(&f) {
@@ -462,7 +477,7 @@ impl Env {
     }
 
     /// `n` bytes of the stack (freed when the call that took them returns)
-    pub(crate) fn stack(&mut self, n: u32) -> u32 {
+    pub fn stack(&mut self, n: u32) -> u32 {
         self.sp = (self.sp - n) & !0xf;
         self.sp
     }
@@ -745,6 +760,51 @@ impl Env {
             0x23ca08 => crate::memorybig::destruct(m, self, x(0), x(1)),
             0x23ca70 => crate::memorybig::vf1(m, self, x(0), x(1), x(2)),
             0x23caa0 => crate::memorybig::vf2(m, self, x(0)),
+            // the rest of the archives' virtuals (`cMemoryBigFile` 0x23c9d0.., `cAsyncBigFile` 0x23bd10.., row
+            // E1k2h1: the riders' files read through them); `sp` the stack pointer on entry
+            // STANDIN: the start host runs one thread, the game's main one (the kernel's `GetThreadId` 0x3066d0 gives
+            // it 1), and its semaphores never block, for the kernel's own
+            0x2cf4d0 => crate::eamem::rec_mutex_lock(m, x(0), MAIN_THREAD, &mut |_, _| {}),
+            0x2cf550 => {
+                crate::eamem::rec_mutex_unlock(m, x(0));
+            }
+            0x3066d0 => return MAIN_THREAD,
+            0x2cbdc0 => return crate::memorybig::big_lookup(m, x(0), x(1), x(2), x(3), x(4)),
+            crate::asyncbig::COMPRESS_UNPACKED_SIZE => return crate::shapelib::unpacked_size(m, x(0)),
+            crate::asyncbig::COMPRESS_DECODE => return crate::shapelib::decode(m, x(0), x(1)),
+            crate::asyncbig::EAMEM_GET_SIZE => return crate::eamem::get_size(m, x(0)),
+            0x23ca50 => crate::memorybig::vf7(m, x(1), x(2)),
+            0x23cad8 => crate::memorybig::vf10(m, self, x(1)),
+            0x23cb70 => crate::memorybig::vf6(),
+            0x23cb78 => return crate::memorybig::vf11(),
+            0x23cb80 => {
+                let sp = self.stack(0x100) + 0x100;
+                return crate::memorybig::vf12(m, self, x(0), x(1), x(2), sp);
+            }
+            0x23cdb8 => {
+                let sp = self.stack(0x100) + 0x100;
+                return crate::memorybig::vf13(m, self, x(0), x(1), x(2), sp);
+            }
+            0x23bea8 => crate::asyncbig::vf4(),
+            0x23d080 => return crate::asyncbig::vf5(m, x(0)),
+            0x23beb0 => {
+                let sp = self.stack(0x100) + 0x100;
+                crate::asyncbig::finish_read(m, self, x(0), sp);
+            }
+            0x23bf18 => crate::asyncbig::complete_request(m, self, x(0), x(1), x(2)),
+            0x23c010 => return crate::asyncbig::vf8(m, self, x(1), x(2)),
+            0x23c050 => crate::asyncbig::vf9(m, self, x(1)),
+            0x23c088 => crate::asyncbig::vf6(m, self, x(0)),
+            0x23c190 => crate::asyncbig::vf7(m, x(1), x(2)),
+            0x23c1d0 => return crate::asyncbig::vf14(m),
+            0x23c210 => {
+                let sp = self.stack(0x200) + 0x200;
+                return crate::asyncbig::vf15(m, self, x(0), x(1), x(2), x(3), x(4), sp);
+            }
+            0x23c370 => return crate::asyncbig::vf11(m, x(1)),
+            0x23c398 => return crate::asyncbig::vf12(m, self, x(1), x(2)),
+            0x23c5c0 => return crate::asyncbig::vf13(m, self, x(1), x(2), x(3)),
+            0x23c8d0 => crate::asyncbig::vf10(m, self, x(0), x(1)),
             crate::fe_manager::init::BDR_INIT => return crate::bdrload::init(m, x(0)),
             crate::fe_manager::init::BDR_MODE => crate::bdrload::set_mode(m, x(0), x(1)),
             crate::fe_manager::init::BDR_MANAGERS => {
@@ -932,6 +992,66 @@ impl Env {
             0x2afe48 => crate::fe_wentry::entry_move(m, self, x(0), x(1)),
             0x2ada30 => crate::fe_widget::set_flag(m, self, x(0), 0xa0, x(1)),
             0x2758c0 => crate::fe3dstate::vf22(m, self, x(1), x(2)),
+            // the front end's start (`cFE3D` vf4 0x2637a0, row E1k2h1): the characters' riders loaded through the
+            // front end's async rider loader (`cAsyncBdrLoad`, `bdrload`)
+            0x266320 => {
+                let b = self.stack(0x10);
+                crate::fe_scene::load_rider_async(m, self, x(0), b);
+            }
+            0x2663e8 => return crate::fe_scene::has_model(m, x(0)),
+            0x266df8 => {
+                let b = self.stack(0xc0);
+                crate::fe_scene::character_update(m, self, x(0), b);
+            }
+            0x2661e8 => crate::fe_scene::set_pose(m, x(0), x(1)),
+            0x116a68 => crate::boarder_obj::set_rider_info(m, x(0), x(1), x(2)),
+            0x16b1d0 => return crate::career::board_word_at(m, x(1), x(2)),
+            0x16b1f8 => return crate::career::outfit_word_at(m, x(1), x(2), 0),
+            0x16b248 => return crate::career::outfit_word_at(m, x(1), x(2), 1),
+            0x16b220 => return crate::career::outfit_word_at(m, x(1), x(2), 2),
+            0x16b270 => return crate::career::outfit_word_at(m, x(1), x(2), 3),
+            0x201a38 => crate::bdrload::fe_request(m, x(0)),
+            0x201ad8 => crate::bdrload::fe_board_request(m, x(0)),
+            0x201e68 => {
+                let sp = self.stack(0xb0);
+                return crate::bdrload::request(m, self, x(0), x(1), x(2), x(3), sp);
+            }
+            0x201d30 => return crate::bdrload::is_slot_ready(m, self, x(0), x(1)),
+            0x2021f8 => crate::bdrload::bind_textures(m, self, x(0), x(1)),
+            crate::fe_scene::ANIM_PLAYING => return crate::animctl::at_end(m, x(0), x(1)) as u32,
+            crate::fe_scene::ANIM_PLAY => return crate::animctl::play_clip(m, self, x(0), x(1), x(2), x(3)),
+            // the time step in f12 (`fe_scene` hands it as the second word)
+            crate::fe_scene::ANIM_SPEED => {
+                let dt = if fl.is_empty() { F(f32::from_bits(x(1))) } else { g(0) };
+                crate::animctl::update_layers(m, self, x(0), dt)
+            }
+            crate::fe_scene::ANIM_STEP => crate::animctl::flush_ended(m, self, x(0)),
+            crate::fe_scene::ANIM_STOP => crate::animctl::reset(m, self, x(0)),
+            crate::bdrload::BUILD_SKIN => {
+                let sp = self.stack(0x100);
+                crate::bdrload::build_skin(m, self, x(0), x(1), sp);
+            }
+            crate::bdrload::RESET_ANIM => {
+                m.w32(x(0) + 0x46e4, x(0));
+                crate::animctl::reset(m, self, x(0) + 0x46c0);
+            }
+            crate::bdrload::MPF_OPEN => crate::render_x3m_check::mpf_file_open(&mut Snd(m), x(0), x(1)),
+            crate::bdrload::MPF_ADD_PART => crate::bdrload::mpf_add_part(m, self, x(0), x(1), x(2)),
+            crate::bdrload::ADD_PART => crate::bdrload::add_part(m, self, x(1), x(2), x(3)),
+            crate::bdrload::ALLOC_LODS => crate::riderskin::alloc_lods(m, x(0), x(1)),
+            crate::bdrload::ALLOC_PARTS => crate::skinpart::alloc_parts(m, x(0), x(1)),
+            crate::bdrload::LOD_ADD_PART => crate::skinpart::lod_add_part(m, self, x(0), x(1), x(2)),
+            crate::bdrload::RESOLVE_NAMES => crate::riderskin::resolve_names(m, self, x(0), x(1)),
+            crate::bdrload::RESOLVE_MATERIALS => crate::riderskin::resolve_materials(m, self, x(0), x(1)),
+            crate::bdrload::REGISTER_SHAPES => crate::bdrload::register_shapes(m, self, x(0), x(1)),
+            crate::bdrload::REBIND_SHAPES => crate::bdrload::rebind_shapes(m, self, x(0), x(1)),
+            crate::bdrload::SHADOW_TEXTURE => crate::shadow::alloc_texture(m, self, x(0)),
+            crate::bdrload::SKIN_BIND => crate::riderskin::bind(m, x(0), x(1), g(0)),
+            crate::bdrload::SKIN_SCALE => crate::riderskin::scale(m, x(0), g(0)),
+            0x2fb2b4 => return crate::libc::memcpy(m, x(0), x(1), x(2)),
+            0x2fd008 => return crate::libc::strcmp(m, x(0), x(1)) as u32,
+            crate::bdrload::STRNICMP => return crate::libc::strnicmp(m, x(0), x(1), x(2)) as u32,
+            0x201c20 => crate::bdrload::free_slot(m, self, x(0), x(1)),
             // the widgets' tweens, colours, flags and events (`fe_widget`)
             0x2ac288 => {
                 let b = self.stack(0x10);
@@ -1024,9 +1144,15 @@ impl Env {
             0x23bcc0 => return crate::asyncbig::archive_close(m, self, x(0)),
             0x23bb98 => crate::asyncbig::archive_delete(m, self, x(0), x(1)),
             // the hardware's: the DMA channel (`sceDmaGetChan` 0x2e5838) and the VU0 chain on it
-            // (`App_SendVu0InitChain` 0x2575b8), the display's wait (0x2ced00: the host's frame is the wait);
-            // `Debug_Printf` 0x23d5d0
-            crate::app::WORLD_NEW | crate::app::WORLD_INIT | crate::app::VSYNC_WAIT | crate::app::PRINT => {}
+            // (`App_SendVu0InitChain` 0x2575b8); `Debug_Printf` 0x23d5d0
+            crate::app::WORLD_NEW | crate::app::WORLD_INIT | crate::app::PRINT => {}
+            // the display's wait (`Sys_RunPollTasks` 0x2ced00: the host's frame is the wait), where the game's
+            // poll tasks run the file system: the loads' callbacks waiting run
+            crate::app::VSYNC_WAIT => self.poll(m),
+            // STANDIN: the host's loads (`AsyncFile_Load` 0x2c5e20 above) are read at once; a load's callback
+            // (`AsyncFile_SetCallback` 0x2c6070) runs at the next poll (`Sys_RunPollTasks` 0x2ced00), for the
+            // file system's thread finishing the read later (`asyncfile::set_callback`)
+            0x2c6070 => self.callbacks.push((x(0), x(1))),
             // a lock (`Mutex_Init` 0x2cea98): the host runs one thread
             crate::strm::MUTEX_INIT => {}
             // the lights' manager (`PS2LightMan_Create` 0x1db9f0, `cLightMan::cLightMan` 0x1ce0f0); its virtuals
@@ -1223,7 +1349,9 @@ impl Env {
             mc::ASYNC_LOAD => {
                 let name = ascii(m, x(0));
                 let b = self.files.load(&name);
-                let h = 0x100 + self.loads.len() as u32;
+                // each load its own handle, never one still held by a request
+                self.load_count += 1;
+                let h = 0xff + self.load_count;
                 self.loads.insert(h, b);
                 return h;
             }
@@ -1425,6 +1553,20 @@ impl FeEnv for Env {
             }
             _ => self.game(m, f, args, &[]),
         }
+    }
+}
+
+impl crate::cull::CullEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) {
+        self.game(m, f, args, &[]);
+    }
+}
+
+impl crate::particledraw::ParticleDrawEnv for Env {
+    fn vcall(&mut self, m: &mut Mem, f: u32, this: u32, args: &[u32]) -> u32 {
+        let mut a = vec![this];
+        a.extend_from_slice(args);
+        self.game(m, f, &a, &[])
     }
 }
 

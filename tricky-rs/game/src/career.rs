@@ -1603,6 +1603,19 @@ pub const STATIC_OUTFITS: u32 = 0x3cd0e0;
 pub const STATIC_BOARDS: u32 = 0x3cd620;
 pub const CHEAT_CHARACTER: u32 = 0x3352b8;
 
+/// `Career_GetBoardWord` 0x16b1d0(career, character, board) on the game's memory: the board table's word (the
+/// career unused)
+pub fn board_word_at(m: &crate::pf::Mem, character: u32, board: u32) -> u32 {
+    m.r32(STATIC_BOARDS.wrapping_add(character.wrapping_mul(0x30)).wrapping_add(board << 2))
+}
+
+/// `Career_GetOutfitWord0` 0x16b1f8 / `Career_GetOutfitWord1` 0x16b248 / `Career_GetRiderAttrib` 0x16b220 /
+/// `Career_GetOutfitWord3` 0x16b270(career, character, outfit) on the game's memory: the outfit table's word 0..3
+/// (the career unused)
+pub fn outfit_word_at(m: &crate::pf::Mem, character: u32, outfit: u32, word: u32) -> u32 {
+    m.r32(STATIC_OUTFITS.wrapping_add(character.wrapping_mul(0x70)).wrapping_add(outfit << 4).wrapping_add(4 * word))
+}
+
 /// `Career_InitStaticTables` 0x169e38(this) on the game's memory, as [`StaticTables::init`]: while the pending word
 /// is set, it is cleared, both tables written and the character cheat's word cleared. Returns `this`.
 pub fn init_static_tables(m: &mut crate::pf::Mem, this: u32) -> u32 {

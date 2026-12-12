@@ -13,6 +13,31 @@ pub const FILE_LOAD_ALLOC: u32 = 0x2c8018;
 /// The word the offset lookups hand `BIG_Lookup` for the size (gp − 0x7f90), which they never read
 pub const SIZE_SINK: u32 = 0x3bb960;
 
+/// `BIG_Lookup` 0x2cbdc0(big, name, index, off, size) on the game's memory (`tricky_data::big::lookup_bytes`, checked
+/// in the function runner, row E2h): the entry named `name` (none: number `index`); its offset and size into the
+/// words handed (when not 0), its name's address; for none the words zeroed and 0
+pub fn big_lookup(m: &mut Mem, big: u32, name: u32, index: u32, off: u32, size: u32) -> u32 {
+    let head: Vec<u8> = (0..0x10).map(|k| m.r8(big.wrapping_add(k))).collect();
+    let n = tricky_data::big::header_size(&head) as u32;
+    let header: Vec<u8> = (0..n.max(0x10)).map(|k| m.r8(big.wrapping_add(k))).collect();
+    let name: Option<Vec<u8>> = (name != 0).then(|| {
+        let mut v = Vec::new();
+        while m.r8(name + v.len() as u32) != 0 {
+            v.push(m.r8(name + v.len() as u32));
+        }
+        v
+    });
+    let hit = tricky_data::big::lookup_bytes(&header, name.as_deref(), index as usize);
+    let (o, z, r) = hit.map_or((0, 0, 0), |h| (h.offset, h.size, big.wrapping_add(h.at)));
+    if off != 0 {
+        m.w32(off, o);
+    }
+    if size != 0 {
+        m.w32(size, z);
+    }
+    r
+}
+
 /// `BIG_Find` 0x2cc010(big, name, index, off, size): `BIG_Lookup` with the same arguments; its answer (the entry's
 /// name, 0 when there is none)
 pub fn find(m: &mut Mem, e: &mut dyn BigEnv, big: u32, name: u32, index: u32, off: u32, size: u32) -> u32 {

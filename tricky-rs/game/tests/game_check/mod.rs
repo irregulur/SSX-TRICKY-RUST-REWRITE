@@ -1,5 +1,5 @@
 //! A port checked against the game on the start host's memory: the start host (TRICKY_ELF and TRICKY_DISC, skipped
-//! without them) run to the first call of a function; that memory then run by the game in the function runner and by
+//! without them) run to the first call of a function (the front end's vf1, then its start, vf4); that memory then run by the game in the function runner and by
 //! our port (through the start host's own answers) on a copy, every byte compared but the runner's stack.
 //! With TRICKY_DISCOVER set, calls the list does not allow are let run and printed, to make the list.
 
@@ -9,6 +9,8 @@ use tricky_data::disc::Disc;
 use tricky_data::loc::LocFile;
 use tricky_game::starthost::StartHost;
 
+/// The start host's renderer's functions (`starthost` REND_BASE)
+const REND_BASE: u32 = 0xf000_0000;
 pub const SP: u32 = 0x01ff_0000; // the runner's stack top (r5900 `STACK_TOP`), set by `call`
 
 /// The start host run to the first call of `f`; then `f` by the game (callees `allow`; `quiet` ones answered 0 and
@@ -35,6 +37,10 @@ pub fn check(
     while !h.frame(0, 0) {}
     let fe = h.front_end();
     h.env.vcall(&mut h.m, fe, 0x10);
+    if h.env.trapped.is_none() {
+        // then the front end's start (vf4), until the call is made (what our side does after it may not hold yet)
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.env.vcall(&mut h.m, fe, 0x28)));
+    }
     let _ = std::fs::remove_dir_all(&card);
     let (mut m, args) = h.env.trapped.take().expect("the call made");
 
@@ -46,6 +52,25 @@ pub fn check(
     }
     for &a in quiet {
         r.stub(a, |c, _| c.set_gpr(2, 0));
+    }
+    // the start host's renderer (its table's functions at REND_BASE + slot + 4, none of the game's) answered as the
+    // host answers it: the display 640 × 480, ready, and a shape made a texture the next index
+    let made = std::rc::Rc::new(std::cell::Cell::new(h.textures().len() as u64));
+    for off in (0..0x400u32).step_by(8) {
+        let made = made.clone();
+        r.stub(REND_BASE + off + 4, move |c, _| {
+            let v = match off {
+                0x58 => 640,
+                0x60 => 480,
+                0x70 | 0x78 => 1,
+                0x150 => {
+                    made.set(made.get() + 1);
+                    made.get() - 1
+                }
+                _ => 0,
+            };
+            c.set_gpr(2, v)
+        });
     }
     // TRICKY_WATCH=addr,..: at every allowed call the game's side makes, each watched word that changed since the
     // last, with the call and its caller (a debugging aid)

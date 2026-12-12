@@ -272,6 +272,29 @@ pub fn rec_mutex_create(m: &mut Mem, sp: u32, create_sema: &mut dyn FnMut(&mut M
     id
 }
 
+/// `RecMutex_Lock` 0x2cf4d0: lock `id` taken by thread `thread` (the kernel's `GetThreadId` 0x3066d0); when another
+/// thread holds it, the kernel's `WaitSema` 0x306820 (`wait`) first and the lock made `thread`'s; its count up by one
+pub fn rec_mutex_lock(m: &mut Mem, id: u32, thread: u32, wait: &mut dyn FnMut(&mut Mem, u32)) {
+    let at = REC_MUTEXES.wrapping_add(id << 3);
+    if m.r32(at) != thread {
+        wait(m, id);
+        m.w32(at, thread);
+    }
+    m.w32(at + 4, m.r32(at + 4).wrapping_add(1));
+}
+
+/// `RecMutex_Unlock` 0x2cf550: lock `id`'s count down by one; at 0 its thread cleared and the kernel's `SignalSema`
+/// 0x306800 called (`true` back)
+pub fn rec_mutex_unlock(m: &mut Mem, id: u32) -> bool {
+    let at = REC_MUTEXES.wrapping_add(id << 3);
+    let n = m.r32(at + 4).wrapping_sub(1);
+    m.w32(at + 4, n);
+    if n == 0 {
+        m.w32(at, 0);
+    }
+    n == 0
+}
+
 /// `EAMem_InitHeap` 0x2cd278: heap number `id` (its low 4 bits) made in `size` bytes at `base`, named `name` (an
 /// address). `align`: where blocks start (a power of two); `big_align`: the first free block's alignment, and the
 /// one `EAMem_AllocEx` uses with flag 0x40; `after`: bytes kept after each block's data; `bend`: "BEND" after every
