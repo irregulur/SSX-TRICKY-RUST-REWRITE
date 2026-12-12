@@ -140,3 +140,29 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     assert!(unknown.is_empty(), "calls not answered: {unknown:x?}");
     let _ = std::fs::remove_dir_all(&card);
 }
+
+/// vf1 in the career's mode 16 (row E1k2g4a): its step 9 starts the fade in (`FE3DTransition_Start` 0x1ff648 on the
+/// renderer's fades, gApp+0x72c: 0 in, 1 s held, half a second out, black), every call answered
+#[test]
+fn the_front_ends_start_fades_in_in_mode_16() {
+    let (Ok(elf), Ok(disc)) = (std::env::var("TRICKY_ELF"), std::env::var("TRICKY_DISC")) else { return };
+    let elf = std::fs::read(elf).expect("TRICKY_ELF");
+    let files = Files::new(Disc::open(&disc).expect("TRICKY_DISC"));
+    let card = std::env::temp_dir().join(format!("tricky-fe-start16-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&card);
+    let mut h = StartHost::new(&elf, None, Box::new(files), &card);
+    while !h.frame(0, 0) {}
+    let career = tricky_game::app::CAREER;
+    h.m.w32(career + 0x3260, 16);
+    let fe = h.front_end();
+    h.env.vcall(&mut h.m, fe, 0x10);
+    let _ = std::fs::remove_dir_all(&card);
+    let m = &h.m;
+    assert_eq!(m.r32(career + 0x3260), 16, "the mode kept");
+    let t = m.r32(m.r32(tricky_game::fe3dstate::GAPP) + 0x72c);
+    assert_eq!((m.r32(t), m.r32(t + 4)), (1, 2), "the fade running, coming in");
+    let times: Vec<f32> = (0..3).map(|k| f32::from_bits(m.r32(t + 0xc + 4 * k))).collect();
+    assert_eq!(times, [0.0, 1.0, 0.5], "its times");
+    assert_eq!(m.r32(APP + 8), 10, "vf1's last step");
+    assert!(h.env.unknown.is_empty(), "calls not answered: {:x?}", h.env.unknown);
+}

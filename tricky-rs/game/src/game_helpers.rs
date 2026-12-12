@@ -250,6 +250,50 @@ pub fn loc_load_for_region(m: &mut Mem, e: &mut dyn FeEnv, app: u32, region: u32
     m.w32(REGION, region);
 }
 
+/// A little-endian word read a byte at a time, as the strings' reader does (the file need not be aligned)
+fn le32(m: &Mem, at: u32) -> u32 {
+    (0..4).fold(0u32, |v, k| v.wrapping_add((m.r8(at + k) as u32) << (8 * k)))
+}
+
+/// `Loc_MapId` 0x2c50b0(id, map): the id looked up (`bsearch` 0x2fa258 with 0x2c5070, `key - entry` on the 16-bit
+/// keys) among the map's count (+8) pairs of (key, index) from +0x10: the pair's index, or -1
+pub fn loc_map_id(m: &Mem, id: u16, map: u32) -> i32 {
+    let n = le32(m, map + 8);
+    let (mut base, mut n) = (map + 0x10, n);
+    while n != 0 {
+        let p = base + (n >> 1) * 4;
+        let c = id as i32 - m.r16(p) as i32;
+        if c == 0 {
+            return (m.r8(p + 2) as u32 | (m.r8(p + 3) as u32) << 8) as i32;
+        }
+        if c > 0 {
+            base = p + 4;
+            n -= (n >> 1) + 1;
+        } else {
+            n >>= 1;
+        }
+    }
+    -1
+}
+
+/// `Loc_GetString` 0x2c5160(strings, id): with the file's flag (+8) bit 0 the id mapped first (`Loc_MapId`, the map
+/// at +4); the block the file picks (+0xe a half-word, the block's offset at +0x10 + 4 × that), and in it the
+/// string's offset (+0x10 + 4 × the index) when the index is not negative and below the block's count (+0xc): the
+/// string, else 0
+pub fn loc_get_string(m: &Mem, strings: u32, id: u32) -> u32 {
+    let mut id = id;
+    if le32(m, strings + 8) & 1 != 0 {
+        let map = strings.wrapping_add(le32(m, strings + 4));
+        id = loc_map_id(m, id as u16, map) as u32;
+    }
+    let pick = m.r8(strings + 0xe) as u32 | (m.r8(strings + 0xf) as u32) << 8;
+    let block = strings.wrapping_add(le32(m, strings + 0x10 + pick * 4));
+    if (id as i32) >= 0 && id < le32(m, block + 0xc) {
+        return block.wrapping_add(le32(m, block + 0x10 + id * 4));
+    }
+    0
+}
+
 /// `App_OpenBigFiles` 0x17bdf8(app): with the archives' quiet flag cleared, the seven archives opened (three only
 /// when their file is there) into the app; the app's game cleared (+0x730), the flag put back, the course table
 /// filled, and the build string (+0x740)

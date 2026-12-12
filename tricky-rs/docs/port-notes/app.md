@@ -661,6 +661,27 @@ stand-in: the front end's music (`Audio_StartFrontendMusic` 0x20f430) dropped wi
 (E1k2g3b). `tests/fe_start.rs` checks the movie screens on the drawn list, the scene's sound, the title screen as
 the first screen (0x3471fc), the app's step 10 and that no call is left unanswered.
 
+## E1k2g4a: vf1's steps 8 to 10 checked against the game (`tests/fe_title_game.rs`, `tests/game_check/`)
+
+`tests/game_check/mod.rs` (shared by such tests): the start host run to the first call of a function, then that
+function by the game in the function runner (its callees allowed; `quiet` ones answered 0, as the host's stand-ins
+do) and by our port through the start host on a copy of the memory, every word below the runner's stack compared,
+and no call of ours left unanswered. Debugging aids: `TRICKY_DISCOVER=1` lists the callees still to allow,
+`TRICKY_WATCH=addr,..` prints which of the game's calls first sees a watched word change, `TRICKY_DUMP=1` dumps the
+words around the first difference. Checked so: the scene's sound (`cFE3DSound::cFE3DSound` 0x2702e0, with
+`Audio_LoadFEConfig` 0x20f160 and `Audio_StartFrontendMusic` 0x20f430 quiet, E1k2g3b), the title screen's
+constructor (0x293390) and its build (vf11 0x293528, 66 callees run by the game).
+
+Found and fixed: the start host handed `cFE3DState` vf22 0x2758c0 the screen itself as the screen going (the port
+takes the two screens, the game's a1 and a2, and not `this`), so the title menu's chosen item never got its colour
+tween started (`cFE3DWidget` vf7 0x2ad2c0, not answered either). The widgets' remaining virtuals in `fe_widget`
+(tweens, colour sets, flags, events, destructors) are now answered by the host. `Loc_GetString` 0x2c5160 and
+`Loc_MapId` 0x2c50b0 run on the game's memory (`game_helpers::loc_get_string`, on the strings file
+`Loc_LoadForRegion` 0x17c150 loaded at gApp+0x50) instead of a copy of each string made in the heap: the texts now
+point into the strings file as in the game. Checked against the game for every id 0..0x1200 and a few past the ends.
+`tests/fe_start.rs` also runs vf1 in the career's mode 16: the fade in (`FE3DTransition_Start` 0x1ff648; 0 in, 1 s
+held, 0.5 s out) started on gApp+0x72c.
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.

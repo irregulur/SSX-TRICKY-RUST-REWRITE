@@ -105,7 +105,6 @@ pub struct Env {
     card: VirtualCard,
     loc: Option<tricky_data::loc::LocFile>,
     files: Files,
-    strings: HashMap<u32, u32>,
     sp: u32,
     textures: Vec<String>,
     pending_name: Option<String>,
@@ -377,7 +376,6 @@ impl Env {
             card: VirtualCard::new(card),
             loc,
             files,
-            strings: HashMap::new(),
             sp: STACK_TOP,
             textures: Vec::new(),
             pending_name: None,
@@ -933,7 +931,49 @@ impl Env {
             f if crate::fe_menu::OPERATOR_DTORS.contains(&f) => crate::fe_menu::operator_dtor(m, self, x(0), x(1)),
             0x2afe48 => crate::fe_wentry::entry_move(m, self, x(0), x(1)),
             0x2ada30 => crate::fe_widget::set_flag(m, self, x(0), 0xa0, x(1)),
-            0x2758c0 => crate::fe3dstate::vf22(m, self, x(0), x(1)),
+            0x2758c0 => crate::fe3dstate::vf22(m, self, x(1), x(2)),
+            // the widgets' tweens, colours, flags and events (`fe_widget`)
+            0x2ac288 => {
+                let b = self.stack(0x10);
+                crate::fe_widget::thing_start_from_current(m, x(0), b);
+            }
+            0x2ad250 => {
+                let b = self.stack(0x10);
+                crate::fe_widget::vf5(m, self, x(0), b);
+            }
+            0x2ad2c0 => crate::fe_widget::vf7(m, self, x(0)),
+            0x2ad380 => {
+                let b = self.stack(0x10);
+                crate::fe_widget::vf8(m, self, x(0), b);
+            }
+            0x2ad7d8 => return crate::fe_widget::vf15(),
+            0x2ad7e0 => return crate::fe_widget::owner(m, x(0)),
+            0x2ad848 => {
+                let b = self.stack(0x10);
+                crate::fe_widget::vf36(m, self, x(0), x(1), x(2), b);
+            }
+            0x2ad960 | 0x2ad938 | 0x2ad910 | 0x2ad8e8 => {
+                let at = match f {
+                    0x2ad960 => 0xac,
+                    0x2ad938 => 0xbc,
+                    0x2ad910 => 0xcc,
+                    _ => 0xdc,
+                };
+                crate::fe_widget::set_colour_set(m, x(0), at, x(1));
+            }
+            0x2ada20 => crate::fe_widget::set_flag(m, self, x(0), 0xa8, x(1)),
+            0x2ada38 => return crate::fe_widget::flag(m, x(0), 0xa8),
+            0x2ada40 => return crate::fe_widget::flag(m, x(0), 0xa4),
+            0x2ada48 => return crate::fe_widget::flag(m, x(0), 0xa0),
+            0x2ada50 => return crate::fe_widget::flag(m, x(0), 0xf0),
+            0x2ada58 => crate::fe_widget::post_event(m, self, x(0), x(1), x(2)),
+            0x2adaa0 => return crate::fe_widget::vf28(),
+            0x2adaa8 => return crate::fe_widget::destroy(m, self, x(0), x(1)),
+            0x2b1328 => return crate::fe_widget::text_destroy(m, self, x(0), x(1)),
+            0x2b14b8 => crate::fe_widget::text_vf12(m, self, x(0)),
+            0x2b15d0 => crate::fe_widget::text_set_wide(m, x(0), x(1)),
+            0x2b1638 => crate::fe_widget::text_set_narrow(m, x(0), x(1)),
+            0x2b4a28 => return crate::fe_widget::text_vf43(),
             crate::fe_manager::init::CAMERA_CTOR => {
                 let buf = self.stack(0x20);
                 return crate::fe_scene::combined_ctor(m, self, x(0), buf);
@@ -1276,7 +1316,7 @@ impl Env {
             0x19ded0 | 0x19e3b0 => fd::style_destruct(m, self, x(0), x(1)),
             0x19e380 => fd::style_set_font(m, x(0), x(1)),
             // the strings
-            0x2c5160 => return self.loc_string(m, x(1)),
+            0x2c5160 => return crate::game_helpers::loc_get_string(m, x(0), x(1)),
             0x2fca28 => return Self::sprintf(m, x(0), x(1), &a[2.min(a.len())..]),
             0x2fd260 => return ascii(m, x(0)).len() as u32,
             0x17cc48 => return fd::wstr_count(m, x(0)),
@@ -1374,22 +1414,6 @@ impl Env {
         }
         0
     }
-
-    /// `Loc_GetString` 0x2c5160(strings, id): the string in the heap, made once
-    fn loc_string(&mut self, m: &mut Mem, id: u32) -> u32 {
-        if let Some(&p) = self.strings.get(&id) {
-            return p;
-        }
-        let s = self.loc.as_ref().and_then(|l| l.get(id)).unwrap_or_default();
-        let w: Vec<u16> = s.encode_utf16().collect();
-        let p = self.alloc(m, 2 * w.len() as u32 + 2);
-        for (k, c) in w.iter().chain([&0]).enumerate() {
-            m.w16(p + 2 * k as u32, *c);
-        }
-        self.strings.insert(id, p);
-        p
-    }
-
 }
 
 impl FeEnv for Env {

@@ -258,7 +258,7 @@ pub fn vf21(m: &mut Mem, e: &mut dyn FeEnv, s: u32) {
     }
 }
 
-/// 0x2758c0 (vf22, the screen that goes and the one that comes): a screen with +0xa8 set and +0x20 5 going while
+/// 0x2758c0 (vf22; the screen itself unused, the one that goes and the one that comes): a screen with +0xa8 set and +0x20 5 going while
 /// shown (+0x10), its virtuals +0x40 and +0x20(0); one coming while hidden, +0x20(1) and +0x40
 pub fn vf22(m: &mut Mem, e: &mut dyn FeEnv, from: u32, to: u32) {
     if from != 0 && m.r32(from + 0xa8) != 0 && m.r32(from + 0x10) != 0 && m.r32(from + 0x20) == 5 {
