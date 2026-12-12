@@ -4,6 +4,8 @@
 //! buttons; let go and the twelve are compared with the codes. Checked in the function runner (`tests/cheats.rs`).
 
 use crate::controls::{CIRCLE, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, DPAD_UP, LSHIFT, RSHIFT, SQUARE, TRIANGLE, X};
+use crate::fe3dstate::FeEnv;
+use crate::pf::Mem;
 
 const R: u32 = DPAD_RIGHT;
 const D: u32 = DPAD_DOWN;
@@ -142,5 +144,95 @@ impl FePlayer {
         } else {
             self.count = 0;
         }
+    }
+}
+
+/// `FEPlayer_IsPadConnected` 0x26cef8, `Input_GetDevice` 0x17a830 (gApp+0x24, the device), `FE_RumblePad` 0x26d1c8
+pub const PAD_CONNECTED: u32 = 0x26cef8;
+pub const INPUT_DEVICE: u32 = 0x17a830;
+pub const RUMBLE_PAD: u32 = 0x26d1c8;
+const GAPP: u32 = 0x337c58;
+
+/// A virtual of `obj` through the table at `obj + at` (the adjust at `off`, the function at `off + 4`)
+fn vcall_at(m: &mut Mem, e: &mut dyn FeEnv, obj: u32, at: u32, off: u32, args: &[u32]) -> u32 {
+    let vt = m.r32(obj.wrapping_add(at));
+    let this = obj.wrapping_add(m.r16(vt + off) as i16 as i32 as u32);
+    let f = m.r32(vt + off + 4);
+    let mut a = vec![this];
+    a.extend_from_slice(args);
+    e.call(m, f, &a)
+}
+
+fn device(m: &mut Mem, e: &mut dyn FeEnv, p: u32) -> u32 {
+    let input = m.r32(m.r32(GAPP) + 0x24);
+    e.call(m, INPUT_DEVICE, &[input, m.r32(p + 0x40)])
+}
+
+/// `FE_RumblePad` 0x26d1c8(p) on the game's memory ([`FePlayer::rumble`]): with the rumble on (+0x48), the device's
+/// virtuals (its table at +0x38) +0x30(1) and +0x20(1, the strength +0x4c)
+pub fn rumble_on_mem(m: &mut Mem, e: &mut dyn FeEnv, p: u32) {
+    if m.r32(p + 0x48) != 0 {
+        let d = device(m, e, p);
+        vcall_at(m, e, d, 0x38, 0x30, &[1]);
+        let d = device(m, e, p);
+        let s = m.r32(p + 0x4c);
+        vcall_at(m, e, d, 0x38, 0x20, &[1, s]);
+    }
+}
+
+/// `cCheatCodes::Update` 0x26cf60(p) on the game's memory ([`FePlayer::update_cheats`] on the player at `p` and the
+/// switches at 0x3352a0..): the pad asked (`FEPlayer_IsPadConnected`, the device by `Input_GetDevice`), the rumble
+/// by `FE_RumblePad`, the cheat sound the front end's sound object's (gApp+0x734 → +0xa4, its table at +0) +0x50(3)
+pub fn update_on(m: &mut Mem, e: &mut dyn FeEnv, p: u32) {
+    if e.call(m, PAD_CONNECTED, &[p]) == 0 {
+        return;
+    }
+    let d = device(m, e, p);
+    let pad = CheatPad { connected: 1, prev: m.r32(d + 0xc), buttons: m.r32(d + 0x10), input: m.r32(d + 0x2c) };
+    let mut player = FePlayer {
+        input: m.r32(p),
+        entered: std::array::from_fn(|k| m.r32(p + 4 + 4 * k as u32)),
+        count: m.r8(p + 0x34),
+        takes_codes: m.r32(p + 0x38),
+        device: m.r32(p + 0x40),
+        rumble: m.r32(p + 0x48),
+        rumble_strength: m.r32(p + 0x4c),
+    };
+    let mut cheats = Cheats::read(m);
+    struct On {
+        pad: CheatPad,
+        rumbled: bool,
+        sound: bool,
+    }
+    impl CheatEnv for On {
+        fn pad(&self, _: u32) -> CheatPad {
+            self.pad
+        }
+        fn rumble_on(&mut self, _: u32) {
+            self.rumbled = true;
+        }
+        fn rumble(&mut self, _: u32, _: u32) {}
+        fn cheat_sound(&mut self) {
+            self.sound = true;
+        }
+    }
+    let mut on = On { pad, rumbled: false, sound: false };
+    player.update_cheats(&mut cheats, &mut on);
+    // the rumble comes before any code is taken, the sound after the switches
+    if on.rumbled {
+        e.call(m, RUMBLE_PAD, &[p]);
+    }
+    m.w32(p, player.input);
+    for (k, v) in player.entered.iter().enumerate() {
+        m.w32(p + 4 + 4 * k as u32, *v);
+    }
+    m.w8(p + 0x34, player.count);
+    m.w32(0x3352a0, cheats.unlock_everything);
+    m.w32(0x3352ac, cheats.max_attrib);
+    m.w32(0x3352b0, cheats.mallora);
+    m.w32(0x3352b8, cheats.character[0]);
+    if on.sound {
+        let s = m.r32(m.r32(m.r32(GAPP) + 0x734) + 0xa4);
+        vcall_at(m, e, s, 0, 0x50, &[3]);
     }
 }

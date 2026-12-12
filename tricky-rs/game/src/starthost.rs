@@ -1034,6 +1034,22 @@ impl Env {
             0x2ab9f8 => crate::fe_video::activate(m, self),
             0x2aba30 => crate::fe_video::deactivate(m, self),
             crate::fe3dstate::STACK_PUSH => crate::fe_helpers::push(m, self, x(0), x(1)),
+            // the front end's frame (`cFE3D` vf5 0x265398): the fades, the films, the cheats, the drawn list, the
+            // sound bank's lists, the screens' close
+            0x1fece8 => crate::fe_transition::update(m, self, x(0)),
+            0x2001f8 => crate::videoman::update(m, self, x(0)),
+            0x26cf60 => crate::cheats::update_on(m, self, x(0)),
+            crate::cheats::PAD_CONNECTED => return crate::fe_helpers::pad_connected(m, self, x(0)),
+            crate::cheats::RUMBLE_PAD => crate::cheats::rumble_on_mem(m, self, x(0)),
+            0x26ff88 => {
+                let buf = self.stack(0x10);
+                crate::fe_misc::update_all(m, self, x(0), buf)
+            }
+            0x17d950 => crate::bxlist::update_all(m, self, x(0), x(1)),
+            0x275ac8 => crate::fe_helpers::stack_close(m, self, x(0)),
+            // STANDIN: the sound system's tick (`Audio_InGameUpdate` 0x20ee58): nothing, the start host's sound system
+            // being its stand-in (row E1k2g3b)
+            0x20ee58 => {}
             crate::bdrload::BUILD_SKIN => {
                 let sp = self.stack(0x100);
                 crate::bdrload::build_skin(m, self, x(0), x(1), sp);
