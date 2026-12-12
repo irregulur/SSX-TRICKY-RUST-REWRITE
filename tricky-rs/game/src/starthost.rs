@@ -140,6 +140,8 @@ pub struct Env {
     pub card_screen: crate::cardsave::CardScreen,
     /// the files the screen loaded (`File_LoadAlloc`), by the game's path: the sprite sets' textures are in them
     pub loaded: Vec<String>,
+    /// the films the front end played (`cPS2VideoPlayer` vf1 0x2ba560), by the game's path, for the app to show
+    pub films: Vec<String>,
 }
 
 /// The PS2's memory for a host: the executable `elf` (`SLUS_203.26`)'s segments at their addresses, `gApp`
@@ -400,6 +402,7 @@ impl Env {
             semas: 0,
             load_count: 0,
             loaded: Vec::new(),
+            films: Vec::new(),
             manager: 0,
             pad: 0,
             message: String::new(),
@@ -988,6 +991,8 @@ impl Env {
             0x2af360 => crate::fe_wentry::entry_set_word(m, self, x(0), 0x14, 0x28, x(1)),
             0x26f4d0 => crate::fe_menu::menu_set_chosen(m, self, x(0), x(1)),
             0x2699e8 => return crate::fe_wgroup::offset_op_apply(m, self, x(0), x(1)),
+            // `cListFE3DUpdateOp` vf1 0x2693c0(op, child): the child's update (+0x68)
+            0x2693c0 => return crate::fe_wgroup::op_plain(m, self, 0x68, x(1)),
             f if crate::fe_menu::OPERATOR_DTORS.contains(&f) => crate::fe_menu::operator_dtor(m, self, x(0), x(1)),
             0x2afe48 => crate::fe_wentry::entry_move(m, self, x(0), x(1)),
             0x2ada30 => crate::fe_widget::set_flag(m, self, x(0), 0xa0, x(1)),
@@ -1050,6 +1055,96 @@ impl Env {
             // STANDIN: the sound system's tick (`Audio_InGameUpdate` 0x20ee58): nothing, the start host's sound system
             // being its stand-in (row E1k2g3b)
             0x20ee58 => {}
+            // the scene's nodes' updates: the texture flips, the camera nodes, the emitters; the fog manager's vf1 0x1c9d50
+            // does nothing
+            0x1430b8 => crate::trigscript::tex_flip_node_update(m, self, x(0)),
+            0x1484c8 => crate::camera_misc::node_update(m, self, x(0)),
+            0x147e60 => crate::controllers::emitter_node_update(m, self, x(0)),
+            0x1c9d50 => {}
+            // the particles' tick (`ParticleNode_Update` 0x1d8b20, the record's 84 words)
+            0x1d8b20 => {
+                let mut ps: Vec<u32> = (0..84).map(|k| m.r32(x(0) + 4 * k)).collect();
+                crate::emitter::node_update(&mut ps);
+                for (k, v) in ps.iter().enumerate() {
+                    m.w32(x(0) + 4 * k as u32, *v);
+                }
+            }
+            // the front end's widgets' updates: the combined camera's inner camera, a group's children, a thing's +0x48
+            0x26b450 => crate::fe_scene::combined_inner(m, self, x(0), 0x68),
+            0x2abe60 => {
+                let ev = self.stack(0x10);
+                crate::fe_helpers::group_vf12(m, self, x(0), ev)
+            }
+            0x2acbb8 => crate::fe_wgroup::thing_vf12(m, self, x(0)),
+            0x2acca8 => crate::fe_wgroup::thing_nothing(),
+            0x26b2b0 => crate::fe_scene::scripted_update(m, self, x(0)),
+            0x26a370 => crate::fe_scene::anim_rotate_update(m, x(0)),
+            0x2b5a30 => crate::fe_wlist::list_update(m, self, x(0)),
+            0x26eb98 => {
+                let op = self.stack(0x10);
+                crate::fe_menu::menu_update(m, self, x(0), op)
+            }
+            0x2ab860 => crate::fe_video::update(m, self, x(0)),
+            0x2ab918 => crate::fe_video::vf12(m, self, x(0)),
+            crate::fe_video::STACK_POP_TOP => return crate::fe_helpers::pop(m, self, x(0)),
+            0x2abb60 => return crate::fe_wbar::state_dtor(m, self, x(0), crate::fe_wbar::VIDEO_VTABLE, x(1)),
+            0x2abbc0 => return crate::fe_wbar::video_vf13(),
+            crate::fe_wbar::STATE_DTOR => crate::fe_misc::state_base_dtor(m, self, x(0), x(1)),
+            crate::fe_misc::STATE_VF12 => crate::fe3dstate::vf12(m, self, x(0)),
+            0x2ac6b8 => crate::fe_wgroup::group_dtor(m, self, x(0), x(1)),
+            0x2b30d8 => crate::fe_wentry::entry_update(m, self, x(0)),
+            // STANDIN: no input frames are queued (`InputRecorder_Playback` 0x17a740 answers none): the host's pad is set
+            // once a frame (`StartHost::frame`), for the game's input ring (`inputring`); a film's skip is the app's
+            0x17a740 => return 0,
+            // the riders' animations: a clip's animation (`AnimClip_ResolveAnmIndex` 0x15ada8, a `Rand_Game` draw for a
+            // clip of variants), its tree (`SkelAnim_CreateTree` 0x158dc0), the clip's sound hook (`Sfx_OnClipPlay`
+            // 0x235778 does nothing)
+            crate::animctl::RESOLVE => {
+                let (clip, rider) = (x(0), x(1));
+                let r = if m.r32(0x325fac + 0x1c * clip) == 3 { self.game(m, 0x23d4d8, &[], &[]) } else { 0 };
+                let stats_3c = if m.r32(0x325fac + 0x1c * clip) == 1 { m.r32(m.r32(rider + 0x464) + 0x3c) as i32 } else { 0 };
+                let class = m.r32(rider + 0x420);
+                return crate::aictl::resolve_anm_index(&|a| m.r32(a), clip, class, stats_3c, &mut || r);
+            }
+            0x158dc0 => return crate::animhost::skel_anim_create_tree(m, self, x(0), x(1)),
+            crate::animctl::CLIP_STARTED => {}
+            // the random streams (`Rand_Fx` 0x23d4a8, `Rand_Game` 0x23d4d8; 0x345e58, 0x345e70)
+            0x23d4a8 | 0x23d4d8 => {
+                let mut r = crate::rand::Streams::read(m);
+                let v = if f == 0x23d4a8 { r.fx() } else { r.game() };
+                r.write(m);
+                return v;
+            }
+            // the film screens' player (`cPS2VideoPlayer`): made (`PS2VideoPlayer_Create` 0x2b9fd8, `PS2VideoPlayer_Init`
+            // 0x2ba098), its input poll (vf2 0x2ba9f8), finished (vf4 0x2baaf8), skipped (vf5 0x2bab00), destroyed
+            // (0x2ba190, `cVideoPlayer::~cVideoPlayer` 0x2bab58)
+            0x2b9fd8 => return crate::render_x3m_check::ps2_video_player_create(&mut Snd(m), self),
+            0x2ba098 => {
+                let sp = self.stack(0x10);
+                return crate::rendertail::ps2_video_player_init(m, self, x(0), sp);
+            }
+            0x2ba9f8 => crate::rendertail::ps2_video_player_poll_input(m, self, x(0)),
+            0x2baaf8 => return crate::rendertail::ps2_video_player_vf4(m, x(0)),
+            0x2bab00 => return crate::rendertail::ps2_video_player_vf5(m, x(0)),
+            0x2ba190 => {
+                let sp = self.stack(0x10);
+                crate::rendertail::ps2_video_player_dtor(m, self, x(0), x(1), sp)
+            }
+            0x2bab58 => crate::videoman::player_dtor(m, self, x(0), x(1)),
+            // STANDIN: `cPS2VideoPlayer` vf1 0x2ba560 plays the whole film before it returns (the stream, the MPEG
+            // decode, the sound, vf2's skip and vf3's frames until +0x10); the host keeps the film's name for the app's
+            // movie player (`src/movie.rs`) and leaves the player as the game's leaves it, played to the end
+            // (`rendertail::ps2_video_player_play`: +8 0, +0xc the skip word, +0x14 0, then +0x10 1)
+            0x2ba560 => {
+                let p = x(0);
+                m.w32(p + 8, 0);
+                m.w32(p + 0x10, 0);
+                m.w32(p + 0x14, 0);
+                m.w32(p + 0xc, x(2));
+                self.films.push(ascii(m, x(1)));
+                m.w32(p + 0x10, 1);
+            }
+            crate::fe_wgroup::LIST_APPLY => return crate::fe_wgroup::list_apply(m, self, x(0), x(1)),
             crate::bdrload::BUILD_SKIN => {
                 let sp = self.stack(0x100);
                 crate::bdrload::build_skin(m, self, x(0), x(1), sp);
@@ -1537,6 +1632,12 @@ impl Env {
             }
             // the memory library
             0x2ccf70 | 0x2ccf98 => return Self::alloc_named(m, x(0), x(1), x(2)),
+            // `EAMem_AllocEx` 0x2cca00 and `EAMem_AllocAligned` 0x2ccf50 (name, size, align, offset, flags)
+            0x2cca00 | 0x2ccf50 => {
+                return crate::eamem::alloc_ex(m, x(0), x(1), x(2), x(3), x(4), &mut |_, _, size, _, _| {
+                    panic!("start screen host: out of heap ({size:#x} bytes)")
+                })
+            }
             0x2cc808 => crate::eamem::set(m, x(0), x(1), x(2)),
             0x2ce114 => crate::eamem::copy(m, x(0), x(1), x(2)),
             0x2ce04c => {
@@ -1903,6 +2004,21 @@ impl crate::strm::StrmEnv for Env {
 impl crate::course_dma::DmaEnv for Env {
     fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
         self.game(m, f, args, &[])
+    }
+}
+
+impl crate::controllers::NodeEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+}
+
+impl crate::camera_misc::CamMiscEnv for Env {
+    fn call(&mut self, m: &mut Mem, f: u32, args: &[u32]) -> u32 {
+        self.game(m, f, args, &[])
+    }
+    fn call_f(&mut self, m: &mut Mem, f: u32, args: &[u32], f12: f32) -> u32 {
+        self.game(m, f, args, &[F(f12)])
     }
 }
 

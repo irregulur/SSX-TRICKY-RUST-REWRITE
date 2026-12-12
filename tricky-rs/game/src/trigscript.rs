@@ -809,6 +809,93 @@ pub fn tex_flip_set_frame(m: &mut Mem, tf: u32, frame: i32) {
     m.w32(tf + 4, f as u32);
 }
 
+/// `cTexFlipNode::Update` 0x1430b8(node) on the game's memory (`texanim::TexFlipNode::update`): the contact cooldown
+/// (+0x50) down; the life (+0x38) down, at 0 the node finished (its table's +0xb4 with 1); then with a rate (+0x40)
+/// above 0 the clock (+0x3c) on by it, and each time it passes 1 the frame (+0x48) stepped by the mode (+0x34): 0
+/// forward or back (+0x4c), wrapping at the flip's count (+0x64), or a random frame (+0x54; `Rand_Fx` 0x23d4a8, the
+/// mantissa as a fraction of count − 1, rounded up); 1 a flicker (mode 2, the rate 1/6); 2 back to 1 with a random
+/// rate (the base +0x44 × (0.25 + 0.75 × random)); the frame set on the flip (+0x58, `TexFlip_SetFrame`)
+pub fn tex_flip_node_update(m: &mut Mem, env: &mut dyn TrigEnv, node: u32) {
+    let cd = m.r32(node + 0x50) as i32;
+    if 0 < cd {
+        m.w32(node + 0x50, (cd - 1) as u32);
+    }
+    let life = m.r32(node + 0x38) as i32;
+    if 0 < life {
+        m.w32(node + 0x38, (life - 1) as u32);
+        if life - 1 == 0 {
+            vcall(m, env, node, 0xb4, &[1], &[]);
+            return;
+        }
+    }
+    let rate = F(f32::from_bits(m.r32(node + 0x40)));
+    if rate.ee() <= 0.0 {
+        return;
+    }
+    let one = F(1.0);
+    let acc = F(f32::from_bits(m.r32(node + 0x3c))) + rate;
+    m.w32(node + 0x3c, acc.0.to_bits());
+    if acc.ee() < one.ee() {
+        return;
+    }
+    let mode = m.r32(node + 0x34);
+    m.w32(node + 0x3c, (acc - one).0.to_bits());
+    let frame = |m: &Mem| m.r32(node + 0x48) as i32;
+    let count = |m: &Mem| m.r32(node + 0x64) as i32;
+    let unit = |m: &mut Mem, env: &mut dyn TrigEnv| {
+        let r = env.call(m, crate::aiobj::RAND_FX, &[], &[]);
+        F(f32::from_bits(r & 0x7f_ffff | 0x3f80_0000)) - one
+    };
+    match mode {
+        0 => {
+            let n = count(m);
+            if m.r32(node + 0x54) != 0 && 1 < n {
+                let u = unit(m, env);
+                let v = (F((n - 1) as f32) - F(0.0)) * u + F(0.0);
+                let mut f = F(cvt_w(v) as f32);
+                if f.ee() < v.ee() {
+                    f = f + one;
+                }
+                m.w32(node + 0x48, cvt_w(f) as u32);
+            } else if m.r32(node + 0x4c) == 0 {
+                let f = frame(m) + 1;
+                m.w32(node + 0x48, f as u32);
+                if count(m) <= f {
+                    m.w32(node + 0x48, 0);
+                }
+            } else {
+                let f = frame(m) - 1;
+                m.w32(node + 0x48, f as u32);
+                if f < 0 {
+                    m.w32(node + 0x48, (count(m) - 1) as u32);
+                }
+            }
+        }
+        1 => {
+            m.w32(node + 0x34, 2);
+            let f = frame(m) + 1;
+            m.w32(node + 0x48, f as u32);
+            m.w32(node + 0x40, 0x3e2a_aaab);
+            if count(m) <= f {
+                m.w32(node + 0x48, 0);
+            }
+        }
+        2 => {
+            let u = unit(m, env);
+            let f = frame(m) + 1;
+            m.w32(node + 0x34, 1);
+            m.w32(node + 0x48, f as u32);
+            let base = F(f32::from_bits(m.r32(node + 0x44)));
+            m.w32(node + 0x40, (base * (u * F(0.75) + F(0.25))).0.to_bits());
+            if count(m) <= f {
+                m.w32(node + 0x48, 0);
+            }
+        }
+        _ => {}
+    }
+    tex_flip_set_frame(m, node + 0x58, frame(m));
+}
+
 /// `cTexFlipNode::OnMessage` 0x1433d8(node, kind; f12 the value): 2 a frame (0 to below 9, rounded up) kept (+0x48)
 /// and set on the flip (+0x58, `TexFlip_SetFrame`), 1 the rate (+0x40), 3 the next frame (back to 1 at the flip's
 /// count, +0x64) set, 4 shown (+0x2d0) when the value is not 0; the others `cControllerNode::OnMessage` 0x13aa48

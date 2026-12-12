@@ -132,6 +132,34 @@ pub fn node_destruct(m: &mut Mem, e: &mut dyn CamMiscEnv, n: u32, how: u32) {
     node_state_destruct(m, e, n, how);
 }
 
+/// `cCameraNode::Update` 0x1484c8(n) (the list node's update, the table at +0xac's +0x18; Ghidra had no function
+/// there, read from the disassembly): unless ended (+0x18), the time (+0x14) moved on by the rate (+0x10); going
+/// forward (a rate of 0 too) it ends on reaching the end (+0xc), backward on reaching the start (+8), the time then
+/// set to that end and +0x18 to 1; then, ended or not, the frame evaluated (the table at +0xb4, its +0x60, on the
+/// node itself)
+pub fn node_update(m: &mut Mem, e: &mut dyn CamMiscEnv, n: u32) {
+    if m.r32(n + 0x18) != 0 {
+        return;
+    }
+    let rate = f32::from_bits(m.r32(n + 0x10));
+    let t = f32::from_bits(m.r32(n + 0x14)) + rate;
+    m.w32(n + 0x14, t.to_bits());
+    let (end, hit) = if 0.0 <= rate {
+        let end = f32::from_bits(m.r32(n + 0xc));
+        (end, end <= t)
+    } else {
+        let start = f32::from_bits(m.r32(n + 8));
+        (start, t <= start)
+    };
+    if hit {
+        m.w32(n + 0x14, end.to_bits());
+        m.w32(n + 0x18, 1);
+    }
+    let vt = m.r32(n + 0xb4);
+    let me = n.wrapping_add(m.r16(vt + 0x60) as i16 as u32);
+    e.call(m, m.r32(vt + 0x64), &[me]);
+}
+
 /// `cCameraNode::cCameraNode` 0x148218(n, list, rec): the animation frame (+0x1c, its table at +0xa8) cleared, the
 /// list node (+0xac, type 1000), the node's table (+0xb4), the course camera of `rec`+0x18 (+0xc4), the shot from
 /// `rec`+8 (0 without a record); `n`
