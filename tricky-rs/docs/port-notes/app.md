@@ -838,3 +838,28 @@ All 12 remaining `game` functions (`Game_ResetWorld` `0x115dc0`, `Game_LayoutVie
 ## X3t runner check (`lib-eamem`, proven, SLUS_203.26)
 
 All 3 remaining `lib-eamem` functions (`Sys_RunPollTasks` `0x2ced00`, `Sys_InitMainThread` `0x2ceec0`, `Timer_Init` `0x2cf648`) are ported 1:1 in `tricky-rs/game/src/hud_eamem_x3t_check.rs` and checked bit-for-bit against `r5900::Runner` in `tests/hud_eamem_x3t_tail.rs` (`lib-eamem` 100% `checked`/`host`: 37 checked, 48 host).
+
+## E1k2h1: the front end's start (vf4) in the start host (`tests/fe_start.rs`, `tests/bdrload_skin_game.rs`)
+
+`cFE3D` vf4 0x2637a0 (`fe_manager::fe_start`) runs on the game's memory after vf1, every call answered: the twelve
+riders through the front end's async rider loader (`FE3DCharacter_LoadRiderAsync` 0x266320, `cFE3DCharacter` vf12
+0x266df8, `cAsyncBdrLoad` 0x201788..0x202478), the archives' virtuals (`cAsyncBigFile` 0x23bea8..0x23c8d0,
+`cMemoryBigFile` 0x23ca50..0x23cdb8, `BIG_Lookup` 0x2cbdc0), the locks (`RecMutex_Lock` 0x2cf4d0, `RecMutex_Unlock`
+0x2cf550), `Boarder_SetRiderInfo` 0x116a68, the career's board and outfit words (0x16b1d0..0x16b270), the
+animation (0x15ee30, 0x15f390, 0x15f700, 0x15f7c8, 0x15fcf8, 0x15ff40), the boot films' screens (0x2abb58,
+0x2aba70, `FE_PushState` 0x275b10, `cFE3DStateVideo::Activate` 0x2ab9f8) and `cFE3DSound`'s forwards.
+
+`BdrLoad_BuildSkin` 0x201138 is ported (`bdrload::build_skin`, with `MpfFile_AddPart` 0x208488) and checked
+against the game on the start host's memory at the first rider (proven: the game's own code in the runner, 37
+callees, writes the same words). `tests/game_check` now also runs vf4 to reach a call, and answers the start host's
+renderer in the runner as the host does (640 × 480, ready, the next texture index).
+
+Found: the host's async loads (`AsyncFile_Load` 0x2c5e20) took the handle `0x100 + loads in flight`, so a load
+could get a handle a request still held; two requests then freed one read buffer (`cAsyncBigFile` vf12's take) and
+the heap's free list broke. Each load now has its own handle.
+
+STANDIN (row E1k2h1a): the host's async loads read the file at once and the callbacks (`AsyncFile_SetCallback`
+0x2c6070) are run at the vsync wait (0x2ced00), for the game's async file layer (`asyncfile`, row E2t) on its file
+system's queue. STANDIN: the sound system's pause and resume around a video (0x21e4f0, 0x21e520) do nothing while
+the start host's sound system is a stand-in (row E1k2g3b).
+

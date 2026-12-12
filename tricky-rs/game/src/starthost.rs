@@ -1027,6 +1027,13 @@ impl Env {
             }
             crate::fe_scene::ANIM_STEP => crate::animctl::flush_ended(m, self, x(0)),
             crate::fe_scene::ANIM_STOP => crate::animctl::reset(m, self, x(0)),
+            crate::animctl::BLEND_POSE => crate::animpose::blend_pose(m, x(0)),
+            0x2abb58 => return crate::fe_wbar::state_set_name(m, self, x(0), x(1)),
+            0x2ab910 => crate::fe_wbar::video_vf11(),
+            0x2aba70 => crate::fe_video::set_start_word(m, x(0), x(1)),
+            0x2ab9f8 => crate::fe_video::activate(m, self),
+            0x2aba30 => crate::fe_video::deactivate(m, self),
+            crate::fe3dstate::STACK_PUSH => crate::fe_helpers::push(m, self, x(0), x(1)),
             crate::bdrload::BUILD_SKIN => {
                 let sp = self.stack(0x100);
                 crate::bdrload::build_skin(m, self, x(0), x(1), sp);
@@ -1151,7 +1158,7 @@ impl Env {
             crate::app::VSYNC_WAIT => self.poll(m),
             // STANDIN: the host's loads (`AsyncFile_Load` 0x2c5e20 above) are read at once; a load's callback
             // (`AsyncFile_SetCallback` 0x2c6070) runs at the next poll (`Sys_RunPollTasks` 0x2ced00), for the
-            // file system's thread finishing the read later (`asyncfile::set_callback`)
+            // file system's thread finishing the read later (`asyncfile::set_callback`; row E1k2h1a)
             0x2c6070 => self.callbacks.push((x(0), x(1))),
             // a lock (`Mutex_Init` 0x2cea98): the host runs one thread
             crate::strm::MUTEX_INIT => {}
@@ -1528,6 +1535,15 @@ impl Env {
             // (`MdfMemBank_Init` 0x203e98)
             0x15aec0 => crate::animids::init(m),
             0x203e98 => crate::bdrload::mem_bank_init(m, self, x(0), x(1)),
+            // the front end's sound's calls handed on to the sound system (`cFE3DSound` vf32 0x270af8 and the rest)
+            _ if crate::fe_sound::FORWARDS.iter().any(|&(v, _)| v == f) => {
+                let to = crate::fe_sound::FORWARDS.iter().find(|&&(v, _)| v == f).map_or(0, |&(_, t)| t);
+                return crate::fe_sound::forward(m, self, to, x(1), g(0));
+            }
+            // STANDIN: the sound system's pause and resume around a video (`Audio_ResumeAfterSpeech` 0x21e4f0, 0x21e520,
+            // reached from `cFE3DSound` vf32 / vf33): nothing, the start host's sound system being its stand-in
+            // (row E1k2g3b)
+            0x21e4f0 | 0x21e520 => {}
             _ => {
                 let top = self.sp;
                 self.sp -= 0x2000;

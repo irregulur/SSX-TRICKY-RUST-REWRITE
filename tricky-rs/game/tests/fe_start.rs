@@ -166,3 +166,40 @@ fn the_front_ends_start_fades_in_in_mode_16() {
     assert_eq!(m.r32(APP + 8), 10, "vf1's last step");
     assert!(h.env.unknown.is_empty(), "calls not answered: {:x?}", h.env.unknown);
 }
+
+/// The front end's start (`cFE3D` vf4 0x2637a0, `fe_manager::fe_start`) after vf1, on a career's first start: the
+/// twelve riders loaded through the async rider loader and their skins built (`BdrLoad_BuildSkin` 0x201138: the
+/// skin's +0x3f14), the scene closed (+0xc), the logo film (eabig.mpc) on top of the screens, its next the intro
+/// (ssxintro.mpc), whose next is the first screen (0x3471fc); the career's +0x3260 2, +8 1; every call answered
+#[test]
+fn the_front_ends_start_loads_the_riders_and_pushes_the_boot_films() {
+    let (Ok(elf), Ok(disc)) = (std::env::var("TRICKY_ELF"), std::env::var("TRICKY_DISC")) else { return };
+    let elf = std::fs::read(elf).expect("TRICKY_ELF");
+    let files = Files::new(Disc::open(&disc).expect("TRICKY_DISC"));
+    let card = std::env::temp_dir().join(format!("tricky-fe-start4-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&card);
+    let mut h = StartHost::new(&elf, None, Box::new(files), &card);
+    while !h.frame(0, 0) {}
+    let career = tricky_game::app::CAREER;
+    assert_eq!(h.m.r32(career + 0x3260), 1, "a first start");
+    let fe = h.front_end();
+    h.env.vcall(&mut h.m, fe, 0x10);
+    h.env.vcall(&mut h.m, fe, 0x28);
+    let _ = std::fs::remove_dir_all(&card);
+    let m = &h.m;
+    assert!(h.env.unknown.is_empty(), "calls not answered: {:x?}", h.env.unknown);
+    for k in 0..12 {
+        let rider = m.r32(m.r32(fe + 0x20 + 4 * k) + 0xac);
+        assert_eq!(m.r32(rider + 0x79c + 0x3f14), 1, "rider {k}'s skin built");
+    }
+    assert_eq!(m.r32(fe + 0xc), 0, "the scene closed");
+    let name = |s: u32| (0..).map(|k| m.r8(s + 0x54 + k)).take_while(|&c| c != 0).map(char::from).collect::<String>();
+    let logo = tricky_game::fe_helpers::last(m, fe + 0xa8);
+    assert_eq!(logo, m.r32(fe + 0xf8), "the logo on top");
+    assert!(name(logo).to_lowercase().contains("eabig"), "the logo's film: {}", name(logo));
+    let intro = m.r32(logo + 0x15c);
+    assert!(name(intro).to_lowercase().contains("ssxintro"), "the intro's film: {}", name(intro));
+    assert_eq!(m.r32(intro + 0x15c), m.r32(0x3471fc), "then the first screen");
+    assert_eq!(m.r32(career + 0x3260), 2, "the films played once");
+    assert_eq!(m.r32(fe + 8), 1);
+}
