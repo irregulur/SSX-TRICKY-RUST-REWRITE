@@ -840,6 +840,11 @@ impl Env {
             0x26cc40 => crate::fe_misc::anim_dtor(m, self, x(0), crate::fe_manager::init::GEOM_VT, x(1)),
             0x2702e0 => return crate::fe_sound::ctor(m, self, x(0), x(1)),
             0x293390 => return crate::fe_title::construct(m, self, x(0)),
+            // the fade in on the career's mode 16 (the ports hand f12..f14 on after the words)
+            0x1ff648 => {
+                let t = |k: usize| f32::from_bits(x(k));
+                crate::fe_transition::start(m, x(0), [t(3), t(4), t(5)], x(1), x(2));
+            }
             0x2550c8 => return crate::course_lookup::find(m, x(0), crate::course_lookup::Hash::Instance, x(1)),
             0x2acd10 => crate::fe_wgroup::thing_dtor(m, self, x(0), x(1)),
             0x2715c8 => return crate::fe_misc::state_ctor(m, self, x(0)),
