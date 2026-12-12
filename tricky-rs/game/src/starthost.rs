@@ -808,9 +808,127 @@ impl Env {
             // the front end's drawn list (row E1k2g3a): `List_PushBack` 0x2ac140, `FE3D_AddWidget` 0x2abc68, and
             // `cFE3DThing` vf3 0x2accf8 / vf4 0x2accf0 (its +0x10 / +0x14 set)
             0x2ac140 => crate::fe_helpers::push_back(m, x(0), x(1)),
+            // the rest of the list helpers (row E1k2g4)
+            0x2abf10 => return crate::fe_helpers::is_sentinel(m, x(0)),
+            0x2abec0 => return crate::fe_helpers::index(m, x(0)),
+            0x2abf80 => return crate::fe_helpers::node_vf2(m, self, x(0), x(1)),
+            0x2ac160 => crate::fe_helpers::reset(m, x(0)),
+            0x2ac018 => return crate::fe_helpers::first(m, x(0)),
+            0x2ac030 => return crate::fe_helpers::last(m, x(0)),
+            0x2ac0c0 => return crate::fe_helpers::find_by_id(m, x(0), x(1)),
+            0x2ac120 => crate::fe_helpers::push_front(m, x(0), x(1)),
+            0x2ac178 => crate::fe_helpers::delete_all(m, self, x(0)),
+            0x2ac1e8 => return crate::fe_helpers::count(m, x(0)),
+            0x2ac348 => crate::fe_helpers::tween_start(m, x(0), x(1), x(2)),
+            0x2ac3b0 => crate::fe_helpers::tween(m, x(0), x(1), x(2), x(3), x(4)),
+            0x2afb30 => {
+                let buf = self.stack(0x60);
+                crate::fe_wentry::entry_layout(m, self, x(0), buf);
+            }
             0x2abc68 => return crate::fe_wbar::add_widget(m, self, x(0), x(1)),
             0x2accf8 => crate::fe_wgroup::thing_set(m, x(0), 0x10, x(1)),
             0x2accf0 => crate::fe_wgroup::thing_set(m, x(0), 0x14, x(1)),
+            // vf1's steps 8 to 10 (row E1k2g4): the models bound to the world's instances
+            // (`FE3DGeometry_BindInstance` 0x269a70, `FE3DGeometry_GetPos` 0x269ad0, `FE3DNode_RefreshModel` 0x269be8,
+            // `cFE3DGeometry::~cFE3DGeometry` 0x26cc40), the scene's sound (`cFE3DSound::cFE3DSound` 0x2702e0), the
+            // fade (`FE3DTransition_Start` 0x1ff648) and the title (`cFE3DStateTitle::cFE3DStateTitle` 0x293390)
+            0x269a70 => crate::fe_scene::bind_instance(m, self, x(0), x(1)),
+            0x269ad0 => crate::fe_scene::geometry_pos(m, x(0), x(1)),
+            0x269be8 => crate::fe_scene::thing_set_param(m, self, x(0), x(1), x(2)),
+            // the flip's message (the front end's ports hand f12 on as the third word)
+            0x1433d8 => crate::trigscript::tex_flip_node_on_message(m, self, x(0), x(1), f32::from_bits(x(2))),
+            0x26cc40 => crate::fe_misc::anim_dtor(m, self, x(0), crate::fe_manager::init::GEOM_VT, x(1)),
+            0x2702e0 => return crate::fe_sound::ctor(m, self, x(0), x(1)),
+            0x293390 => return crate::fe_title::construct(m, self, x(0)),
+            0x2550c8 => return crate::course_lookup::find(m, x(0), crate::course_lookup::Hash::Instance, x(1)),
+            0x2acd10 => crate::fe_wgroup::thing_dtor(m, self, x(0), x(1)),
+            0x2715c8 => return crate::fe_misc::state_ctor(m, self, x(0)),
+            0x270b18 => crate::fe_sound::vf34(m, self),
+            0x293528 => {
+                let buf = self.stack(0x20);
+                crate::fe_title::build(m, self, x(0), buf);
+            }
+            // the title's screen (row E1k2g4): its widgets, its help bar and its layout
+            0x2abf38 => crate::fe_helpers::unlink(m, x(0)),
+            0x26d3b8 => return crate::fe_menu::menu_ctor(m, self, x(0), x(1), x(2), x(3), x(4), x(5)),
+            0x274108 => {
+                let buf = self.stack(0x10);
+                crate::fe_builders::build_menu(m, self, x(0), x(1), buf);
+            }
+            0x2763f0 => crate::fe_helpers::add_widget(m, self, x(0), x(1)),
+            0x2b1138 => return crate::fe_widget::text_construct(m, self, x(0), x(1), x(2), x(3)),
+            0x2acb20 => {
+                let buf = self.stack(0x10);
+                crate::fe_helpers::place(m, self, x(0), x(1), buf);
+            }
+            0x2719c0 => {
+                let buf = self.stack(0x30);
+                crate::fe_builders::build_help_bar(m, self, x(0), x(1), x(2), buf);
+            }
+            0x2718f0 => crate::fe_helpers::set_buttons(m, self, x(0), x(1)),
+            0x271848 => return crate::fe_helpers::find_button(m, x(0), x(1)),
+            0x2742e8 => {
+                let buf = self.stack(0x50);
+                crate::fe_builders::layout(m, self, x(0), buf);
+            }
+            // the widgets' calls the title's screen makes (row E1k2g4)
+            0x2ad988 => crate::fe_widget::update_colour(m, self, x(0)),
+            0x2ada28 => crate::fe_widget::set_flag(m, self, x(0), 0xa4, x(1)),
+            0x2ad828 => crate::fe_widget::vf38(m, x(0), x(1)),
+            0x2b14e0 => crate::fe_widget::text_size(m, self, x(0), x(1)),
+            0x2b15e8 => crate::fe_widget::text_set_id(m, self, x(0), x(1)),
+            0x2acc80 => crate::fe_wgroup::thing_vf9(m, x(0), x(1)),
+            0x2acaf8 => {
+                let buf = self.stack(0x10);
+                crate::fe_wgroup::thing_vf13(m, x(0), x(1), buf);
+            }
+            0x2af0b8 => crate::fe_wentry::entry_set_colour(m, self, x(0), 0x60, 0x50, x(1)),
+            0x2ae230 => {
+                let buf = self.stack(0x40);
+                crate::fe_wbar::button_layout_2(m, self, x(0), x(1), x(2), buf);
+            }
+            0x26d658 => return crate::fe_menu::menu_add(m, self, x(0), x(1)),
+            0x26d660 => {
+                let buf = self.stack(0x60);
+                crate::fe_menu::layout(m, self, x(0), buf);
+            }
+            0x26efd8 => {
+                let buf = self.stack(0x20);
+                crate::fe_menu::menu_size(m, self, x(0), x(1), buf);
+            }
+            0x26f5c0 => {
+                let buf = self.stack(0x20);
+                crate::fe_menu::menu_move(m, self, x(0), x(1), buf);
+            }
+            0x2b5ef0 => {
+                let buf = self.stack(0x40);
+                crate::fe_wlist::list_layout(m, self, x(0), buf);
+            }
+            0x2b6720 => {
+                let buf = self.stack(0x20);
+                crate::fe_wlist::list_move(m, self, x(0), x(1), buf);
+            }
+            0x2ac048 => return crate::fe_helpers::nth(m, x(0), x(1)),
+            0x275468 => crate::fe_misc::set_focused(m, self, x(0), x(1)),
+            0x2747b0 => crate::fe3dstate::hide(m, self, x(0)),
+            0x2ad7d0 => {} // `cFE3DWidget` vf39: nothing
+            0x2ad838 => crate::fe_widget::vf37(m, x(0), x(1)),
+            0x2b1340 => crate::fe_widget::text_vf39(m, self, x(0)),
+            0x2af8c0 => {
+                let buf = self.stack(0x20);
+                crate::fe_wentry::entry_size(m, self, x(0), x(1), buf);
+            }
+            0x26f2a0 => {
+                let buf = self.stack(0x30);
+                return crate::fe_menu::format_op_apply(m, self, x(0), x(1), buf);
+            }
+            0x2af360 => crate::fe_wentry::entry_set_word(m, self, x(0), 0x14, 0x28, x(1)),
+            0x26f4d0 => crate::fe_menu::menu_set_chosen(m, self, x(0), x(1)),
+            0x2699e8 => return crate::fe_wgroup::offset_op_apply(m, self, x(0), x(1)),
+            f if crate::fe_menu::OPERATOR_DTORS.contains(&f) => crate::fe_menu::operator_dtor(m, self, x(0), x(1)),
+            0x2afe48 => crate::fe_wentry::entry_move(m, self, x(0), x(1)),
+            0x2ada30 => crate::fe_widget::set_flag(m, self, x(0), 0xa0, x(1)),
+            0x2758c0 => crate::fe3dstate::vf22(m, self, x(0), x(1)),
             crate::fe_manager::init::CAMERA_CTOR => {
                 let buf = self.stack(0x20);
                 return crate::fe_scene::combined_ctor(m, self, x(0), buf);
@@ -1025,8 +1143,10 @@ impl Env {
             // STANDIN: not hosted yet: the audio system (`Audio_CreateSystem` 0x20da50; the host's sound object stands
             // for it: its volumes and music effect 0, `SndMgr_GetVolume` 0x211f20, `Audio_GetMusicFx` 0x21e688, and its
             // settings kept nowhere, `SndMgr_SetVolume` 0x211db0, `Audio_SetSpeechLevel` 0x212210, `Audio_SetMusicFx`
-            // 0x212270) and the triggers' manager (`WorldTriggerMgr_Create` 0x22be18)
-            0x20da50 | 0x22be18 | 0x211db0 | 0x212210 | 0x212270 => {}
+            // 0x212270, the front end's sound config `Audio_LoadFEConfig` 0x20f160, its music started
+            // `Audio_StartFrontendMusic` 0x20f430, row E1k2g3b) and the triggers' manager (`WorldTriggerMgr_Create`
+            // 0x22be18)
+            0x20da50 | 0x22be18 | 0x211db0 | 0x212210 | 0x212270 | 0x20f160 | 0x20f430 => {}
             0x211f20 | 0x21e688 => return 0,
             crate::app::STRCPY => {
                 let s = ascii(m, x(1));

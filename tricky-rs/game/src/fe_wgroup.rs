@@ -74,6 +74,12 @@ fn apply(m: &mut Mem, e: &mut dyn FeEnv, list: u32, kind: (u32, u32), arg: Optio
     list_apply(m, e, list, op)
 }
 
+/// `cListFE3DOffsetOp` vf1 0x2699e8(op, item): the item moved by the op's vector (+0x10, its virtual +0x70); 0
+pub fn offset_op_apply(m: &mut Mem, e: &mut dyn FeEnv, op: u32, item: u32) -> u32 {
+    vcall(m, e, item, 0x70, &[op + 0x10]);
+    0
+}
+
 fn op_done(m: &mut Mem, e: &mut dyn FeEnv, kind: (u32, u32), op: u32) {
     e.call(m, kind.1, &[op, 2]);
 }

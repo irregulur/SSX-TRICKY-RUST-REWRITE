@@ -809,6 +809,39 @@ pub fn tex_flip_set_frame(m: &mut Mem, tf: u32, frame: i32) {
     m.w32(tf + 4, f as u32);
 }
 
+/// `cTexFlipNode::OnMessage` 0x1433d8(node, kind; f12 the value): 2 a frame (0 to below 9, rounded up) kept (+0x48)
+/// and set on the flip (+0x58, `TexFlip_SetFrame`), 1 the rate (+0x40), 3 the next frame (back to 1 at the flip's
+/// count, +0x64) set, 4 shown (+0x2d0) when the value is not 0; the others `cControllerNode::OnMessage` 0x13aa48
+pub fn tex_flip_node_on_message(m: &mut Mem, env: &mut dyn TrigEnv, node: u32, kind: u32, v: f32) {
+    let v = F(v);
+    match kind as i32 {
+        2 => {
+            if F(0.0).ee() <= v.ee() && v.ee() < F(9.0).ee() {
+                let mut f = F(cvt_w(v) as f32);
+                if f.ee() < v.ee() {
+                    f = f + F(1.0);
+                }
+                let f = cvt_w(f);
+                m.w32(node + 0x48, f as u32);
+                tex_flip_set_frame(m, node + 0x58, f);
+            }
+        }
+        1 => m.w32(node + 0x40, v.0.to_bits()),
+        3 => {
+            let f = m.r32(node + 0x48).wrapping_add(1);
+            m.w32(node + 0x48, f);
+            if m.r32(node + 0x64) as i32 <= f as i32 {
+                m.w32(node + 0x48, 1);
+            }
+            tex_flip_set_frame(m, node + 0x58, m.r32(node + 0x48) as i32);
+        }
+        4 => m.w32(node + 0x2d0, (v.0 != 0.0) as u32),
+        _ => {
+            env.call(m, 0x13aa48, &[node, kind], &[v.0]);
+        }
+    }
+}
+
 /// `cEmitterNode::cEmitterNode` 0x147cf8(node, list, inst, op): a `cBxTypeObjNode` (0x17d048, type 0x3eb), its
 /// table, the object (+0x18) and the op (+0x1c); its particle system (+0x20, `ParticleNode_InitMem` 0x1d8488 does
 /// nothing) made from the object's matrix and the op's record (+0xc; none without an op)

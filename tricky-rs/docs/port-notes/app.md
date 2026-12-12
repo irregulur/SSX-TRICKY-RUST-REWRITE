@@ -634,6 +634,33 @@ the last at +0x14), the group's rotation added (`FE3D_AddWidget` 0x2abc68) and `
 0x2accf0 (+0x10 / +0x14 set), all on existing ports (`fe_helpers::push_back`, `fe_wbar::add_widget`,
 `fe_wgroup::thing_set`). Not hosted yet (the first call left unanswered): the screens' models (0x269a70, E1k2g4).
 
+## E1k2g4: vf1's steps 8 to 10 (`game/src/starthost.rs`, `tests/fe_start.rs`, `tests/texflip_node.rs`)
+
+The rest of the front end's vf1 on the game's memory in the start host, every call answered: the screens', the
+platforms' and the medals' models bound to the course's instances (`FE3DGeometry_BindInstance` 0x269a70 through the
+instance hash `course_lookup::find` 0x2550c8, `FE3DGeometry_GetPos` 0x269ad0, `cFE3DGeometry::~cFE3DGeometry`
+0x26cc40, `FE3DNode_RefreshModel` 0x269be8), the 10 movie screens pushed on the drawn list, the scene's sound
+(`cFE3DSound::cFE3DSound` 0x2702e0 and its vf34 0x270b18), and the title screen (`cFE3DStateTitle::cFE3DStateTitle`
+0x293390, its vf11 0x293528 builds it: the menu `cFE3DMenu::cFE3DMenu` 0x26d3b8, its texts 0x2b1138, the help bar
+`FE3D_BuildButtonBar` 0x2719c0 and the layout 0x2742e8) shown through its +0x60. All of these and the widgets',
+menus', lists' and entries' virtuals they reach were already ported (`fe_helpers`, `fe_menu`, `fe_wlist`,
+`fe_wentry`, `fe_widget`, `fe_wgroup`, `fe_builders`, `fe_title`, `fe_sound`, `fe3dstate`) and are now answered by
+the start host; the list helpers 0x2abec0..0x2ac3b0 too.
+
+New here: `cTexFlipNode::OnMessage` 0x1433d8 on memory (`trigscript::tex_flip_node_on_message`; `texanim.rs` has it
+on its own structs): each model refreshed (`FE3DNode_RefreshModel` 0x269be8: kind 2 for the screens and medals, 4
+for Marty's screen) sends its instance's controller, a flip node, that message. Proven against the game in the function runner, kinds 1 to 4 over random nodes (`tests/texflip_node.rs`).
+The front end's ports hand the float the game passes in f12 on as a third word (`fe_scene::thing_set_param`), so the
+host reads it from there. `cListFE3DOffsetOp` vf1 0x2699e8 (the item's virtual +0x70 with the op's vector, 0) is
+ported in `fe_wgroup::offset_op_apply`, and every list operation's destructor (`fe_menu::OPERATOR_DTORS`) answered by
+`fe_menu::operator_dtor`.
+
+Before the menu's constructor was hosted the start host saw calls to 0 and 2: virtual calls through the menu's
+arrows (+0x148) still 0xdeadc0de, from the heap's fill. With the constructor answered they are gone. Still a
+stand-in: the front end's music (`Audio_StartFrontendMusic` 0x20f430) dropped with the rest of the sound system
+(E1k2g3b). `tests/fe_start.rs` checks the movie screens on the drawn list, the scene's sound, the title screen as
+the first screen (0x3471fc), the app's step 10 and that no call is left unanswered.
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.

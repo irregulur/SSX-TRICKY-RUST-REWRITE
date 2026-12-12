@@ -7,8 +7,9 @@
 //! (`Course_LoadRenderData` 0x25edf0): its resolve (0x252350, row E1k2g2d), sphere trees (0x25f598, E1k2g2e), models'
 //! DMA (0x255df0) and texture and lightmap remaps (0x2606f8, 0x260898, E1k2g2f), then the start script
 //! (`World_RunScript` 0x13bad8, E1k2g2g). Steps 6 and 7 (row E1k2g3): the fog, the sprites, the riders' archives
-//! and loader, the new career and its first player, the 12 characters and the camera. The first call left
-//! unanswered is what row E1k2g4 still has to host: the screens' models (0x269a70).
+//! and loader, the new career and its first player, the 12 characters and the camera. Steps 8 to 10 (row E1k2g4):
+//! the screens', platforms' and medals' models, the 10 movie screens, the scene's sound and the title screen, shown.
+//! Every call vf1 makes is answered.
 
 use tricky_data::big::Files;
 use tricky_data::disc::Disc;
@@ -126,6 +127,16 @@ fn the_front_ends_start_runs_steps_three_and_four() {
     }
     let cam = drawn.iter().position(|&n| n == m.r32(fe + 0x50)).expect("the camera drawn");
     assert!(drawn.len() > cam + 1, "the characters' group after the camera");
-    assert_eq!(&unknown[..1], &[0x269a70], "the first call not answered: the screens' models");
+    // steps 8 to 10 (row E1k2g4): the 10 movie screens (fe+0xfc..) drawn, the scene's sound (fe+0xa4), the title
+    // screen made and first (0x3471fc), and the app's step 10
+    for k in 0..10 {
+        let o = m.r32(fe + 0xfc + 4 * k);
+        assert!(o != 0 && drawn.contains(&o), "movie screen {k}");
+    }
+    assert_eq!(m.r32(m.r32(fe + 0xa4)), tricky_game::fe_sound::SOUND_VTABLE, "the scene's sound");
+    let title = m.r32(0x3471fc);
+    assert_eq!(m.r32(title + 0xc), tricky_game::fe_title::VTABLE, "the title screen");
+    assert_eq!(m.r32(APP + 8), 10, "vf1's last step");
+    assert!(unknown.is_empty(), "calls not answered: {unknown:x?}");
     let _ = std::fs::remove_dir_all(&card);
 }
