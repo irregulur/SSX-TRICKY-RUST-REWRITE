@@ -78,6 +78,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1i | Split of X1: shatter multi-part `Kind::Piece` debris (`cMeshAnimNode` type 20, e.g. 23-shard `Mdl_Lcd_ScreenLogoBroken_*`), gate folder `emit_boxes` fallback off on disc courses so hidden Race snowflakes don't fire ghost particles, and fix `Streak_Draw` `0x1f08d0` blend mode (`SetBlendMode(3)` = `AlphaMode::Blend`, sRGB→linear) | any | F8 | irregulur/neon (2026-12-13) | |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
@@ -2463,3 +2464,4 @@ matches the original.
 - 2026-12-13 irregulur/neon: X1g done (10862b9b; boost/Tricky hand streaks + spin board streaks + boost audio loop/fade).
 - 2026-12-13 irregulur/neon: split X1h from X1 and claimed X1h.
 - 2026-12-13 irregulur/neon: X1h done (58408bf; .ltg Show-Off-only snowflakes/rail stands, recursive BreakLogo* shortcut glass breaking + smash audio, X2/X3/X5 multiplier HUD popups).
+- 2026-12-13 irregulur/neon: split X1i from X1 and claimed X1i.
