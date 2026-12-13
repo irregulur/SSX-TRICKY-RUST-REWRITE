@@ -2674,3 +2674,13 @@ Test: `take_off_jumps_only_out_of_the_jump_state` (`rider/ground_tick.rs`): the 
   - `SpinControl_CalcLandingAlign` `0x11db00`: early-outs for surface types `6`/`10`, builds normal-aligned quaternion `q1` and (for non-skiers `bdr+0x420 != 2`) fakie candidate `q2` rotated by `π`, extracts relative axis-angle from `conj(bdr+0x170) * q` (multiplying all 4 lanes by `1/sin(angle/2)`, preserving `-0.0` in `w` when `sin < 0`), and picks the smaller `|wrap_pi(angle)|`.
   - Animation clips & emotions: `Takeoff_PlayLaunchClip` `0x126fc0` (jump table `0x368bf0`), `Boarder_PlayTakeoffClip` `0x127298`, `Boarder_UpdateLeanAnim` `0x127918`, `Boarder_PlayWindUpMasked` `0x127d08`, `Boarder_PlayDisappointed` `0x127e80`, `Boarder_PlayCelebrate` `0x128150`.
 - Ported 1:1 in `tricky-rs/game/src/boarder_x3w_check.rs`; 3/3 release runner tests pass bit-for-bit (`boarder` `ported` 48 -> 23, total `checked` 5,939 -> 5,964).
+
+
+## X3x: final 23 `ported` `boarder` fx, rail, rumble & skin-build functions (`0x128e20..0x2575b0`, irregulur/neon, 2026-12-13)
+
+- **Proven** (disassembled from `SLUS_203.26` via `tools/disasm.py` and verified bit-for-bit in `tests/boarder_x3x_tail.rs` against the `r5900` runner):
+  - Orientation, takeoff, slope, player & camera helpers: `Boarder_ResetOrientation` `0x128e20`, `Takeoff_Setup` `0x12bee0`, `Boarder_EmitBrakeSpray` `0x136e70`, `Boarder_SpawnLandingPuffs` `0x136e90`, `Boarder_UpdateSlopeTimeScale` `0x153130`, `cPlayer::vf7_153390` `0x153390`, `cCamControl::cCamControl` `0x1781c0`, `Spline_GetLength` `0x251968`, `SurfaceTable_Destruct` `0x2575b0`.
+  - Rails & rumble: `RailNode_Enable` `0x1403c0`, `RailNode_Disable` `0x140400`, `RailMan_ApplyRailState` `0x148ed8`, `Vibration_Construct` `0x150a70`, `Rumble_Impact` `0x150a80`.
+  - Snow/spray FX & render update: `Fx_BrakeFan_Emit` `0x12c4d0`, `Fx_BrakeFan_Update` `0x12d108`, `Fx_BoardTrail_SetPoint` `0x1306b0`, `Fx_BoardTrail_Push` `0x130960`, `Fx_BoardTrack_GetLight` `0x1325b8`, `Fx_BoardTrack_DrawStrip` `0x1333c0`, `cBoarderRender::vf7_1356f8` `0x1356f8`.
+  - Rider skin loader: `BdrLoad_LoadRider` `0x2010c8`, `BdrLoad_BuildSkin` `0x201138` (uses ROM tables `0x341318`, `0x341588`, `0x341998`).
+- Ported 1:1 in `tricky-rs/game/src/boarder_x3x_check.rs`; 3/3 release runner tests pass bit-for-bit (`boarder` `ported` 23 -> **0**, total `checked` 5,964 -> **5,987**).
