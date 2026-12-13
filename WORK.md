@@ -79,6 +79,7 @@ matches the original.
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3v | Split of X3: next 25 of 73 remaining `ported` `boarder` functions (`0x108280..0x11c648`: `WipeOutRecoverControl_Exit`..`Boarder_ChangeMotionState`) ported 1:1 in `boarder_x3v_check.rs` and checked bit-for-bit in `tests/boarder_x3v_tail.rs` | any | F4, X2 | irregulur/neon (2026-12-13) | |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2445,3 +2446,4 @@ matches the original.
 - 2026-12-12 irregulur/lynx: E1k2h1 done (09431bd6, 097e63e4); added E1k2h1a (gap of E1k2h1).
 - 2026-12-13 irregulur/neon: closed X2 (0 `not started` in `function-index.csv`); split X3u from X3 and claimed X3u.
 - 2026-12-13 irregulur/neon: X3u done (873770bf; `boarder` `ported` 98 -> 73, total `checked` 5,889 -> 5,914).
+- 2026-12-13 irregulur/neon: split X3v from X3 and claimed X3v.
