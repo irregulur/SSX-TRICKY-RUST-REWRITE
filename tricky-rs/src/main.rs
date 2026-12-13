@@ -835,24 +835,40 @@ fn make_image(img: image::RgbaImage, repeat: bool, srgb: bool) -> Image {
     image
 }
 
+/// Single-mip linear `Rgba8Unorm` image for terrain lightmap pages (no mipmaps so adjacent 8x8 patch squares never bleed).
+fn make_lightmap_image(img: image::RgbaImage) -> Image {
+    let (w, h) = img.dimensions();
+    let mut image = Image::new_fill(
+        Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        TextureDimension::D2, &[0, 0, 0, 128], TextureFormat::Rgba8Unorm, RenderAssetUsages::RENDER_WORLD);
+    image.data = Some(img.into_raw());
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::ClampToEdge, address_mode_v: ImageAddressMode::ClampToEdge,
+        mag_filter: ImageFilterMode::Linear, min_filter: ImageFilterMode::Linear, mipmap_filter: ImageFilterMode::Nearest,
+        ..default()
+    });
+    image
+}
+
 // ---------------------------------------------------------------- scene
 
 #[derive(Default)]
-struct MeshBuf { pos: Vec<[f32; 3]>, nrm: Vec<[f32; 3]>, uv: Vec<[f32; 2]>, col: Vec<[f32; 4]>, idx: Vec<u32> }
+struct MeshBuf { pos: Vec<[f32; 3]>, nrm: Vec<[f32; 3]>, uv: Vec<[f32; 2]>, uv1: Vec<[f32; 2]>, col: Vec<[f32; 4]>, idx: Vec<u32> }
 impl MeshBuf {
     fn build(self) -> Mesh {
         let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
             .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
-            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.col);
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv);
+        if !self.uv1.is_empty() { m.insert_attribute(Mesh::ATTRIBUTE_UV_1, self.uv1); }
+        if !self.col.is_empty() { m.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col); }
         if !self.idx.is_empty() { m.insert_indices(Indices::U32(self.idx)); }
         m
     }
     fn append(&mut self, o: MeshBuf) {
         let base = self.pos.len() as u32;
         self.idx.extend(o.idx.iter().map(|i| i + base));
-        self.pos.extend(o.pos); self.nrm.extend(o.nrm); self.uv.extend(o.uv); self.col.extend(o.col);
+        self.pos.extend(o.pos); self.nrm.extend(o.nrm); self.uv.extend(o.uv); self.uv1.extend(o.uv1); self.col.extend(o.col);
     }
 }
 
@@ -1422,23 +1438,26 @@ fn switch_level(
     game.lineup = true;
 }
 
+type PatchChunks<'a> = HashMap<(&'a str, usize, i32, i32), MeshBuf>;
+
 fn spawn_terrain(commands: &mut Commands, level: &Level, meshes: &mut Assets<Mesh>, images: &mut Assets<Image>) -> usize {
-    // lightmap pages, sampled on the CPU into vertex colours (each patch owns an 8x8 texel square,
-    // so a 9x9 vertex grid captures all of it); the textures and lightmaps in their stored colours, blended as the
-    // GS does in `patchmat` (row G8q)
-    let mut pages: HashMap<usize, Option<image::RgbaImage>> = HashMap::new();
+    // lightmap pages uploaded as single-mip `Rgba8Unorm` textures and sampled per pixel (bilinear) in `patch.wgsl`,
+    // matching the GS second pass (row G8q / X1e)
+    let mut pages: HashMap<usize, Option<(Handle<Image>, f32, f32)>> = HashMap::new();
     let mut tex = TexCache::level_raw(level, level.dir.join("Textures"));
-    let mut chunks: Chunks = HashMap::new();
-    let mut ramps: Chunks = HashMap::new();
+    let mut chunks: PatchChunks = HashMap::new();
+    let mut ramps: PatchChunks = HashMap::new();
     let n = PATCH_SEGS;
     for p in &level.patches {
         if p.points.len() < 16 { continue; }
         let chunks = if p.trick_only_patch { &mut ramps } else { &mut chunks };
         let page = pages.entry(p.lightmap_id).or_insert_with(|| {
-            level_image_raw(level, &level.dir.join("Lightmaps").join(format!("{:04}.png", p.lightmap_id)))
+            let img = level_image_raw(level, &level.dir.join("Lightmaps").join(format!("{:04}.png", p.lightmap_id)))?;
+            let (w, h) = (img.width() as f32, img.height() as f32);
+            Some((images.add(make_lightmap_image(img)), w, h))
         });
         let (cx, cz) = chunk_of(g2b(bezier_patch(&p.points, 0.5, 0.5).0));
-        let buf = chunks.entry((p.texture_path.as_str(), false, cx, cz)).or_default();
+        let buf = chunks.entry((p.texture_path.as_str(), p.lightmap_id, cx, cz)).or_default();
         let base = buf.pos.len() as u32;
         let [lx, ly, lw, lh] = p.light_map_point;
         for j in 0..=n {
@@ -1448,20 +1467,17 @@ fn spawn_terrain(commands: &mut Commands, level: &Level, meshes: &mut Assets<Mes
                 buf.pos.push(g2b(pos).into());
                 buf.nrm.push([nrm.x, nrm.z, -nrm.y]);
                 buf.uv.push(bilerp(&p.uv_points, s, t).into());
-                let col = match page {
-                    Some(img) => {
-                        let (w, h) = (img.width() as f32, img.height() as f32);
-                        // stay half a texel inside the patch's square
+                let lm_uv = match *page {
+                    Some((_, w, h)) => {
+                        // stay half a texel inside the patch's square so bilinear never bleeds across cells
                         let (tw, th) = ((lw * w).max(1.0), (lh * h).max(1.0));
-                        let x = lx * w + 0.5 + s * (tw - 1.0);
-                        let y = ly * h + 0.5 + t * (th - 1.0);
-                        // the lightmap texel as stored, colour and alpha: `patchmat` subtracts the colour and
-                        // scales by the alpha / 128
-                        bilinear(img, x - 0.5, y - 0.5)
+                        let u = (lx * w + 0.5 + s * (tw - 1.0)) / w;
+                        let v = (ly * h + 0.5 + t * (th - 1.0)) / h;
+                        [u, v]
                     }
-                    None => [0.0, 0.0, 0.0, 128.0 / 255.0],
+                    None => [0.5, 0.5],
                 };
-                buf.col.push(col);
+                buf.uv1.push(lm_uv);
             }
         }
         let row = (n + 1) as u32;
@@ -1473,18 +1489,21 @@ fn spawn_terrain(commands: &mut Commands, level: &Level, meshes: &mut Assets<Mes
         }
     }
     // the show-off ramps are only there in show-off events
-    let shown = spawn_patch_chunks(commands, "Terrain", chunks, &mut tex, meshes, images, ());
-    shown + spawn_patch_chunks(commands, "ShowOffRamp", ramps, &mut tex, meshes, images, (TrickOnly, Visibility::Hidden))
+    let shown = spawn_patch_chunks(commands, "Terrain", chunks, &mut tex, &pages, meshes, images, ());
+    shown + spawn_patch_chunks(commands, "ShowOffRamp", ramps, &mut tex, &pages, meshes, images, (TrickOnly, Visibility::Hidden))
 }
-/// The terrain's chunks, each given its texture's `patchmat::PatchMaterial` (the game's blend of the two passes)
+/// The terrain's chunks, each given its (texture, lightmap page) `patchmat::PatchMaterial` (the game's blend of the two passes)
+#[allow(clippy::too_many_arguments)]
 fn spawn_patch_chunks<B: Bundle + Clone>(
-    commands: &mut Commands, label: &str, chunks: Chunks, tex: &mut TexCache, meshes: &mut Assets<Mesh>,
+    commands: &mut Commands, label: &str, chunks: PatchChunks, tex: &mut TexCache,
+    pages: &HashMap<usize, Option<(Handle<Image>, f32, f32)>>, meshes: &mut Assets<Mesh>,
     images: &mut Assets<Image>, extra: B,
 ) -> usize {
     let n = chunks.len();
-    for ((name, _, cx, cz), buf) in chunks {
+    for ((name, lm_id, cx, cz), buf) in chunks {
         let t = tex.get(name, images).map(|t| t.handle);
-        commands.spawn((Name::new(format!("{label} {name} {cx},{cz}")), LevelEntity, Mesh3d(meshes.add(buf.build())), patchmat::PatchTex(t), extra.clone()));
+        let lm = pages.get(&lm_id).and_then(|p| p.as_ref().map(|(h, _, _)| h.clone()));
+        commands.spawn((Name::new(format!("{label} {name} {cx},{cz}")), LevelEntity, Mesh3d(meshes.add(buf.build())), patchmat::PatchTex(t, lm), extra.clone()));
     }
     n
 }
@@ -1556,20 +1575,6 @@ fn trick_only_ramps(game: Res<ui::Game>, mut world: ResMut<World>, mut rails: Re
         }
     }
     for mut v in &mut q { let want = if on { Visibility::Inherited } else { Visibility::Hidden }; if *v != want { *v = want; } }
-}
-
-fn bilinear(img: &image::RgbaImage, x: f32, y: f32) -> [f32; 4] {
-    let (w, h) = (img.width() as i32, img.height() as i32);
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let px = |xi: i32, yi: i32| {
-        let p = img.get_pixel(xi.clamp(0, w - 1) as u32, yi.clamp(0, h - 1) as u32).0;
-        p.map(|v| v as f32 / 255.0)
-    };
-    let (a, b, c, d) = (px(x0 as i32, y0 as i32), px(x0 as i32 + 1, y0 as i32), px(x0 as i32, y0 as i32 + 1), px(x0 as i32 + 1, y0 as i32 + 1));
-    let mut o = [0.0; 4];
-    for k in 0..4 { o[k] = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy; }
-    o
 }
 
 /// One static instance's meshes in Bevy space with its lights baked in: (material, mesh file, mesh).
@@ -1674,7 +1679,7 @@ fn spawn_sky(
         if src.positions.is_empty() { continue; }
         let n = src.positions.len();
         let t = set.materials.get(mat_id.max(0) as usize).and_then(|m| tex.get(&m.texture_path, images));
-        let mesh = MeshBuf { pos: src.positions, nrm: src.normals, uv: src.uvs, col: vec![SKY_COLOUR; n], idx: vec![] }.build();
+        let mesh = MeshBuf { pos: src.positions, nrm: src.normals, uv: src.uvs, uv1: vec![], col: vec![SKY_COLOUR; n], idx: vec![] }.build();
         commands.spawn((Mesh3d(meshes.add(mesh)), MeshMaterial3d(materials.add(material(t.as_ref(), true))), Transform::from_matrix(m), ChildOf(sky)));
     }
 }

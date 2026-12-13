@@ -3,6 +3,8 @@
 
 @group(2) @binding(0) var tex: texture_2d<f32>;
 @group(2) @binding(1) var samp: sampler;
+@group(2) @binding(2) var lightmap: texture_2d<f32>;
+@group(2) @binding(3) var lm_samp: sampler;
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     let lo = c / 12.92;
@@ -14,9 +16,9 @@ fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // the texel as stored (the textured pass: modulated by 0x80, the colour itself)
     let t = textureSample(tex, samp, in.uv);
-#ifdef VERTEX_COLORS
-    // the patch's lightmap texel as stored, colour and alpha
-    let l = in.color;
+#ifdef VERTEX_UVS_B
+    // the patch's lightmap page sampled per pixel, bilinear, as the GS second pass does
+    let l = textureSample(lightmap, lm_samp, in.uv_b);
 #else
     let l = vec4(0.0, 0.0, 0.0, 128.0 / 255.0);
 #endif
