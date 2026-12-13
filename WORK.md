@@ -78,6 +78,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1f | Split of X1: replace remaining rider animation/pose `STANDIN`s in `src/main.rs` (`sync_visuals` / `animate`) with `AnimHost`'s real pose/clip state (`Boarder_UpdatePose` 0x129628, `AnimCtl_UpdateLayers` 0x15f390) on disc runs | any | F8 | irregulur/neon (2026-12-13) | |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
@@ -2454,3 +2455,4 @@ matches the original.
 - 2026-12-13 irregulur/neon: X3w done (95659788; `boarder` `ported` 48 -> 23, total `checked` 5,939 -> 5,964).
 - 2026-12-13 irregulur/neon: split X1e from X1 and claimed X1e.
 - 2026-12-13 irregulur/neon: X1e done (164be546; GPU per-pixel bilinear terrain lightmaps in `patchmat.rs`/`patch.wgsl`/`main.rs`, 1 `STANDIN` removed).
+- 2026-12-13 irregulur/neon: split X1f from X1 and claimed X1f.
