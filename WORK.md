@@ -78,7 +78,9 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1j | Gap of X1i: hidden Show-Off snowflakes in Race mode still trigger their pickup explosion particle effect when jumping through their location on disc courses | any | F8 | | Gap of X1i |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
+| X3x | Split of X3: check the final 23 `ported` `boarder` functions (`0x128e20..0x2575b0`) bit-for-bit against `SLUS_203.26`, bringing `boarder` `ported` to 0 (`total ported` 267 -> 244) | any | F4, X2 | irregulur/neon (2026-12-13) | |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -2466,3 +2468,4 @@ matches the original.
 - 2026-12-13 irregulur/neon: X1h done (58408bf; .ltg Show-Off-only snowflakes/rail stands, recursive BreakLogo* shortcut glass breaking + smash audio, X2/X3/X5 multiplier HUD popups).
 - 2026-12-13 irregulur/neon: split X1i from X1 and claimed X1i.
 - 2026-12-13 irregulur/neon: X1i done (73bd397; 23-shard shattering glass debris, gated folder emit_boxes off on disc courses, Streak_Draw SetBlendMode(3) AlphaMode::Blend + sRGB->linear).
+- 2026-12-13 irregulur/neon: added gap row X1j (ghost snowflake explosion in Race mode); split X3x from X3 and claimed X3x (last 23 `boarder` `ported` functions).
