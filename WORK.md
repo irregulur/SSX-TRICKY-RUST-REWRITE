@@ -78,6 +78,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1h | Split of X1: fix shortcut glass breaking & smash audio (`cellhost` `DeadObject`/`RestoreObject`/sound events + `touch_effects_from_ssf`), Show-Off vs Race mode snowflakes + `2x` multiplier HUD popup (`gamehud.rs` / `main.rs`), and missing rail meshes on disc courses | any | F8 | irregulur/neon (2026-12-13) | |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
@@ -2460,3 +2461,4 @@ matches the original.
 - 2026-12-13 irregulur/neon: X1f done (1ac72336; AI shove anim + full pair distances + wipeout bone snow trails + `sync_visuals` cleanup; 2 `STANDIN`s removed).
 - 2026-12-13 irregulur/neon: split X1g from X1 and claimed X1g.
 - 2026-12-13 irregulur/neon: X1g done (10862b9b; boost/Tricky hand streaks + spin board streaks + boost audio loop/fade).
+- 2026-12-13 irregulur/neon: split X1h from X1 and claimed X1h.
