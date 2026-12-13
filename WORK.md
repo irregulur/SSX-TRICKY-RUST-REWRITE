@@ -78,6 +78,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1e | Split of X1: per-pixel GPU bilinear lightmap sampling on terrain patches (`src/patchmat.rs`, `src/patch.wgsl`, `spawn_terrain` in `src/main.rs`) via `Mesh::ATTRIBUTE_UV_1` and lightmap page textures (`Rgba8Unorm`, single-mip clamp-to-edge), replacing the CPU 9×9 vertex-colour lightmap `STANDIN` (`PS2Draw_WriteTexState` 0x1c5c88 / Bezier draw vf15 0x1d9f58) | any | F8 | irregulur/neon (2026-12-13) | |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
@@ -2451,3 +2452,4 @@ matches the original.
 - 2026-12-13 irregulur/neon: X3v done (4ccdf48d; `boarder` `ported` 73 -> 48, total `checked` 5,914 -> 5,939).
 - 2026-12-13 irregulur/neon: split X3w from X3 and claimed X3w.
 - 2026-12-13 irregulur/neon: X3w done (95659788; `boarder` `ported` 48 -> 23, total `checked` 5,939 -> 5,964).
+- 2026-12-13 irregulur/neon: split X1e from X1 and claimed X1e.
