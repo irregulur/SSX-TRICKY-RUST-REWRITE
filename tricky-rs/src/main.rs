@@ -19,6 +19,7 @@ mod loc;
 mod sound;
 mod spray;
 mod tracks;
+mod streaks;
 mod book;
 mod particles;
 mod snow;
@@ -684,13 +685,13 @@ fn main() {
     })
     .init_resource::<SmoothDt>()
     .init_resource::<GameTick>()
-    .add_systems(Startup, (setup, ui::setup_ui, sound::setup_sound, spray::setup_spray, tracks::setup_tracks, particles::setup_particles, snow::setup_snow, boardsound::setup_board_sound, editor::setup_editor, worldsound::setup_world_sound))
+    .add_systems(Startup, (setup, ui::setup_ui, sound::setup_sound, spray::setup_spray, tracks::setup_tracks, streaks::setup_streaks, particles::setup_particles, snow::setup_snow, boardsound::setup_board_sound, editor::setup_editor, worldsound::setup_world_sound))
     .add_systems(Update, (
         (smooth_dt, game_tick).chain(),
         ui::menus,
         (trick_only_ramps, ride, rider_model, sync_visuals, animate_visuals, chase_camera, g21_camera).chain().run_if(|m: Res<Mode>| *m == Mode::Ride),
         fly_camera.run_if(|m: Res<Mode>| *m == Mode::Fly),
-        (switch_level, move_movers, (worldanim::world_anim, animate_objects).chain(), move_props, sky_follow, draw_rails, toggles, ui::records, ui::trick_book, (ui::hud, hudsprites::hud_sprites, sfnfont::sfn_text, gamehud::game_hud, sfnfont::sfn_glyphs).chain(), (sound::course_music, coursemusic::course_music, pathmusic::path_music, racespeech::race_speech, sound::sound).chain(), boardsound::board_sound, (particles::particles, worldsound::world_sound).chain(), spray::spray, snow::snow, tracks::tracks, editor::editor, screenshot),
+        (switch_level, move_movers, (worldanim::world_anim, animate_objects).chain(), move_props, sky_follow, draw_rails, toggles, ui::records, ui::trick_book, (ui::hud, hudsprites::hud_sprites, sfnfont::sfn_text, gamehud::game_hud, sfnfont::sfn_glyphs).chain(), (sound::course_music, coursemusic::course_music, pathmusic::path_music, racespeech::race_speech, sound::sound).chain(), boardsound::board_sound, (particles::particles, worldsound::world_sound).chain(), spray::spray, snow::snow, tracks::tracks, streaks::streaks, editor::editor, screenshot),
     ).chain());
     if let Ok(path) = std::env::var("TRICKY_SHOT") {
         app.insert_resource(Shot { path, frame: 0 });

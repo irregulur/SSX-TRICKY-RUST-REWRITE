@@ -653,24 +653,60 @@ pub fn board_sound(
     if r.spin_timer > last.spin_t + 0.5 { play(&mut commands, &mut monitor, "sfx_114", 1.0, 1.0); }
     if r.respawns > last.respawns { play(&mut commands, &mut monitor, "sfx_123", 1.0, 1.0); }
     if r.uber_ready() && !last.uber { play(&mut commands, &mut monitor, "sfx_107", 1.0, 1.0); }
-    // boost: a sound by the meter's level for as long as the button is held
+    // boost (`Sfx_UpdateBoost` 0x2192a8 / `Sfx_UpdateBoostStop` 0x219760 / `Sfx_OnBoost` 0x2197d8):
+    // loop the meter-tier boost sound (0x78 / 0x79 / 0x7a) while held, and fade out smoothly on release
+    // instead of hard-despawning (matching SPU2 mode-1 key-off release tail).
     if r.boosting && !last.boosting {
-        let id = if r.boost > 0.666 || r.tricky() { 120 } else if r.boost > 0.334 { 121 } else { 122 };
-        if let Some(h) = bs.get(&format!("sfx_{id}")) {
-            if fx > 0.0 {
-                let e = commands.spawn((AudioPlayer::new(h), PlaybackSettings { mode: PlaybackMode::Despawn, volume: crate::ui::snd_volume(0.8), ..default() }, BoardLoop::Boost)).id();
-                monitor.add_shot(e, &mut commands);
-            }
-        }
-    }
-    if !r.boosting && last.boosting {
+        // Stop any fading previous boost voice before starting a fresh one
         for (e, kind, _) in &loops {
             if *kind == BoardLoop::Boost {
                 commands.entity(e).despawn();
                 monitor.release_shot(e);
             }
         }
-        if r.boost <= 0.0 { play(&mut commands, &mut monitor, "sfx_108", 0.8, 1.0); }
+        let id = if r.boost > f32::from_bits(0x3f2a_7e78) || r.tricky() {
+            120
+        } else if r.boost > f32::from_bits(0x3eaa_d18b) {
+            121
+        } else {
+            122
+        };
+        let name = format!("sfx_{id}");
+        if fx > 0.0 {
+            let (handle, mode) = match bs.get_loop(&name) {
+                Some(h) => (Some(h), PlaybackMode::Loop),
+                None => (bs.get(&name), PlaybackMode::Despawn),
+            };
+            if let Some(h) = handle {
+                let vol = crate::ui::snd_volume(0.8 * bs.level(&name) * fx);
+                let speed = bs.pitch(&name, 64.0);
+                let e = commands
+                    .spawn((
+                        AudioPlayer::new(h),
+                        PlaybackSettings { mode, volume: vol, speed, ..default() },
+                        BoardLoop::Boost,
+                    ))
+                    .id();
+                monitor.add_shot(e, &mut commands);
+            }
+        }
+    }
+    if !r.boosting && last.boosting && r.boost <= 0.0 {
+        play(&mut commands, &mut monitor, "sfx_108", 0.8, 1.0);
+    }
+    if !r.boosting {
+        for (e, kind, mut sink) in &mut loops {
+            if *kind == BoardLoop::Boost {
+                let cur = sink.volume().to_linear();
+                let next = cur * (-dt * 18.0).exp();
+                if next < 0.005 {
+                    commands.entity(e).despawn();
+                    monitor.release_shot(e);
+                } else {
+                    sink.set_volume(Volume::Linear(next));
+                }
+            }
+        }
     }
     *last = Last { vel: r.vel, grounded: r.grounded || r.rail.is_some(), crashed: r.crashed > 0.0, grab: r.grab, boosting: r.boosting, mult: r.multiplier, speed_t: r.speed_timer, spin_t: r.spin_timer,
         respawns: r.respawns, uber: r.uber_ready() };
