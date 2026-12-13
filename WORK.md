@@ -78,6 +78,7 @@ matches the original.
 | ID | Task | Area | Needs | Who | Notes |
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
+| X1g | Split of X1: wire real boost/Tricky hand streaks (`BoarderRender_RecordStreaks` 0x136148, `BoarderRender_GetHandStreakPoints` 0x136c48, `Streak_Draw` 0x1f08d0) in `src/streaks.rs` and fix boost audio looping/fade in `src/boardsound.rs` (`Sfx_UpdateBoost` 0x2192a8, `Sfx_OnBoost` 0x2197d8) | any | F8 | irregulur/neon (2026-12-13) | |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
@@ -2457,3 +2458,4 @@ matches the original.
 - 2026-12-13 irregulur/neon: X1e done (164be546; GPU per-pixel bilinear terrain lightmaps in `patchmat.rs`/`patch.wgsl`/`main.rs`, 1 `STANDIN` removed).
 - 2026-12-13 irregulur/neon: split X1f from X1 and claimed X1f.
 - 2026-12-13 irregulur/neon: X1f done (1ac72336; AI shove anim + full pair distances + wipeout bone snow trails + `sync_visuals` cleanup; 2 `STANDIN`s removed).
+- 2026-12-13 irregulur/neon: split X1g from X1 and claimed X1g.
