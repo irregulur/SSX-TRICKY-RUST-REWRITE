@@ -299,8 +299,11 @@ pub struct Level {
     pub pieces: std::collections::HashSet<usize>,
     /// what the level scripts do (event hides, resets, teleports, boosts)
     pub logic: crate::logic::LevelLogic,
-    /// instances the event scripts switch on and off
+    /// instances the event scripts switch on and off (plus show-off-only and touch-killed companions)
     pub switchable: std::collections::HashSet<usize>,
+    /// Instances that appear only in Show-Off events (`INode.counts[1]..counts[2]` in `.ltg`,
+    /// `World_CellActivate_RunPersistant` 0x25fed0): hidden and inactive in Race / Free Ride.
+    pub showoff_only: std::collections::HashSet<usize>,
     /// The meshes read from the disc (`from_disc`), by the path the folder would have them at; empty for a folder.
     pub meshes: std::collections::HashMap<PathBuf, ObjMesh>,
     /// The textures and lightmaps read from the disc (`from_disc`), by the path the folder would have them at
@@ -321,6 +324,7 @@ impl Level {
         let switchable = logic.switchable();
         Ok(Self {
             logic, switchable,
+            showoff_only: Default::default(),
             dir: dir.to_path_buf(),
             patches,
             pieces: touch.values().flatten().copied().filter(|i| !instances[*i].visable).collect(),
@@ -452,16 +456,47 @@ impl Level {
             }
         }
 
+        // Show-off-only instances from `.ltg` (`INode.counts[1]` vs `counts[2]`,
+        // `World_CellActivate_RunPersistant` 0x25fed0): e.g. Show-Off multiplier snowflakes and rail stands.
+        let mut showoff_only = std::collections::HashSet::new();
+        if let Ok(Some(ltg_bytes)) = files.load(&format!("|data/models/{name}.ltg")) {
+            if let Some(ltg) = crate::ltg::Ltg::parse(&ltg_bytes) {
+                let word = |at: usize| -> Option<usize> {
+                    ltg_bytes.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+                };
+                let mut in_race = std::collections::HashSet::new();
+                let mut in_showoff = std::collections::HashSet::new();
+                for (off, tg) in ltg.tgroups.iter().flatten() {
+                    for inode in tg.inodes.iter().take(ltg.inode_num.max(0) as usize) {
+                        let base = (off + inode.offsets[1]) as usize;
+                        for j in 0..inode.counts[1].max(0) as usize {
+                            if let Some(id) = word(base + 4 * j) { in_race.insert(id); }
+                        }
+                        for j in 0..inode.counts[2].max(0) as usize {
+                            if let Some(id) = word(base + 4 * j) { in_showoff.insert(id); }
+                        }
+                    }
+                }
+                for id in in_showoff {
+                    if !in_race.contains(&id) && id < instances.len() {
+                        showoff_only.insert(id);
+                    }
+                }
+            }
+        }
+
         // Scripts directly from the disc's `.ssf` (`LevelLogic::from_ssf` + `touch_effects_from_ssf`, row E9r),
         // replacing the `SSFLogic.json` stand-in.
         let _ = scripts;
-        let touch = touch_effects_from_ssf(&instances, &ssf);
+        let (touch, touch_killed) = touch_effects_from_ssf(&instances, &ssf);
         let slot_of: Vec<i32> = instances.iter().map(|i| i.effect_slot_index).collect();
         let logic = crate::logic::LevelLogic::from_ssf(&ssf, &slot_of);
-        let switchable = logic.switchable();
+        let mut switchable = logic.switchable();
+        switchable.extend(showoff_only.iter().copied());
+        switchable.extend(touch_killed);
         Ok(Self {
             pieces: touch.values().flatten().copied().filter(|i| !instances[*i].visable).collect(),
-            logic, switchable, dir, patches, instances, touch, world, sky, splines, ai, meshes, images,
+            logic, switchable, showoff_only, dir, patches, instances, touch, world, sky, splines, ai, meshes, images,
         })
     }
     /// Instances that move, break or get picked up: handled one by one, not as static scenery.
@@ -565,26 +600,77 @@ impl Level {
     }
 }
 
-/// Same as [`touch_effects`], directly from the disc's parsed `.ssf` (row E9r).
-fn touch_effects_from_ssf(instances: &[Instance], ssf: &crate::ssf::Ssf) -> std::collections::HashMap<usize, Vec<usize>> {
+/// Same as [`touch_effects`], directly from the disc's parsed `.ssf` (row E9r), recursing into
+/// `op 21 | 26` (`CallFunction`, e.g. Garibaldi's `BreakLogo*` shortcut glass) and `op 7` (`RunOnObject`).
+/// Returns `(touch_map, killed_companions)` where `killed_companions` are other visible instances killed
+/// (`cDeadNode`, op 0 sub-type 5) by the same break script so they are spawned as switchable props rather than
+/// baked into static world chunks.
+fn touch_effects_from_ssf(
+    instances: &[Instance],
+    ssf: &crate::ssf::Ssf,
+) -> (std::collections::HashMap<usize, Vec<usize>>, std::collections::HashSet<usize>) {
+    fn walk(
+        ssf: &crate::ssf::Ssf,
+        ops: &[crate::ssf::Op],
+        self_inst: usize,
+        cur_inst: Option<usize>,
+        n_inst: usize,
+        dies_self: &mut bool,
+        linked: &mut Vec<usize>,
+        killed_other: &mut std::collections::HashSet<usize>,
+        depth: u32,
+    ) {
+        if depth > 12 { return; }
+        for op in ops {
+            match op.op {
+                0 if op.args.first() == Some(&5) => {
+                    if cur_inst == Some(self_inst) {
+                        *dies_self = true;
+                    } else if let Some(other) = cur_inst {
+                        killed_other.insert(other);
+                    }
+                }
+                7 => {
+                    if let (Some(&r), Some(&h)) = (op.args.first(), op.args.get(1)) {
+                        let r = r as usize;
+                        if r < n_inst {
+                            if r != self_inst && !linked.contains(&r) {
+                                linked.push(r);
+                            }
+                            if let Some(sub) = ssf.effects.get(h as usize) {
+                                walk(ssf, sub, self_inst, Some(r), n_inst, dies_self, linked, killed_other, depth + 1);
+                            }
+                        }
+                    }
+                }
+                21 | 26 => {
+                    if let Some(fun) = op.args.first().and_then(|&f| ssf.functions.get(f as usize)) {
+                        walk(ssf, &fun.ops, self_inst, None, n_inst, dies_self, linked, killed_other, depth + 1);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     let mut touch = std::collections::HashMap::new();
+    let mut killed_companions = std::collections::HashSet::new();
     for (i, inst) in instances.iter().enumerate() {
         let Some(slot) = usize::try_from(inst.effect_slot_index).ok().and_then(|s| ssf.slots.get(s)) else { continue };
-        let effects: Vec<&crate::ssf::Op> = [slot[1], slot[4]].iter()
-            .filter_map(|&h| usize::try_from(h).ok().and_then(|h| ssf.effects.get(h)))
-            .flat_map(|ops| ops.iter())
-            .collect();
-        if effects.iter().any(|op| op.op == 0 && op.args.first() == Some(&5)) {
-            let linked = effects.iter()
-                .filter(|op| op.op == 7)
-                .filter_map(|op| op.args.first().copied())
-                .map(|r| r as usize)
-                .filter(|&r| r < instances.len() && r != i)
-                .collect();
+        let mut dies_self = false;
+        let mut linked = Vec::new();
+        let mut killed_other = std::collections::HashSet::new();
+        for &h in &[slot[1], slot[4]] {
+            if let Some(ops) = usize::try_from(h).ok().and_then(|h| ssf.effects.get(h)) {
+                walk(ssf, ops, i, Some(i), instances.len(), &mut dies_self, &mut linked, &mut killed_other, 0);
+            }
+        }
+        if dies_self {
+            killed_companions.extend(killed_other.into_iter().filter(|&r| instances[r].visable));
             touch.insert(i, linked);
         }
     }
-    touch
+    (touch, killed_companions)
 }
 
 /// An object "dies" on contact when its collision script (or the trigger it fires) contains effect type 0 / sub-type

@@ -1510,8 +1510,9 @@ fn spawn_patch_chunks<B: Bundle + Clone>(
 }
 #[derive(Component, Clone, Copy)]
 struct TrickOnly;
-/// Show-off ramps (trick-only patches) appear, and are solid, only in show-off events.
-fn trick_only_ramps(game: Res<ui::Game>, mut world: ResMut<World>, mut rails: ResMut<RailsRes>, mut props: ResMut<Props>, mut q: Query<&mut Visibility, With<TrickOnly>>, mut last: Local<Option<(ui::Event, usize)>>) {
+/// Show-off ramps (trick-only patches) and `.ltg` show-off-only instances (`INode.counts[1]..counts[2]`,
+/// `World_CellActivate_RunPersistant` 0x25fed0) appear, and are solid, only in show-off events.
+fn trick_only_ramps(game: Res<ui::Game>, level: Res<LevelRes>, mut world: ResMut<World>, mut rails: ResMut<RailsRes>, mut props: ResMut<Props>, mut q: Query<&mut Visibility, With<TrickOnly>>, mut last: Local<Option<(ui::Event, usize)>>) {
     let on = game.event == ui::Event::ShowOff;
     if world.0.showoff != on { world.0.showoff = on; }
     // the event's start-up scripts (RaceMode / ShowoffMode / FreerideMode): race-only or show-off-only
@@ -1561,12 +1562,17 @@ fn trick_only_ramps(game: Res<ui::Game>, mut world: ResMut<World>, mut rails: Re
             for r in rails.0.0.iter_mut() { r.on = sw.get(&r.spline).copied().unwrap_or(true); }
         }
     }
-    // `cDeadNode` (`world.0.off` / `mode_off`) kills both static mode props and dynamic ones
-    // (e.g. Show-Off multiplier snowflakes in Race mode, which are `Kind::Touch`). Hide them
-    // without un-hiding `Kind::Touch` pickups already collected during the current run.
+    // `cDeadNode` (`world.0.off` / `mode_off`) and `.ltg` show-off-only instances (`level.0.showoff_only`:
+    // e.g. Show-Off multiplier snowflakes and rail stands) kill both static mode props and dynamic ones.
+    // Hide them without un-hiding `Kind::Touch` pickups already collected during the current run.
+    if !on {
+        for &id in &level.0.showoff_only {
+            world.0.off.insert(id as u32);
+        }
+    }
     let off = if world.0.course.is_some() { &world.0.off } else { &world.0.mode_off[k] };
     for p in props.0.iter_mut() {
-        let is_off = off.contains(&(p.inst as u32));
+        let is_off = off.contains(&(p.inst as u32)) || (!on && level.0.showoff_only.contains(&p.inst));
         match p.kind {
             props::Kind::Static | props::Kind::Mover(_, _) => p.hidden = is_off,
             props::Kind::Touch { .. } | props::Kind::Knock => {
@@ -2145,7 +2151,8 @@ fn ride(
             match ev {
                 ScriptEvent::PickupPoints { points, .. } => {
                     if target.showoff {
-                        let (meter, _) = target.sc.add_pickup_points(points);
+                        let (meter, msg) = target.sc.add_pickup_points(points);
+                        target.show(&[msg]);
                         target.score = target.sc.xf0;
                         target.add_meter(meter);
                         target.last_trick = format!("+{points}");
@@ -2162,7 +2169,8 @@ fn ride(
                 ScriptEvent::PickupTime { value, .. } => {
                     let secs = f32::from_bits(value);
                     if target.showoff {
-                        let _ = target.sc.add_pickup_time(secs);
+                        let msg = target.sc.add_pickup_time(secs);
+                        target.show(&[msg]);
                         race.0.add_showoff_time(secs);
                         target.last_trick = format!("+{secs:.0}s");
                         target.trick_timer = 2.0;

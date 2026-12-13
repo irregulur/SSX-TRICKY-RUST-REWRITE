@@ -1034,7 +1034,7 @@ impl Rider {
     }
     /// What the score functions said, for the HUD: the trick's name (`Score_FormatTrickName` on the id the
     /// announcer gets), its bonuses, and its points when they come in.
-    fn show(&mut self, calls: &[ScoreCall]) {
+    pub fn show(&mut self, calls: &[ScoreCall]) {
         for c in calls {
             // `Scoring_PushMessage` 0x157330: every message into the score's timed entries
             if let ScoreCall::Message(life, kind, value, extra) = *c {
@@ -1225,12 +1225,14 @@ impl Rider {
         self.from_rail = false;
         self.clear_air();
     }
+    /// `Pickup_Multiplier` 0x11e660 / `Score_SetPickupMultiplier` 0x155cd0: active in show-off when
+    /// airborne or grinding (`+0x424 == 1 || +0x424 == 3`); pushes the kind-12 `X2`/`X3`/`X5` HUD message.
     pub fn pick_multiplier(&mut self, m: u32) {
-        // `Pickup_Multiplier` 0x11e660 counts it in show-off for a rider whose +0x424 is 1 or 3. STANDIN: that
-        // word is taken to be in the air or on a rail (not confirmed)
-        if self.grounded || !self.showoff { return; }
+        if (self.grounded && self.rail.is_none()) || !self.showoff { return; }
         self.multiplier = self.multiplier.max(m);
-        let _ = self.sc.set_pickup_multiplier(m as f32);
+        if let Some(call) = self.sc.set_pickup_multiplier(m as f32) {
+            self.show(&[call]);
+        }
         self.last_trick = format!("x{m} on your next trick");
         self.trick_timer = 2.0;
     }

@@ -986,11 +986,13 @@ pub fn world_anim(
         let mut thrown = Vec::new();
         for i in killed {
             world.0.dead.insert(i as u32);
-            for p in props.iter_mut().filter(|p| p.inst == i && p.scripted && !p.hidden) {
+            for p in props.iter_mut().filter(|p| p.inst == i && !p.hidden) {
                 p.hidden = true;
-                p.knock = Some(vel.length());
-                if let Kind::Touch { pieces, .. } = &p.kind { thrown.extend(pieces.iter().copied()); }
-                wa.broken.insert(i);
+                if p.scripted || matches!(p.kind, Kind::Touch { .. }) {
+                    p.knock = Some(vel.length().max(10.0));
+                    if let Kind::Touch { pieces, .. } = &p.kind { thrown.extend(pieces.iter().copied()); }
+                    wa.broken.insert(i);
+                }
             }
         }
         crate::props::throw_all(props, &thrown.into_iter().map(|k| (k, vel)).collect::<Vec<_>>());
