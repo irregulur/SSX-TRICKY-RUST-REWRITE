@@ -141,18 +141,19 @@ pub fn node_update(m: &mut Mem, e: &mut dyn CamMiscEnv, n: u32) {
     if m.r32(n + 0x18) != 0 {
         return;
     }
-    let rate = f32::from_bits(m.r32(n + 0x10));
-    let t = f32::from_bits(m.r32(n + 0x14)) + rate;
-    m.w32(n + 0x14, t.to_bits());
-    let (end, hit) = if 0.0 <= rate {
-        let end = f32::from_bits(m.r32(n + 0xc));
-        (end, end <= t)
+    let f = |m: &Mem, a: u32| crate::ps2f::F(f32::from_bits(m.r32(a)));
+    let rate = f(m, n + 0x10);
+    let t = f(m, n + 0x14) + rate;
+    m.w32(n + 0x14, t.0.to_bits());
+    let (end, hit) = if 0.0 <= rate.ee() {
+        let end = f(m, n + 0xc);
+        (end, end.ee() <= t.ee())
     } else {
-        let start = f32::from_bits(m.r32(n + 8));
-        (start, t <= start)
+        let start = f(m, n + 8);
+        (start, t.ee() <= start.ee())
     };
     if hit {
-        m.w32(n + 0x14, end.to_bits());
+        m.w32(n + 0x14, end.0.to_bits());
         m.w32(n + 0x18, 1);
     }
     let vt = m.r32(n + 0xb4);

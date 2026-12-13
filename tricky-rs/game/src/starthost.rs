@@ -863,6 +863,13 @@ impl Env {
                     x(1),
                 );
             }
+            // the shot set on a camera animation (`CamAnim_SetShot` 0x148350); a camera node destroyed
+            // (`cCameraNode::~cCameraNode` 0x148478, `CameraNodeState_Destruct` 0x149448)
+            crate::fe_scene::CAM_SET_SHOT => crate::camera_rest::cam_anim_set_shot(m, self, x(0), x(1)),
+            0x148478 => crate::camera_misc::node_destruct(m, self, x(0), x(1)),
+            0x149448 => crate::camera_misc::node_state_destruct(m, self, x(0), x(1)),
+            0x1cba40 => crate::camera_misc::anim_frame_dtor(m, self, x(0), x(1)),
+            0x17ddc0 => crate::controllers::bx_type_obj_node_dtor(m, self, x(0), x(1)),
             crate::fe_scene::CAM_FRAME_CREATE => {
                 return crate::camera_rest::cam_anim_frame_create(m, self, x(0), x(1), x(2))
             }
@@ -1092,6 +1099,40 @@ impl Env {
             crate::fe_wbar::STATE_DTOR => crate::fe_misc::state_base_dtor(m, self, x(0), x(1)),
             crate::fe_misc::STATE_VF12 => crate::fe3dstate::vf12(m, self, x(0)),
             0x2ac6b8 => crate::fe_wgroup::group_dtor(m, self, x(0), x(1)),
+            // the screens: the title's `Activate` (0x293938), the state's update (`cFE3DState::Update` 0x275148), the
+            // screens' numbers (their vf13), destructors and small virtuals (`fe_misc`)
+            0x293938 => crate::fe_title::activate(m, self, x(0)),
+            0x293a58 => crate::fe_title::deactivate(m, self, x(0)),
+            0x262438 => crate::fe_scene::title_set_camera_and_music(m, self),
+            0x271868 => return crate::fe_helpers::has_player(m, x(0), x(1)),
+            0x265af8 => return crate::fe_manager::pads_rule(m),
+            0x274c78 => crate::fe3dstate::update_transition(m, self, x(0)),
+            0x26b4b8 => crate::fe_scene::combined_inner(m, self, x(0), 0xe8),
+            crate::fe_scene::CAMERA_SET_MODE => return crate::fe_scene::set_mode(m, self, x(0), x(1)),
+            0x270958 => crate::fe_sound::vf18(m, self, x(1), g(0), false),
+            0x2709b8 => crate::fe_sound::vf18(m, self, x(1), g(0), true),
+            0x2764a8 => crate::fe3dstate::vf6(m, x(0)),
+            0x293ad8 => crate::fe_title::vf19(m, self),
+            0x26c4f0 => return crate::fe_misc::camera_scripted_vf28(m, x(0)),
+            crate::fe_scene::PLAY_SHOT => return crate::fe_misc::camera_play_shot(m, self, x(0), x(1)),
+            crate::fe_misc::CAMERA_SHOT => {
+                let buf = self.stack(0x20);
+                crate::fe_scene::scripted_set_shot(m, self, x(0), x(1), buf)
+            }
+            0x270378 => crate::fe_sound::vf1(m, self, x(1), g(0)),
+            0x275148 => {
+                let buf = self.stack(0x10);
+                crate::fe3dstate::update(m, self, x(0), buf)
+            }
+            _ if crate::fe_misc::SCREEN_NUMBERS.iter().any(|p| p.0 == f) => {
+                return crate::fe_misc::SCREEN_NUMBERS.iter().find(|p| p.0 == f).unwrap().1
+            }
+            _ if crate::fe_misc::STATE_DTORS.iter().any(|p| p.0 == f) => {
+                let vt = crate::fe_misc::STATE_DTORS.iter().find(|p| p.0 == f).unwrap().1;
+                return crate::fe_wbar::state_dtor(m, self, x(0), vt, x(1));
+            }
+            _ if crate::fe_misc::NOTHINGS.contains(&f) || crate::fe_misc::ZEROS.contains(&f) => return 0,
+            _ if crate::fe_misc::ONES.contains(&f) => return 1,
             0x2b30d8 => crate::fe_wentry::entry_update(m, self, x(0)),
             // STANDIN: no input frames are queued (`InputRecorder_Playback` 0x17a740 answers none): the host's pad is set
             // once a frame (`StartHost::frame`), for the game's input ring (`inputring`); a film's skip is the app's
@@ -1661,6 +1702,11 @@ impl Env {
             // reached from `cFE3DSound` vf32 / vf33): nothing, the start host's sound system being its stand-in
             // (row E1k2g3b)
             0x21e4f0 | 0x21e520 => {}
+            // STANDIN: the music the front end's frame reaches through `cFE3DSound` (vf18, vf22 and the forwards): the
+            // song resumed (`Audio_ResumeSong` 0x225260) and the front end's music events (`Music_SetFEEvent0`..`5`
+            // 0x225a90..0x225be8, `musicsys::set_fe_event`) and the speech's front end lines (`Speech_PlayFELine`
+            // 0x22e5a8) do nothing while the start host's sound system is its stand-in (row E1k2g3b)
+            0x22e5a8 | 0x225260 | 0x225a90 | 0x225ac8 | 0x225b10 | 0x225b58 | 0x225ba0 | 0x225be8 => {}
             _ => {
                 let top = self.sp;
                 self.sp -= 0x2000;

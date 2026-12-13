@@ -203,3 +203,47 @@ fn the_front_ends_start_loads_the_riders_and_pushes_the_boot_films() {
     assert_eq!(m.r32(career + 0x3260), 2, "the films played once");
     assert_eq!(m.r32(fe + 8), 1);
 }
+
+/// The front end's frame (`cFE3D` vf5 0x265398, `fe_manager::update`) after vf1 and vf4, frame by frame on the game's
+/// memory with no input: the logo film (eabig.mpc) then the intro (ssxintro.mpc) played (`cPS2VideoPlayer` vf1
+/// 0x2ba560, the host's stand-in keeping the film for the app), then the title screen (`cFE3DStateTitle`, table
+/// 0x3b3350) on top; after 0xe11 idle frames the attract film pushed (0x3a8d48) and played, and the title back; every
+/// call answered
+#[test]
+fn the_front_ends_frame_plays_the_boot_films_then_the_title() {
+    let (Ok(elf), Ok(disc)) = (std::env::var("TRICKY_ELF"), std::env::var("TRICKY_DISC")) else { return };
+    let elf = std::fs::read(elf).expect("TRICKY_ELF");
+    let files = Files::new(Disc::open(&disc).expect("TRICKY_DISC"));
+    let card = std::env::temp_dir().join(format!("tricky-fe-frame-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&card);
+    let mut h = StartHost::new(&elf, None, Box::new(files), &card);
+    while !h.frame(0, 0) {}
+    let fe = h.front_end();
+    h.env.vcall(&mut h.m, fe, 0x10);
+    h.env.vcall(&mut h.m, fe, 0x28);
+    let top = |h: &StartHost| {
+        let s = tricky_game::fe_helpers::last(&h.m, fe + 0xa8);
+        h.m.r32(s + 0xc)
+    };
+    const TITLE: u32 = 0x3b3350;
+    let mut title_at = None;
+    for k in 0..10 {
+        h.env.vcall(&mut h.m, fe, 0x30);
+        if title_at.is_none() && top(&h) == TITLE {
+            title_at = Some(k);
+        }
+    }
+    assert!(h.env.unknown.is_empty(), "calls not answered: {:x?}", h.env.unknown);
+    assert_eq!(h.env.films, ["data/video/eabig.mpc", "data/video/ssxintro.mpc"]);
+    assert!(title_at.is_some(), "the title on top after the films");
+    assert_eq!(h.m.r32(fe + 0xf8), 0, "no film screen left");
+    for _ in 10..0xe11 + 20 {
+        h.env.vcall(&mut h.m, fe, 0x30);
+    }
+    let _ = std::fs::remove_dir_all(&card);
+    assert!(h.env.unknown.is_empty(), "calls not answered: {:x?}", h.env.unknown);
+    assert_eq!(h.env.films.len(), 3, "the attract film played: {:?}", h.env.films);
+    let attract = (0..).map(|k| h.m.r8(0x3a8d48 + k)).take_while(|&c| c != 0).map(char::from).collect::<String>();
+    assert!(h.env.films[2].ends_with(&attract), "{} for {attract}", h.env.films[2]);
+    assert_eq!(top(&h), TITLE, "the title back on top");
+}

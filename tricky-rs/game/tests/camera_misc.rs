@@ -41,10 +41,13 @@ const REC: u32 = ARENA + 0x3600;
 /// The stand-ins for the objects' destructors and the loader's virtual
 const DTOR: u32 = 0x01f0_0000;
 const RESOLVE: u32 = 0x01f0_0100;
+/// The camera node's frame evaluation (its table at +0xb4, +0x60), and that table
+const EVAL: u32 = 0x01f0_0200;
+const EVAL_VT: u32 = ARENA + 0x3800;
 
-const FUNCS: [u32; 21] = [
+const FUNCS: [u32; 22] = [
     0x16dcc0, 0x16e7c0, 0x1713d8, 0x171fb0, 0x1703b8, 0x1730d8, 0x16ddd0, 0x16e8f0, 0x1782d0, 0x179068, 0x1cb768,
-    0x1cb718, 0x1cb8b0, 0x149448, 0x148478, 0x148218, 0x177dd8, 0x178dc8, 0x254b78, 0x2542a8, 0x254318,
+    0x1cb718, 0x1cb8b0, 0x149448, 0x148478, 0x148218, 0x177dd8, 0x178dc8, 0x254b78, 0x2542a8, 0x254318, 0x1484c8,
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,7 +99,7 @@ fn camera_small_functions_match_the_original() {
     for func in [
         cm::MEM_DELETE, cm::ANIM_FRAME_CLEAR, cm::ANIM_FRAME_INIT, cm::ANIM_FRAME_EVAL, cm::ANIM_FRAME_DESTRUCT,
         cm::TYPE_NODE_NEW, cm::TYPE_NODE_DESTRUCT, cm::CAM_SET_SHOT, cm::CAM_SCENE_DESTRUCT, cm::LOAD_CML_FILES,
-        cm::COURSE_DEBUG_PRINT, DTOR, RESOLVE,
+        cm::COURSE_DEBUG_PRINT, DTOR, RESOLVE, EVAL,
     ] {
         let l = log.clone();
         r.stub(func, move |c, mem| {
@@ -164,6 +167,18 @@ fn camera_small_functions_match_the_original() {
             p += s;
         }
         m.w32(OBJ + 0x10, vt(&mut g));
+        if func == 0x1484c8 {
+            // the camera node: its range (+8, +0xc), rate (+0x10), time (+0x14), ended (+0x18), table (+0xb4)
+            let fs = [0.0f32, -0.0, 0.5, 1.0, -1.0, 2.5, 30.0, -0.25, 1e30];
+            for at in [8, 0xc, 0x10, 0x14] {
+                let v = if g.below(8) == 0 { g.next() } else { g.pick(&fs).to_bits() };
+                m.w32(OBJ + at, v);
+            }
+            m.w32(OBJ + 0x18, g.pick(&[0, 0, 0, 1]));
+            m.w32(OBJ + 0xb4, EVAL_VT);
+            m.w16(EVAL_VT + 0x60, g.pick(&[0u16, 0, 0x1c]));
+            m.w32(EVAL_VT + 0x64, EVAL);
+        }
         let (fa, fb) = (f32::from_bits(g.next() & 0xbfff_ffff), g.next() as i32 as f32 / 65536.0);
         let how = g.pick(&[0, 1, 2, 3]);
         let base = g.next();
@@ -195,6 +210,7 @@ fn camera_small_functions_match_the_original() {
             0x1cb8b0 => { cm::anim_frame_destruct(mm, e, OBJ, a1); none }
             0x149448 => { cm::node_state_destruct(mm, e, OBJ, a1); none }
             0x148478 => { cm::node_destruct(mm, e, OBJ, a1); none }
+            0x1484c8 => { cm::node_update(mm, e, OBJ); none }
             0x148218 => cm::node_new(mm, e, OBJ, a1, a2),
             0x177dd8 => { cm::bx_camera_destruct(mm, e, OBJ, a1); none }
             0x178dc8 => { cm::static_destruct(mm, e); none }

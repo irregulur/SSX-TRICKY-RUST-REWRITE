@@ -682,6 +682,30 @@ point into the strings file as in the game. Checked against the game for every i
 `tests/fe_start.rs` also runs vf1 in the career's mode 16: the fade in (`FE3DTransition_Start` 0x1ff648; 0 in, 1 s
 held, 0.5 s out) started on gApp+0x72c.
 
+## E1k2h2: the front end's frame in the start host (`game/src/starthost.rs`, `tests/fe_start.rs`)
+
+Proven: after vf1 and vf4, `cFE3D` vf5 0x265398 (`fe_manager::update`) run frame by frame on the game's memory with
+no input plays the EA logo (eabig.mpc) and the intro (ssxintro.mpc) through their `cFE3DStateVideo` screens, then
+pops to the title (`cFE3DStateTitle`, table 0x3b3350); after 0xe11 idle frames the title pushes the attract film
+(name at 0x3a8d48), and the title is back on top when it ends. Every call the frame makes is answered by our ports
+(`tests/fe_start.rs` `the_front_ends_frame_plays_the_boot_films_then_the_title`).
+
+New ports, checked against the game in the function runner: `cTexFlipNode::Update` 0x1430b8
+(`trigscript::tex_flip_node_update`, `tests/texflip_node.rs`, every mode, direction and random flag) and
+`cCameraNode::Update` 0x1484c8 (`camera_misc::node_update`, `tests/camera_misc.rs`). Ghidra had no function at
+0x1484c8 (it is the node's table entry +0x18); it was read from the disassembly, and its name is in
+`ghidra/symbols.txt` (create the function at 0x1484c8 before applying). Fixed on the way: `cCheatCodes::Update`
+0x26cf60 calls `FE_RumblePad` 0x26d1f0 on every frame with input (the rumble function checks the player's +0x48
+itself), not only when a rumble was due.
+
+Stand-ins left (each `STANDIN:` in `starthost.rs`):
+- `cPS2VideoPlayer` vf1 0x2ba560: the film is not decoded here; its path is kept in `Env::films` and the player
+  marked finished, for the app to play (row E1k2h3).
+- `InputRecorder_Playback` 0x17a740 answers no queued frame; the pad is the host's (`StartHost::frame`), row
+  E1k2h2a.
+- `Audio_ResumeSong` 0x225260, `Music_SetFEEvent0`..`5` 0x225a90..0x225be8 and `Speech_PlayFELine` 0x22e5a8 do
+  nothing while the start host's sound system is a stand-in (row E1k2g3b).
+
 ## E1h: `cGame::Init` (`game/src/game_main.rs`, `tests/game_init.rs`)
 
 `cGame::Init` (0x17e148) sets the race up.

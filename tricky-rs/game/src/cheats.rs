@@ -201,25 +201,23 @@ pub fn update_on(m: &mut Mem, e: &mut dyn FeEnv, p: u32) {
     let mut cheats = Cheats::read(m);
     struct On {
         pad: CheatPad,
-        rumbled: bool,
         sound: bool,
     }
     impl CheatEnv for On {
         fn pad(&self, _: u32) -> CheatPad {
             self.pad
         }
-        fn rumble_on(&mut self, _: u32) {
-            self.rumbled = true;
-        }
+        fn rumble_on(&mut self, _: u32) {}
         fn rumble(&mut self, _: u32, _: u32) {}
         fn cheat_sound(&mut self) {
             self.sound = true;
         }
     }
-    let mut on = On { pad, rumbled: false, sound: false };
+    let mut on = On { pad, sound: false };
     player.update_cheats(&mut cheats, &mut on);
-    // the rumble comes before any code is taken, the sound after the switches
-    if on.rumbled {
+    // `FE_RumblePad` on any input (it asks the player's +0x48 itself), before any code is taken; the sound after
+    // the switches
+    if pad.input != 0 {
         e.call(m, RUMBLE_PAD, &[p]);
     }
     m.w32(p, player.input);
