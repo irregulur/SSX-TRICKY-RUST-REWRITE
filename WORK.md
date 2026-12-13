@@ -79,7 +79,6 @@ matches the original.
 |---|---|---|---|---|---|
 | X1 | No stand-ins left: `grep -rn STANDIN tricky-rs` is empty | any | F8 | | [est] |
 | X3 | Function index at 100% checked | any | F4, X2 | | [est] |
-| X3u | Split of X3: first 25 of 98 remaining `ported` `boarder` functions (`0x1000b8..0x108110`: `NaturalAirControl_Enter`..`WipeOutControl_Enter`) ported 1:1 in `boarder_x3u_check.rs` and checked bit-for-bit in `tests/boarder_x3u_tail.rs` | any | F4, X2 | irregulur/neon (2026-12-13) | |
 | X4 | Full playthrough of World Circuit, race and show-off, every course, gold everywhere, on our code | any | C1–C16 | | [est] |
 | X5 | 100% completion: every rider maxed, every trick book chapter, every unlock | any | X4 | | [est] |
 | X6 | (umbrella for the sound: X6a–X6e) Runs from the player's own disc only: no SSX-Library, no Python export step, no vgmstream | any | E2–E5, G10 | | [est] |
@@ -98,6 +97,7 @@ matches the original.
 
 | ID | Task | Section | Who | Date | Commit |
 |---|---|---|---|---|---|
+| X3u | Split of X3: first 25 of 98 remaining `ported` `boarder` functions (`0x1000b8..0x108110`: `NaturalAirControl_Enter`, `SpinState_PlayExitClip`, `CruiseControl_{Enter,Exit}`, `ChangeFakieControl_{Enter,Exit}`, `BumpControl_{Enter,Exit}`, `FakieCruiseControl_Exit`, `LandHardControl_Exit`, `AirMotion_SetFallScale`, `LandNormalControl_{Enter,Exit}`, `PrewindControl_{Enter,Exit}`, `Gate2BaseControl_Enter`, `FinishLineControl_Enter`, `ResetWaitControl_Exit`, `Boarder_OnClipQueued`, `RailSlideControl_{Enter,Exit,PlayQueuedClip,CommitQuarterTurn,SwitchStance}`, `WipeOutControl_Enter`) ported 1:1 in `boarder_x3u_check.rs` and checked bit-for-bit in `tests/boarder_x3u_tail.rs` (`port-notes/boarder.md`); verified 3/3 release runner tests against `SLUS_203.26`, `function_index.py names`, and `check_no_game_files.py`, reducing `boarder` `ported` from 98 to **73** (`total ported` 342 -> **317**, `total checked` 5,889 -> **5,914**) | P4 | irregulur/neon | 2026-12-13 | 873770bf |
 | X2 | Function index at 100% ported: all 7,518 functions in `tricky-rs/docs/function-index.csv` are 0 `not started` (`5,889 checked`, `1,287 host`, `342 ported`; verified with `python3 tools/function_index.py status` and `names`) | P4 | irregulur/neon | 2026-12-13 | 67bdc6ec |
 | E1k2h1 | Split of E1k2h: the front end's start (`cFE3D` vf4 0x2637a0, `fe_manager::fe_start`) in the start host on the game's memory after vf1: the 12 riders loaded through the front end's async rider loader (`FE3DCharacter_LoadRiderAsync` 0x266320, `FE3DCharacter_HasRider` 0x2663e8, `cFE3DCharacter` vf12 0x266df8, `cAsyncBdrLoad` 0x201788..0x202478 in `bdrload.rs`, the models' finish 0x2661e8), the scene closed, the boot films (eabig, ssxintro) made and pushed; `tests/fe_start.rs` checks it with every call answered | any | irregulur/lynx | 2026-12-12 | 09431bd6, 097e63e4 |
 | E1k2g4a | Gap of E1k2g4: vf1's steps 8 to 10 checked against the game: the start host trapped at the title screen's constructor (`cFE3DStateTitle::cFE3DStateTitle` 0x293390), its build (vf11 0x293528) and the scene's sound (`cFE3DSound::cFE3DSound` 0x2702e0), each then run by the game in the function runner on a copy of that memory and by our ports through the start host, every byte compared (as `tests/boarder_obj_game.rs` does); and the career's mode 16 path (the fade in, `FE3DTransition_Start` 0x1ff648, answered but not yet run by `tests/fe_start.rs`, which starts in mode 1) | any | irregulur/lynx | 2026-12-12 | c96dbfd0 |
@@ -2444,3 +2444,4 @@ matches the original.
 - 2026-12-12 irregulur/lynx: split E1k2h into E1k2h1..E1k2h3; claimed E1k2h1.
 - 2026-12-12 irregulur/lynx: E1k2h1 done (09431bd6, 097e63e4); added E1k2h1a (gap of E1k2h1).
 - 2026-12-13 irregulur/neon: closed X2 (0 `not started` in `function-index.csv`); split X3u from X3 and claimed X3u.
+- 2026-12-13 irregulur/neon: X3u done (873770bf; `boarder` `ported` 98 -> 73, total `checked` 5,889 -> 5,914).
