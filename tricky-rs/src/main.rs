@@ -1218,8 +1218,8 @@ fn spawn_props(
     let mut mats: HashMap<String, Handle<StandardMaterial>> = HashMap::new();
     let basis = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
     let mut props: Vec<Prop> = Vec::new();
-    // instance index -> prop index, so a broken thing can find its pieces
-    let mut prop_of: HashMap<usize, usize> = HashMap::new();
+    // instance index -> prop indices, so a broken thing can find all of its shards
+    let mut prop_of: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut links: Vec<(usize, Vec<usize>)> = Vec::new();
     // the level scripts' spline riders: their splines in Bevy space
     let mut movers = Movers(Vec::new());
@@ -1268,9 +1268,75 @@ fn spawn_props(
         // one mesh per texture (per material when its textures flip or scroll), in the object's
         // own frame (already in Bevy axes and metres)
         let own = wa.owns(level, inst_index);
+        let pos = g2b(inst.location.into());
+        let rot = basis * rot_g * basis.inverse();
+        let hidden = kind == Kind::Piece;
+        // glass is see-through, everything else keeps the hard cut-out
+        let glassy = kind != Kind::Knock;
+        let obj_mats = set.object_matrices(model);
+        let mesh_objs = model.model_objects.iter().filter(|o| o.mesh_data.as_ref().is_some_and(|m| !m.is_empty())).count();
+        // `cMeshAnimNode` (op 0 sub-type 20) throws each sub-object of a broken-piece model
+        // independently (e.g. Garibaldi's 23-shard `Mdl_Lcd_ScreenLogoBroken_*` models).
+        if kind == Kind::Piece && mesh_objs > 1 {
+            for (obj, obj_m) in model.model_objects.iter().zip(obj_mats) {
+                if obj.mesh_data.as_ref().is_none_or(|m| m.is_empty()) { continue; }
+                let m = Mat4::from_scale(inst.scale.into()) * obj_m;
+                let mut bufs: HashMap<(String, usize), MeshBuf> = HashMap::new();
+                let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+                for part in obj.mesh_data.iter().flatten() {
+                    let Some(mat) = set.materials.get(part.material_id.max(0) as usize) else { continue };
+                    let src = level.mesh(&set.dir.join("Meshes").join(&part.mesh_path));
+                    let buf = bufs.entry((mat.texture_path.clone(), if own { part.material_id.max(0) as usize } else { usize::MAX })).or_default();
+                    for ((p, n), uv) in src.positions.iter().zip(&src.normals).zip(&src.uvs) {
+                        let local = g2b(m.transform_point3(Vec3::from(*p)));
+                        let n_world = (rot_g * (Mat3::from_mat4(m) * Vec3::from(*n))).normalize_or(Vec3::Z);
+                        let c = model_vertex_colour(ambient, &lights, n_world);
+                        lo = lo.min(local); hi = hi.max(local);
+                        buf.pos.push(local.into());
+                        buf.nrm.push([n[0], n[2], -n[1]]);
+                        buf.uv.push(*uv);
+                        buf.col.push(c);
+                    }
+                }
+                if bufs.is_empty() { continue; }
+                let pivot = (lo + hi) * 0.5;
+                for buf in bufs.values_mut() {
+                    for p in &mut buf.pos {
+                        p[0] -= pivot.x; p[1] -= pivot.y; p[2] -= pivot.z;
+                    }
+                }
+                let shard_pos = pos + rot * pivot;
+                let parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>)> = bufs.into_iter().map(|((name, mid), buf)| {
+                    let make = |tex: &mut TexCache, images: &mut Assets<Image>| {
+                        let t = tex.get(&name, images);
+                        let mut m = material(t.as_ref(), true);
+                        if glassy && t.as_ref().is_some_and(|t| t.has_alpha) { m.alpha_mode = AlphaMode::Blend; }
+                        m
+                    };
+                    let mat = if mid != usize::MAX {
+                        let base = make(&mut tex, images);
+                        wa.material(level, inst_index, mid, glassy, base, materials, &mut tex, images)
+                    } else {
+                        mats.entry(format!("{name}{glassy}")).or_insert_with(|| materials.add(make(&mut tex, images))).clone()
+                    };
+                    (meshes.add(buf.build()), mat)
+                }).collect();
+                let index = props.len();
+                prop_of.entry(inst_index).or_default().push(index);
+                let mut prop = Prop::with_box(Kind::Piece, shard_pos, rot, lo - pivot, hi - pivot);
+                prop.inst = inst_index;
+                prop.debris = level.logic.debris.get(&inst_index).copied();
+                props.push(prop);
+                commands.spawn((Name::new(inst.instance_name.clone()), LevelEntity, PropVisual(index),
+                    Transform { translation: shard_pos, rotation: rot, ..default() }, Visibility::Hidden)).with_children(|p| {
+                    for (mesh, mat) in &parts { p.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()))); }
+                });
+            }
+            continue;
+        }
         let mut bufs: HashMap<(String, usize), MeshBuf> = HashMap::new();
         let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
-        for (obj, obj_m) in model.model_objects.iter().zip(set.object_matrices(model)) {
+        for (obj, obj_m) in model.model_objects.iter().zip(obj_mats) {
             let m = Mat4::from_scale(inst.scale.into()) * obj_m;
             for part in obj.mesh_data.iter().flatten() {
                 let Some(mat) = set.materials.get(part.material_id.max(0) as usize) else { continue };
@@ -1289,13 +1355,8 @@ fn spawn_props(
             }
         }
         if bufs.is_empty() { continue; }
-        let pos = g2b(inst.location.into());
-        let rot = basis * rot_g * basis.inverse();
         let index = props.len();
-        prop_of.insert(inst_index, index);
-        let hidden = kind == Kind::Piece;
-        // glass is see-through, everything else keeps the hard cut-out
-        let glassy = kind != Kind::Knock;
+        prop_of.entry(inst_index).or_default().push(index);
         if let (Kind::Touch { .. }, Some(linked)) = (&kind, level.touch.get(&inst_index)) { links.push((index, linked.clone())); }
         let parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>)> = bufs.into_iter().map(|((name, mid), buf)| {
             let make = |tex: &mut TexCache, images: &mut Assets<Image>| {
@@ -1334,7 +1395,7 @@ fn spawn_props(
         }
     }
     for (prop, linked) in links {
-        let list: Vec<usize> = linked.iter().filter_map(|i| prop_of.get(i).copied()).filter(|p| props[*p].kind == Kind::Piece).collect();
+        let list: Vec<usize> = linked.iter().filter_map(|i| prop_of.get(i)).flatten().copied().filter(|p| props[*p].kind == Kind::Piece).collect();
         if let Kind::Touch { pieces, .. } = &mut props[prop].kind { *pieces = list; }
     }
     let count = |f: fn(&Kind) -> bool| props.iter().filter(|p| f(&p.kind)).count();
@@ -1988,8 +2049,12 @@ fn build_collision(level: &Level) -> CollisionWorld {
         if level.is_dynamic(i) { continue; }
         if let Some((lo, hi)) = boxes(i) { world.pads.push(collide::Pad { lo, hi, kind: collide::PadKind::Pickup { mult, speed, spin } }); }
     }
-    for &i in level.logic.emit_touch.keys() {
-        if let Some(b) = boxes(i) { world.emit_boxes.insert(i, b); }
+    // Folder-only particle touch triggers: on disc courses, `CellHost` drives live `SpawnEffect`
+    // (`TriggerOp_SpawnEffect` 0x13d130) respecting `.ltg` `show_off` and `DeadObject` state.
+    if world.course.is_none() {
+        for &i in level.logic.emit_touch.keys() {
+            if let Some(b) = boxes(i) { world.emit_boxes.insert(i, b); }
+        }
     }
     // the doors' clips, and the boxes whose touch plays them
     for &i in &gates {

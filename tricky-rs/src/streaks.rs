@@ -13,8 +13,9 @@
 //! - `BoarderRender_GetHandStreakPoints` 0x136c48 computes two `(tip, elbow)` pairs from
 //!   `body_world_mats`: bones `(8, 7, 6)` and `(12, 11, 10)`, extending each hand `15.0157` cm
 //!   (`0x4170040e`) along the forearm.
-//! - `Streak_Draw` 0x1f08d0 emits two additive triangle strips per ring using the fade table at
-//!   `0x33f398` (`0.65 * 0.7^k`, then `0.0`) on the inner edge and `0.0` alpha on the outer edge.
+//! - `Streak_Draw` 0x1f08d0 sets `cPS2GraphicsMan::vf(0x1e4, 3)` (GS `0x44` standard alpha blend),
+//!   binds `"blnk"` (`gApp+0x30 → +0x74`), and emits two triangle strips per ring using the fade table
+//!   at `0x33f398` (`0.65 * 0.7^k`, then `0.0`) on the inner edge and `0.0` alpha on the outer edge.
 
 use crate::rider::Rider;
 use crate::{ui, Mode, Opponents, RaceRes, RiderRes};
@@ -102,7 +103,7 @@ pub fn setup_streaks(
     let mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         unlit: true,
-        alpha_mode: AlphaMode::Add,
+        alpha_mode: AlphaMode::Blend,
         double_sided: true,
         cull_mode: None,
         ..default()
@@ -184,7 +185,9 @@ fn emit_ring(
     if ring.count == 0 {
         return;
     }
-    let [cr, cg, cb] = ring.color;
+    // `0x136f04..0x136f84` stores PS2 sRGB framebuffer RGB; Bevy vertex colors are linear RGBA.
+    let lin = Color::srgb(ring.color[0], ring.color[1], ring.color[2]).to_linear();
+    let (cr, cg, cb) = (lin.red, lin.green, lin.blue);
     let fade_start = 7 - ring.count;
     for strip in 0..2 {
         let base = pos.len() as u32;
