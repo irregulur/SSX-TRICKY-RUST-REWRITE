@@ -8,9 +8,10 @@
 //! What the strip reads of the rider: the surface, motion and hit kind, the board's corners (`pose::board_corners`
 //! on `Rider::board_bone_frame`), the velocity, the ground's normal and the brake and steer. `Fx_BoardTrack_Draw`
 //! binds `EffectsLoader` slot 23 (`gApp[0x30] + 0x5c` = `"tral"` from `data/textures/particle.ssh`, row X1d) with
-//! `Vertex`'s `(u, v)` coordinates. STANDIN: the ground point is the rider's place on the snow, the motions 5 and
-//! 6's two skeleton vectors are the board's middle corners (the skeleton, row G5), and without a disc the strip
-//! falls back to untextured strips with the lit pass at a fifth.
+//! `Vertex`'s `(u, v)` coordinates. For wipe-out motions (5 and 6), `Fx_BoardTrack` 0x132648 reads bones 12 and 8
+//! (`+0x330` and `+0x230` of `*(bdr+0x4494)+4`, `body_world_mats[12][3]` and `body_world_mats[8][3]`, row X1f).
+//! STANDIN: the ground point is the rider's place on the snow, and without a disc the strip falls back to untextured
+//! strips with the lit pass at a fifth.
 
 use crate::rider::Rider;
 use crate::{ui, Mode, Opponents, RiderRes};
@@ -103,12 +104,19 @@ fn sun() -> Lights {
 fn track_in(r: &Rider, lights: Lights) -> TrackIn {
     let motion = if r.crashed > 0.0 { 5 } else if r.rail.is_some() { 3 } else if r.grounded { 2 } else { 1 };
     let m = tricky_game::pose::board_corners(r.board_bone_frame(), r.stats.kind as u32, r.data.goofy as u32, r.stats.scale);
+    // `Fx_BoardTrack` 0x132648 (0x132824..0x132840): `*(bdr+0x4494)+4` bone 12 (`+0x330`) and bone 8 (`+0x230`)
+    let table = r
+        .anim
+        .as_ref()
+        .and_then(|a| a.pose_snapshot())
+        .and_then(|s| Some([s.body_world_mats.get(12)?[3], s.body_world_mats.get(8)?[3]]))
+        .unwrap_or([m[1], m[2]]);
     TrackIn {
         surface: r.surface as u32,
         motion,
         hit: r.hit_kind,
         m,
-        table: [m[1], m[2]],
+        table,
         pos: game(r.vel, 0.0),
         up: game_dir(r.normal),
         ground: game(r.pos, 1.0),

@@ -2717,6 +2717,16 @@ fn ride(
             }
         }
         if !waiting {
+            // `Boarder_UpdatePairDistances` across the full roster (player = slot 0, opponents = slots 1..=N)
+            let tick = (race.0.time * 60.0).round() as i32;
+            let gp = |v: Vec3| [v.x * 100.0, v.z * 100.0, v.y * 100.0, 1.0];
+            let n_all = 1 + opponents.0.len();
+            let mut all_pos = Vec::with_capacity(n_all);
+            all_pos.push(gp(r.pos));
+            for o in &opponents.0 { all_pos.push(gp(o.rider.pos)); }
+            let mut pair_recs = vec![vec![[0.0f32; 2]; n_all]; n_all];
+            tricky_game::hit::pair_distances(&all_pos, &mut pair_recs);
+
             // riders shove each other, and anyone can send a marker or crash bag flying
             for i in 0..opponents.0.len() {
                 let o = &mut opponents.0[i];
@@ -2728,31 +2738,29 @@ fn ride(
                 o.driver.beside = if close { o.driver.beside + dt } else { 0.0 };
                 // the shove (`AIComputer_FindNearbyRider`, exact): every 6th tick, a rider it holds a grudge
                 // against (level 1 or 2) within 2 m and 30-150 degrees off its heading, to that side.
-                // STANDIN: the pair record and heading made here from our positions and yaw (the player is
-                // rider 0, this rider 1), the shove clip as the rider's shove timer
-                let tick = (race.0.time * 60.0).round() as i32;
-                let gp = |v: Vec3| [v.x * 100.0, v.z * 100.0, v.y * 100.0, 1.0];
-                let mut recs = vec![vec![[0.0f32; 2]; 2]; 2];
-                tricky_game::hit::pair_distances(&[gp(r.pos), gp(o.rider.pos)], &mut recs);
+                let ai_shoving = o.rider.anim.as_ref().map_or(o.rider.shove > 0.0, |a| a.clip_type(1) == 0x15);
                 let h = heading(o.rider.yaw);
                 let side = match o.grudge.as_ref() {
                     Some(g) if r.crashed <= 0.0 && o.rider.crashed <= 0.0 && o.rider.rail.is_none() && race.0.time > 3.0 && game.event == ui::Event::Race =>
-                        tricky_game::aicomp::find_nearby_rider(o.rider.shove > 0.0, tick, &recs[1], h.z.atan2(h.x), 1, 2, &g.of()),
+                        tricky_game::aicomp::find_nearby_rider(ai_shoving, tick, &pair_recs[i + 1], h.z.atan2(h.x), (i + 1) as i32, n_all as i32, &g.of()),
                     _ => None,
                 };
                 if let Some(left) = side {
-                    // the shove clip runs about 0.7 s before another can start
+                    // play the rival's real layer-1 shove clip (`Boarder_UpdateLeanAnim` 0x127918) so the shove is visible
+                    let shove_dir = if left { -1.0 } else { 1.0 };
                     o.driver.shove_wait = 0.7;
                     o.rider.shove = 0.7;
-                    o.rider.shove_side = if left { -1.0 } else { 1.0 };
+                    o.rider.shove_side = shove_dir;
+                    if let Some(a) = o.rider.anim.as_ref() {
+                        a.update_lean_anim(shove_dir, 0.0, o.rider.switch as u32, &mut tricky_game::rand::rand_game);
+                    }
                     let push = props::shove_push(&o.rider, r);
                     let was = r.stumbling();
                     if let (true, Some(push)) = (r.shove <= 0.0, push) {
                         r.hit_by = o.rider.slot;
                         let down = r.take_hit(push, false);
                         r.speech.push(tricky_game::rider::RiderSpeech::Shoved);
-                        // STANDIN: notice when a rival shoves the player down (original plays RiderSpeech::Shoved, no HUD text)
-                        if down { o.rider.add_meter(1.0); r.last_trick = "Shoved!".into(); r.trick_timer = 2.0; }
+                        if down { o.rider.add_meter(1.0); }
                         // getting its own back cools the grudge
                         if down || (!was && r.stumbling()) { if let Some(g) = o.grudge.as_mut() { g.got_even(down); } }
                     }
@@ -3226,69 +3234,51 @@ fn animate_visuals(
         if *vis_flag != want_vis { *vis_flag = want_vis; }
         if want_vis == Visibility::Hidden { continue; }
         let Some(entry) = lib.chars.get(vis.character) else { continue };
-        // where the body is and which way it faces
-        let on_snow = r.grounded || r.air_time < 0.15 || r.rail.is_some();
-        let up = if on_snow { r.normal } else { Vec3::Y };
-        // riding switch the game swaps which way the feet point and the head still looks ahead (its
-        // animation mirror flag, rider+0x46d4): the body is the board's way round, drawn mirrored below
-        let mirror = r.switch && r.crashed <= 0.0;
-        // where and which way it is drawn: between its last two ticks (row G21a, `DrawLerp`)
         let (drawn, h) = (draw.at(r.pos), heading(draw.yaw(r.yaw)));
-        let fwd = (h - up * h.dot(up)).normalize_or(h);
-        let k = |rate: f32| 1.0 - (-rate * dt).exp();
-        let want_roll = if r.grounded { -r.input.steer * 0.32 * (r.vel.length() / 12.0).min(1.0) } else { 0.0 };
-        vis.roll += (want_roll - vis.roll) * k(8.0);
-        // down in a wipe-out the body is the tumbling rigid body's frame
-        let base = match r.wipe.as_ref().filter(|_| r.crashed > 0.0) { Some(w) => w.q, None => Transform::from_translation(drawn).looking_to(fwd, up).rotation * Quat::from_rotation_z(vis.roll) };
-        // the body is drawn rider+0x308 above the snow along the rider's up (`Boarder_UpdatePose` 0x129628, row G16)
-        tf.translation = drawn + tricky_game::rider::ground_tick::port_dir(r.up) * (r.body_height * 0.01);
-        vis.base = vis.base.slerp(base, k(14.0));
-        // flips turn the whole body about its middle, on top of the smoothed heading
-        let flip = Quat::from_rotation_x(-r.flip);
-        tf.rotation = vis.base * flip;
-        if r.flip != 0.0 { tf.translation += vis.base * (Vec3::Y * 0.9 - flip * Vec3::Y * 0.9); }
-        // what the body is doing
-        let want = Pose {
-            crouch: if r.crashed > 0.0 { 1.0 } else if r.charge > 0.0 { 0.55 + 0.45 * r.charge } else if r.flip != 0.0 { 0.85 }
-                else if r.input.tuck || r.boosting { 0.7 } else if r.input.brake { 0.1 } else { 0.3 },
-            air: if on_snow { 0.0 } else { 1.0 },
-            lean: r.input.steer,
-            trick: if r.grab != 0 { 1.0 } else { 0.0 }, trick_id: if r.grab != 0 { r.grab } else { vis.pose.trick_id },
-        };
-        vis.pose.crouch += (want.crouch - vis.pose.crouch) * k(9.0);
-        vis.pose.air += (want.air - vis.pose.air) * k(7.0);
-        vis.pose.lean += (want.lean - vis.pose.lean) * k(8.0);
-        vis.pose.trick += (want.trick - vis.pose.trick) * k(12.0);
-        vis.pose.trick_id = want.trick_id;
-        // frames since "GO" while the gate-start clip is still playing (negative during the countdown)
-        // the gate clip follows the rider's progress through the gate (AnimUpdate_GateProgress)
-        let gate = match race.0.state {
-            RaceState::Countdown => Some(r.gate_p * 30.0),
-            RaceState::Running if r.ctl == tricky_game::rider::control_tick::GATE_LAUNCH => Some(r.gate_p * 30.0),
-            _ => None,
-        };
-        // standing up once stopped over the line (finish state 2)
-        let finished = r.fin.is_some_and(|f| f.0 >= 2);
         // the game's own `AnimCtl_BlendPose` / `Boarder_UpdatePose` (rows G5d3–G5d5, E11m) when disc animations are
         // live, including pre-/post-race scene clips (`clip_type(0) == 13`, `ctl == SCRIPTED`).
         let board_model = lib.shapes.get(vis.shape).and_then(|s| s.as_ref()).or(lib.board.as_ref());
         let pose_snap = r.anim.as_ref().and_then(|a| a.pose_snapshot());
-        let scene_sample: Option<character::Sample> = None;
         // posed by the game's `Boarder_UpdatePose` 0x129628 the bones are relative to its own frame (the attitude
         // rider+0x170 it starts from, `board_frame_raw`), and already hold the slope, the lean, the spin and the
-        // flip: the body is drawn in that frame alone. (Drawing them in the port's heading-on-the-snow frame and
-        // flip on top tilted the board by the slope twice and turned flips twice.)
+        // flip: the body is drawn in that frame alone.
         if let Some(snap) = pose_snap.as_ref() {
             if let Some((rot, off)) = DrawLerp::frame_of(r, snap) {
                 let (rot, off) = draw.frame(rot, off);
                 tf.rotation = rot;
                 tf.translation = drawn + off;
             }
+        } else {
+            // Non-disc fallback body transform and pose easing
+            let on_snow = r.grounded || r.air_time < 0.15 || r.rail.is_some();
+            let up = if on_snow { r.normal } else { Vec3::Y };
+            let fwd = (h - up * h.dot(up)).normalize_or(h);
+            let k = |rate: f32| 1.0 - (-rate * dt).exp();
+            let want_roll = if r.grounded { -r.input.steer * 0.32 * (r.vel.length() / 12.0).min(1.0) } else { 0.0 };
+            vis.roll += (want_roll - vis.roll) * k(8.0);
+            let base = match r.wipe.as_ref().filter(|_| r.crashed > 0.0) { Some(w) => w.q, None => Transform::from_translation(drawn).looking_to(fwd, up).rotation * Quat::from_rotation_z(vis.roll) };
+            tf.translation = drawn + tricky_game::rider::ground_tick::port_dir(r.up) * (r.body_height * 0.01);
+            vis.base = vis.base.slerp(base, k(14.0));
+            let flip = Quat::from_rotation_x(-r.flip);
+            tf.rotation = vis.base * flip;
+            if r.flip != 0.0 { tf.translation += vis.base * (Vec3::Y * 0.9 - flip * Vec3::Y * 0.9); }
+            let want = Pose {
+                crouch: if r.crashed > 0.0 { 1.0 } else if r.charge > 0.0 { 0.55 + 0.45 * r.charge } else if r.flip != 0.0 { 0.85 }
+                    else if r.input.tuck || r.boosting { 0.7 } else if r.input.brake { 0.1 } else { 0.3 },
+                air: if on_snow { 0.0 } else { 1.0 },
+                lean: r.input.steer,
+                trick: if r.grab != 0 { 1.0 } else { 0.0 }, trick_id: if r.grab != 0 { r.grab } else { vis.pose.trick_id },
+            };
+            vis.pose.crouch += (want.crouch - vis.pose.crouch) * k(9.0);
+            vis.pose.air += (want.air - vis.pose.air) * k(7.0);
+            vis.pose.lean += (want.lean - vis.pose.lean) * k(8.0);
+            vis.pose.trick += (want.trick - vis.pose.trick) * k(12.0);
+            vis.pose.trick_id = want.trick_id;
         }
         // the box centre rider+0x4ad0 as `Boarder_UpdatePose` 0x129628 leaves it (the frame moved to the pivot bone):
         // where `BoarderRender_UpdateLighting` 0x135eb8 takes the lights (row G8v)
         let centre: Option<[f32; 3]> = pose_snap.as_ref().map(|s| [s.board_frame[3][0], s.board_frame[3][1], s.board_frame[3][2]]);
-        let blended = if scene_sample.is_none() && pose_snap.is_none() {
+        let blended = if pose_snap.is_none() {
             r.anim.as_ref().and_then(|a| Some((a.read_pose(0)?, a.read_pose(1)?)))
         } else {
             None
@@ -3311,10 +3301,16 @@ fn animate_visuals(
             // `PoseBlend_BlendSkeleton` 0x202b00 already applies real `.mpf` stance mirroring on the bones.
             (true, false, b_mats, 0.0, brd_mats)
         } else {
+            let on_snow = r.grounded || r.air_time < 0.15 || r.rail.is_some();
+            let mirror = r.switch && r.crashed <= 0.0;
+            let gate = match race.0.state {
+                RaceState::Countdown => Some(r.gate_p * 30.0),
+                RaceState::Running if r.ctl == tricky_game::rider::control_tick::GATE_LAUNCH => Some(r.gate_p * 30.0),
+                _ => None,
+            };
+            let finished = r.fin.is_some_and(|f| f.0 >= 2);
             let kind_set = match r.stats.kind { 1 => lib.fr.as_ref().map(|s| (s, "fr")), 2 => lib.ex.as_ref().map(|s| (s, "ex")), _ => None };
-            let sample = scene_sample.or_else(|| {
-                lib.anims.as_ref().and_then(|set| animate(set, kind_set, lib.cm.as_ref(), entry.ubers[(r.stats.kind as usize).min(2)].as_ref().or(entry.ubers[0].as_ref()), gate, finished, r, &mut vis, on_snow, dt))
-            });
+            let sample = lib.anims.as_ref().and_then(|set| animate(set, kind_set, lib.cm.as_ref(), entry.ubers[(r.stats.kind as usize).min(2)].as_ref().or(entry.ubers[0].as_ref()), gate, finished, r, &mut vis, on_snow, dt));
             let (m, l) = match &sample { Some(sm) => (entry.model.skin_sample(sm), 0.0), None => entry.model.skin(&vis.pose) };
             let bm = match (&sample, board_model) { (Some(sm), Some(b)) => b.skin_board(sm), _ => vec![Mat4::IDENTITY] };
             (sample.is_some(), mirror, m, l, bm)
