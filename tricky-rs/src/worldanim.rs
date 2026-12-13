@@ -918,7 +918,12 @@ pub fn world_anim(
     let hit: Vec<(usize, u32, Vec3, bool)> = forced.iter().copied().filter(|i| !is_glass(i))
         .map(|i| (i, rider.0.slot as u32 + 1, rider.0.vel, !rider.0.ai))
         .chain(wa.boxes.iter().filter_map(|(i, lo, hi)| {
-            if is_busy(&wa, *i) || is_glass(i) || (course.is_some() && level.logic.resets.contains(i)) {
+            if is_busy(&wa, *i)
+                || is_glass(i)
+                || world.0.off.contains(&(*i as u32))
+                || (game.event != ui::Event::ShowOff && level.showoff_only.contains(i))
+                || (course.is_some() && level.logic.resets.contains(i))
+            {
                 return None;
             }
             bodies.iter().enumerate().find(|(_, b)| inside(**b, *lo, *hi)).map(|(k, _)| {

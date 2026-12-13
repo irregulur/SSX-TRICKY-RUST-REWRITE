@@ -273,10 +273,12 @@ pub fn streaks(
                 st.riders[slot].board.clear();
             } else {
                 if frame % 3 == 0 {
+                    // `BoarderRender_RecordStreaks` 0x136148: `rider+0x130` (active boost level) or
+                    // `rider+0x134` (gold SpeedBoost pickup timer `r.speed_timer`, NOT Tricky).
                     let boost_lv = if r.boosting { r.boost_level() } else { 0.0 };
-                    let tricky_on = r.tricky();
-                    if boost_lv > 0.0 || tricky_on {
-                        let color = if tricky_on || boost_lv > f32::from_bits(0x3f2a_7e78) {
+                    let speed_boost = r.speed_timer > 0.0;
+                    if boost_lv > 0.0 || speed_boost {
+                        let color = if speed_boost || boost_lv > f32::from_bits(0x3f2a_7e78) {
                             COLOR_HIGH
                         } else if boost_lv > f32::from_bits(0x3eaa_d18b) {
                             COLOR_MID
